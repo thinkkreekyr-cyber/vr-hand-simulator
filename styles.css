@@ -408,6 +408,40 @@ html, body {
 .finger-bars.left span { background: var(--cyan); }
 .finger-bars.right span { background: var(--amber); }
 
+.pedal-meter-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.pedal-meter {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.pedal-track {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(30, 41, 59, 0.85);
+  overflow: hidden;
+}
+
+.pedal-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 4px;
+  transition: width 0.05s linear;
+}
+
+.pedal-fill.gas { background: var(--emerald); }
+.pedal-fill.brk { background: var(--danger); }
+
 /* Advanced Collapsible */
 .adv-details {
   border-radius: 8px;

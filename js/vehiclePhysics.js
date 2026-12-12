@@ -89,7 +89,9 @@ export class VehiclePhysics {
     // Telemetry
     this.speedMps = 0;
     this.forwardSpeedMps = 0;
-    this.currentZone = 'ASPHALT PAD';
+    this.currentZone = 'DRY ASPHALT';
+    this.currentMu = 1.12;
+    this.onLoop = false;
     this.airborneCount = 0;
     this.wallHitTimer = 0;
 
@@ -129,11 +131,11 @@ export class VehiclePhysics {
   }
 
   _engineTorqueCurve(rpm) {
-    // Smooth V8 street-coupe torque curve (Nm): strong low-end torque, peaks ~520 Nm @ 4600 RPM
-    const r = THREE.MathUtils.clamp(rpm, 850, 7200);
-    const norm = (r - 850) / (7200 - 850);
-    const bell = Math.sin(norm * Math.PI * 0.85 + 0.28);
-    return 290 + 235 * Math.max(0, bell);
+    // Punchy V8 stunt-coupe torque curve (Nm): pulls hard up 360° loops & mega jumps (~135 MPH top speed)
+    const r = THREE.MathUtils.clamp(rpm, 850, 7600);
+    const norm = (r - 850) / (7600 - 850);
+    const bell = Math.sin(norm * Math.PI * 0.85 + 0.30);
+    return 370 + 310 * Math.max(0, bell);
   }
 
   _updateAutomaticGearbox(throttle, brake) {
@@ -187,36 +189,35 @@ export class VehiclePhysics {
 
     let driveTorqueTotal = 0;
     if (this.gearIndex === 0) {
-      // Reverse uses brake pedal as reverse throttle when stopped
       const revPedal = brake > 0.1 && this.forwardSpeedMps <= 0.6 ? brake : 0;
-      driveTorqueTotal = -revPedal * 360 * Math.abs(activeRatio) * 0.55;
+      driveTorqueTotal = -revPedal * 420 * Math.abs(activeRatio) * 0.62;
     } else {
-      driveTorqueTotal = throttle * this._engineTorqueCurve(this.engineRpm) * activeRatio * 0.72;
+      driveTorqueTotal = throttle * this._engineTorqueCurve(this.engineRpm) * activeRatio * 0.82;
     }
 
-    // === STAGE 5: 4-CORNER INDEPENDENT SUSPENSION ===
+    // === STAGE 5: 4-CORNER INDEPENDENT SUSPENSION (3D OVERHANGING LOOP + TERRAIN CONTACT) ===
     const maxRay = this.restLen + this.wheelRadius;
     let groundedCount = 0;
+    let loopCount = 0;
+    let muSum = 0;
     let zoneSample = this.currentZone;
 
     for (let i = 0; i < 4; i++) {
       const w = this.wheels[i];
       const worldMount = w.localMount.clone().applyQuaternion(this.quaternion).add(this.position);
 
-      // Exact analytic terrain sample directly beneath wheel contact point
-      const probe = worldMount.clone().addScaledVector(chassisDown, this.restLen);
-      const surf = this.facility.sampleSurface(probe.x, probe.z);
-      w.muSurf = surf.mu;
-      if (i === 0) zoneSample = surf.zone;
+      const hit = this.facility.sampleWheelContact(worldMount, chassisUp, chassisDown, maxRay, this.restLen);
+      w.muSurf = hit.mu;
+      w.crr = hit.crr || 0.015;
 
-      // Vertical clearance from shock mount down to ground along chassisDown
-      const upDotNorm = Math.max(0.15, chassisUp.dot(surf.normal));
-      const distToGround = (worldMount.y - surf.height) / upDotNorm;
-
-      if (distToGround <= maxRay && chassisUp.y > 0.2) {
+      if (hit.hit) {
         w.grounded = true;
         groundedCount += 1;
-        const c = THREE.MathUtils.clamp(maxRay - distToGround, 0, this.maxTravel);
+        muSum += hit.mu;
+        if (hit.isLoop) loopCount += 1;
+        if (i === 0 || hit.isLoop) zoneSample = hit.zone;
+
+        const c = THREE.MathUtils.clamp(maxRay - hit.dist, 0, this.maxTravel);
         const rMount = worldMount.clone().sub(this.position);
         const vMount = this.velocity.clone().add(new THREE.Vector3().crossVectors(this.angularVelocity, rMount));
         const cDot = -vMount.dot(chassisUp);
@@ -224,8 +225,8 @@ export class VehiclePhysics {
         w.prevCompression = w.compression;
         w.compression = c;
         w.hubLocalY = this.mountY - (this.restLen - c);
-        w.contactPoint.set(probe.x, surf.height, probe.z);
-        w._surfaceNormal = surf.normal;
+        w.contactPoint.copy(hit.contactPoint);
+        w._surfaceNormal = hit.normal;
 
         // Hooke spring + asymmetric bump/rebound damper + progressive bumpstop
         const b = cDot >= 0 ? this.bComp : this.bReb;
@@ -242,7 +243,13 @@ export class VehiclePhysics {
       }
     }
     this.airborneCount = 4 - groundedCount;
-    this.currentZone = zoneSample;
+    this.onLoop = loopCount > 0;
+    if (groundedCount > 0) {
+      this.currentMu = muSum / groundedCount;
+      this.currentZone = zoneSample;
+    } else {
+      this.currentZone = 'AIRBORNE';
+    }
 
     // Axle Anti-Roll Bars (left/right coupling)
     const arbF = this.kArbFront * (this.wheels[0].compression - this.wheels[1].compression);
@@ -343,19 +350,19 @@ export class VehiclePhysics {
         fy = THREE.MathUtils.clamp(-vr * 2200, -fMax, fMax);
       }
 
-      // Rolling resistance
-      const fRoll = -0.015 * fNormal * Math.tanh(vx / 0.6);
+      // Surface-dependent rolling resistance friction (higher on gravel, lower on ice/runway!)
+      const crr = w.crr || 0.015;
+      const fRoll = -crr * fNormal * Math.tanh(vx / 0.55);
 
       // Update individual wheel spin rate Ω_i
       const tTire = fx * this.wheelRadius;
       const brakeSign = Math.abs(w.omega) > 0.05 ? Math.sign(w.omega) : Math.sign(vx);
       const tNet = tDrive - brakeSign * tBrake - tTire;
       const nextOmega = w.omega + (tNet / this.wheelInertia) * dt;
-      // Prevent brake torque from reversing wheel spin within one substep
       if (tBrake > 0 && Math.abs(tDrive) < 10 && Math.sign(nextOmega) !== Math.sign(w.omega) && Math.abs(w.omega) < 4) {
         w.omega = 0;
       } else {
-        w.omega = THREE.MathUtils.clamp(nextOmega, -120, 220);
+        w.omega = THREE.MathUtils.clamp(nextOmega, -120, 260);
       }
       w.spinAngle += w.omega * dt;
 

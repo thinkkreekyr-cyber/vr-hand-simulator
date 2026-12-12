@@ -46,9 +46,15 @@ export class DrivingWorld {
     this._physAccumulator = 0;
     this._cameraWheelTargetDeg = 0;
 
-    // Chase cam smoothed world position
+    // Chase cam smoothed world position & up vector (loop-safe 360° tracking!)
     this._chasePos = new THREE.Vector3(0, 2.8, 21.5);
     this._chaseLook = new THREE.Vector3(0, 0.8, 12);
+    this._chaseUp = new THREE.Vector3(0, 1, 0);
+
+    // 3D Tire Friction / Skid Smoke Particle Pool
+    this._smokePool = [];
+    this._smokeCursor = 0;
+    this._smokeEmitAccum = 0;
 
     // Per-hand steering wheel rim grab state (Camera mode)
     this.wheelGrabs = {
@@ -65,7 +71,75 @@ export class DrivingWorld {
     });
 
     this._buildCarRig();
+    this._initSmokeParticles();
     this._syncVisualsFromPhysics();
+  }
+
+  _initSmokeParticles() {
+    const geo = new THREE.SphereGeometry(0.24, 7, 6);
+    for (let i = 0; i < 64; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: '#cbd5e1',
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this._smokePool.push({
+        mesh,
+        mat,
+        life: 0,
+        maxLife: 0.65,
+        vel: new THREE.Vector3(),
+      });
+    }
+  }
+
+  _updateTireSmoke(dt) {
+    this._smokeEmitAccum += dt;
+    const emitNow = this._smokeEmitAccum >= 0.025;
+    if (emitNow) this._smokeEmitAccum = 0;
+
+    if (emitNow) {
+      for (let i = 0; i < 4; i++) {
+        const w = this.physics.wheels[i];
+        if (!w.grounded) continue;
+        const slipping = Math.abs(w.slipRatio) > 0.22 || Math.abs(w.slipAngleDeg) > 10.5;
+        if (!slipping || this.physics.speedMps < 2.2) continue;
+
+        const p = this._smokePool[this._smokeCursor];
+        this._smokeCursor = (this._smokeCursor + 1) % this._smokePool.length;
+        p.life = 0.001;
+        p.maxLife = 0.55 + Math.random() * 0.25;
+        p.mesh.visible = true;
+        p.mesh.position.copy(w.contactPoint).add(new THREE.Vector3(0, 0.14, 0));
+        p.mesh.scale.setScalar(0.65);
+
+        // Surface-dependent friction smoke / spray / dust color!
+        if (w.muSurf <= 0.36) p.mat.color.set('#bae6fd');       // Wet spray / Ice mist
+        else if (w.muSurf <= 0.62) p.mat.color.set('#b08d69');  // Gravel dust cloud
+        else p.mat.color.set('#d1d5db');                        // Asphalt tire smoke
+
+        p.mat.opacity = 0.48;
+        p.vel.set((Math.random() - 0.5) * 1.4, 1.1 + Math.random() * 0.8, (Math.random() - 0.5) * 1.4);
+      }
+    }
+
+    for (const p of this._smokePool) {
+      if (p.life <= 0) continue;
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        p.life = 0;
+        p.mesh.visible = false;
+        continue;
+      }
+      const t = p.life / p.maxLife;
+      p.mesh.position.addScaledVector(p.vel, dt);
+      p.mesh.scale.setScalar(0.65 + t * 2.4);
+      p.mat.opacity = (1 - t) * 0.45;
+    }
   }
 
   getWorkspaceBounds() {
@@ -459,6 +533,10 @@ export class DrivingWorld {
       gyroTiltDeg = 0,
       gyroEnabled = false,
       keyboardSteer = 0,
+      cameraSteerDeg = null,
+      cameraActive = false,
+      leftCurlPreview = 0.85,
+      rightCurlPreview = 0.85,
       throttle = 0,
       brake = 0,
       handbrake = false,
@@ -473,82 +551,12 @@ export class DrivingWorld {
     // Visual Three.js rotation around +Z: negative wheelAngleDeg (CCW left) -> positive rotation.z!
     let visualWheelRotZ = -THREE.MathUtils.degToRad(this.steering.wheelAngleDeg);
 
-    // === CAMERA 5-FINGER WHEEL GRAB DETECTION ===
-    if (mode === 'camera') {
-      const wheelLocalInv = new THREE.Matrix4().compose(
-        this.wheelMount.position,
-        new THREE.Quaternion().setFromEuler(new THREE.Euler(WHEEL_TILT_X, 0, 0)),
-        new THREE.Vector3(1, 1, 1)
-      ).invert();
-
-      let deltaRotZSum = 0;
-      let grabCount = 0;
-
-      for (const [side, hand] of [['left', leftHand], ['right', rightHand]]) {
-        const grab = this.wheelGrabs[side];
-        const graspWorld = hand.getGraspCentroid();
-        const graspRig = this.carRig.worldToLocal(graspWorld.clone());
-        const localPt = graspRig.applyMatrix4(wheelLocalInv);
-
-        const r = Math.hypot(localPt.x, localPt.y);
-        const rimDist = Math.abs(r - WHEEL_RADIUS);
-        const depthDist = Math.abs(localPt.z);
-
-        const isNearRim = hand.visible && rimDist < 0.14 && depthDist < 0.18;
-        const graspSignal = Math.max(hand.grip, hand.pinch);
-        const wantGrab = hand.visible && graspSignal > 0.44;
-        const wantRelease = !hand.visible || graspSignal < 0.28;
-
-        const currentHandAngle = Math.atan2(localPt.y, localPt.x);
-
-        if (!grab.grabbed && wantGrab && isNearRim) {
-          grab.grabbed = true;
-          grab.lastHandAngle = currentHandAngle;
-          grab.rimAngle = currentHandAngle - visualWheelRotZ;
-          this._cameraWheelTargetDeg = this.steering.wheelAngleDeg;
-        } else if (grab.grabbed && wantRelease) {
-          grab.grabbed = false;
-        }
-
-        const marker = this.gripMarkers[side];
-        if (grab.grabbed) {
-          const dRotZ = wrapAngleDelta(currentHandAngle - grab.lastHandAngle);
-          grab.lastHandAngle = currentHandAngle;
-          deltaRotZSum += dRotZ;
-          grabCount += 1;
-          anyGrabbing = true;
-
-          marker.position.set(
-            Math.cos(grab.rimAngle) * WHEEL_RADIUS,
-            Math.sin(grab.rimAngle) * WHEEL_RADIUS,
-            0.015
-          );
-          marker.material.opacity = 0.9;
-          this._poseHandOnWheelRim(hand, side, grab.rimAngle, visualWheelRotZ);
-          hand.update(clampedDt, 26);
-
-          if (side === 'left') leftState = 'steering';
-          else rightState = 'steering';
-        } else {
-          marker.material.opacity = 0;
-          if (isNearRim) {
-            anyHovering = true;
-            if (side === 'left') leftState = 'hover';
-            else rightState = 'hover';
-          }
-        }
-        hand.setInteractionState(side === 'left' ? leftState : rightState, null);
-      }
-
-      if (grabCount > 0) {
-        // Positive dRotZ is CCW (Left) -> decreases steering.wheelAngleDeg!
-        this._cameraWheelTargetDeg = THREE.MathUtils.clamp(
-          this._cameraWheelTargetDeg - THREE.MathUtils.radToDeg(deltaRotZSum / grabCount),
-          -450,
-          450
-        );
-        cameraWheelDeg = this._cameraWheelTargetDeg;
-      }
+    // === REACTIVE CAMERA-BASED VIRTUAL STEERING WHEEL ===
+    if (mode === 'camera' && cameraActive && cameraSteerDeg !== null) {
+      cameraWheelDeg = THREE.MathUtils.clamp(cameraSteerDeg, -450, 450);
+      anyGrabbing = true;
+      leftState = brake > 0.1 ? 'grabbing' : 'steering';
+      rightState = throttle > 0.1 ? 'grabbing' : 'steering';
     }
 
     // === FIXED 120 Hz NEWTONIAN RIGID-BODY & STEERING ACCUMULATOR ===
@@ -599,52 +607,77 @@ export class DrivingWorld {
     this.wheelGroup.rotation.z = visualWheelRotZ;
     this.brakeLightMat.emissiveIntensity = brake > 0.05 || handbrake ? 2.6 : 0.45;
 
-    // Pose 5-finger hands on the 900° steering wheel for Switch & Keyboard modes
-    if (mode !== 'camera') {
-      this.wheelGrabs.left.grabbed = false;
-      this.wheelGrabs.right.grabbed = false;
+    // Pose 5-finger hands ergonomically on the 900° steering wheel (reflects live grip curl in Camera mode too!)
+    const lockHandsOnWheel = mode !== 'camera' || cameraActive;
+    if (lockHandsOnWheel) {
       anyGrabbing = true;
       this._poseHandOnWheelRim(leftHand, 'left', Math.PI - 0.12, visualWheelRotZ);
       this._poseHandOnWheelRim(rightHand, 'right', 0.12, visualWheelRotZ);
+      if (mode === 'camera') {
+        const lc = THREE.MathUtils.clamp(0.35 + leftCurlPreview * 0.65, 0.3, 1.0);
+        const rc = THREE.MathUtils.clamp(0.35 + rightCurlPreview * 0.65, 0.3, 1.0);
+        leftHand.setTarget({ curls: [lc * 0.85, lc, lc, lc, lc * 0.95], grip: leftCurlPreview });
+        rightHand.setTarget({ curls: [rc * 0.85, rc, rc, rc, rc * 0.95], grip: rightCurlPreview });
+      }
       leftHand.update(clampedDt, 32);
       rightHand.update(clampedDt, 32);
-      leftHand.setInteractionState('steering', null);
-      rightHand.setInteractionState('steering', null);
+      leftHand.setInteractionState(leftState === 'open' ? 'steering' : leftState, null);
+      rightHand.setInteractionState(rightState === 'open' ? 'steering' : rightState, null);
 
       this.gripMarkers.left.position.set(Math.cos(Math.PI - 0.12) * WHEEL_RADIUS, Math.sin(Math.PI - 0.12) * WHEEL_RADIUS, 0.015);
       this.gripMarkers.right.position.set(Math.cos(0.12) * WHEEL_RADIUS, Math.sin(0.12) * WHEEL_RADIUS, 0.015);
-      this.gripMarkers.left.material.opacity = 0.6;
-      this.gripMarkers.right.material.opacity = 0.6;
-      leftState = 'steering';
-      rightState = 'steering';
+      this.gripMarkers.left.material.opacity = brake > 0.1 ? 0.95 : 0.6;
+      this.gripMarkers.right.material.opacity = throttle > 0.1 ? 0.95 : 0.6;
+      if (mode !== 'camera') {
+        leftState = 'steering';
+        rightState = 'steering';
+      }
+    } else {
+      this.gripMarkers.left.material.opacity = 0;
+      this.gripMarkers.right.material.opacity = 0;
     }
 
     this.rimGlowMat.color.set(anyGrabbing ? '#34d399' : anyHovering ? '#e0f2fe' : '#38bdf8');
     this.rimGlowMat.opacity = anyGrabbing ? 0.72 : anyHovering ? 0.55 : 0.24;
 
-    // Sync intact 3D vehicle body, 4 suspension wheels & knockable cones
+    // Sync intact 3D vehicle body, 4 suspension wheels, tire smoke & knockable cones
     this._syncVisualsFromPhysics();
+    this._updateTireSmoke(clampedDt);
     this.facility.updateCones(clampedDt, this.physics.position, this.physics.velocity);
 
-    // Update Chase Cam smoothly behind the car if active
+    // Loop-safe Chase Cam: follows upright on ground, smoothly follows chassisUp through 360° vertical loops!
     if (this.getViewMode() === 'chase') {
       const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.physics.quaternion);
-      fwd.y = 0;
-      if (fwd.lengthSq() > 0.001) fwd.normalize();
-      else fwd.set(0, 0, -1);
+      const carUp = new THREE.Vector3(0, 1, 0).applyQuaternion(this.physics.quaternion);
+      const targetUp = this.physics.onLoop ? carUp : new THREE.Vector3(0, 1, 0);
+      if (!this.physics.onLoop) {
+        fwd.y = 0;
+        if (fwd.lengthSq() > 0.001) fwd.normalize();
+        else fwd.set(0, 0, -1);
+      }
 
-      const desiredPos = this.physics.position.clone().addScaledVector(fwd, -6.2).add(new THREE.Vector3(0, 2.35, 0));
-      const desiredLook = this.physics.position.clone().addScaledVector(fwd, 3.2).add(new THREE.Vector3(0, 0.6, 0));
-      const a = 1 - Math.exp(-7.5 * clampedDt);
+      const desiredPos = this.physics.position
+        .clone()
+        .addScaledVector(fwd, -6.4)
+        .addScaledVector(targetUp, 2.35);
+      const desiredLook = this.physics.position
+        .clone()
+        .addScaledVector(fwd, 3.4)
+        .addScaledVector(targetUp, 0.55);
+      const a = 1 - Math.exp(-8.5 * clampedDt);
       this._chasePos.lerp(desiredPos, a);
       this._chaseLook.lerp(desiredLook, a);
+      this._chaseUp.lerp(targetUp, 1 - Math.exp(-6.0 * clampedDt)).normalize();
+      this.camera.up.copy(this._chaseUp);
       this.camera.position.copy(this._chasePos);
       this.camera.lookAt(this._chaseLook);
+    } else {
+      this.camera.up.set(0, 1, 0);
     }
 
     const mph = Math.round(Math.abs(this.physics.forwardSpeedMps * 2.23694));
     const gear = this.physics.getGearLabel();
-    this._renderDashboard(steerOut, mph, gear);
+    this._renderDashboard(steerOut, mph, gear, throttle, brake);
     this.renderer.render(this.scene, this.camera);
 
     return {
@@ -657,11 +690,13 @@ export class DrivingWorld {
       frDeg: Number(steerOut.frDeg.toFixed(1)),
       activeSource: steerOut.activeSource,
       zone: this.physics.currentZone,
+      mu: Number(this.physics.currentMu.toFixed(2)),
       airborne: this.physics.airborneCount === 4,
+      onLoop: this.physics.onLoop,
     };
   }
 
-  _renderDashboard(steerOut, mph = 0, gear = 'N') {
+  _renderDashboard(steerOut, mph = 0, gear = 'N', throttle = 0, brake = 0) {
     const ctx = this.dashCtx;
     const w = this.dashCanvas.width;
     const h = this.dashCanvas.height;
@@ -694,8 +729,18 @@ export class DrivingWorld {
     ctx.fillText(`MPH · GEAR ${gear} · ${Math.round(steerOut.wheelAngleDeg)}°`, w / 2, 134);
 
     ctx.fillStyle = '#94a3b8';
-    ctx.font = '600 13px "SF Mono", Menlo, monospace';
-    ctx.fillText(`TIRES FL ${steerOut.flDeg.toFixed(1)}° / FR ${steerOut.frDeg.toFixed(1)}°`, w / 2, 160);
+    ctx.font = '600 12px "SF Mono", Menlo, monospace';
+    ctx.fillText(`FL ${steerOut.flDeg.toFixed(1)}° / FR ${steerOut.frDeg.toFixed(1)}° · μ ${this.physics.currentMu.toFixed(2)}`, w / 2, 160);
+
+    // Tiny live GAS (green) & BRAKE (red) bars flanking center speedo
+    const pedH = 66;
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.85)';
+    ctx.fillRect(156, 62, 10, pedH);
+    ctx.fillRect(w - 166, 62, 10, pedH);
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(156, 62 + pedH * (1 - brake), 10, pedH * brake);
+    ctx.fillStyle = '#34d399';
+    ctx.fillRect(w - 166, 62 + pedH * (1 - throttle), 10, pedH * throttle);
 
     // Left: Open Proving Ground Facility Radar Map
     const mapCx = 82;
@@ -725,6 +770,16 @@ export class DrivingWorld {
     ctx.beginPath();
     ctx.arc(bbx, bbz, ((this.facility.bankedBowl.rInner + this.facility.bankedBowl.rOuter) * 0.5 / FACILITY_HALF_SIZE) * mapR, 0, Math.PI * 2);
     ctx.stroke();
+
+    // Loop-de-Loop markers on proving-ground radar (bright cyan & amber rings)
+    for (const lp of this.facility.loops) {
+      const [lx, lz] = toMap(lp.entryX + lp.shiftX * 0.5, lp.centerZ);
+      ctx.strokeStyle = lp.accent;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(lx, lz, 4.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     // Live Car Position & Heading Arrow
     const [cx, cz] = toMap(this.physics.position.x, this.physics.position.z);

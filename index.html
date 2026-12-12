@@ -133,6 +133,31 @@
           <input id="range-reach" type="range" min="0.7" max="1.6" step="0.05" value="1.05" />
         </label>
 
+        <!-- Camera Driving Controls (shown when Driving Sim is active) -->
+        <div id="cam-driving-box" class="telemetry-card hidden">
+          <label class="field">
+            <span>Camera Gas / Brake Gesture</span>
+            <select id="select-cam-pedals">
+              <option value="grip" selected>Hand Grip (R Fist=Gas · L Fist=Brake · Both=Drift)</option>
+              <option value="depth">Depth Push/Pull (Forward=Gas · Back=Brake)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Camera Turn Reactivity</span>
+            <input id="range-cam-steer" type="range" min="0.8" max="2.4" step="0.1" value="1.5" />
+          </label>
+          <div class="pedal-meter-row">
+            <div class="pedal-meter">
+              <span>GAS</span>
+              <div class="pedal-track"><div id="bar-cam-gas" class="pedal-fill gas"></div></div>
+            </div>
+            <div class="pedal-meter">
+              <span>BRK</span>
+              <div class="pedal-track"><div id="bar-cam-brk" class="pedal-fill brk"></div></div>
+            </div>
+          </div>
+        </div>
+
         <!-- Live 5-Finger Articulation + Forearm/Wrist Telemetry -->
         <div class="telemetry-card">
           <div class="telemetry-row">
