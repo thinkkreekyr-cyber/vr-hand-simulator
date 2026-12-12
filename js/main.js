@@ -449,7 +449,7 @@ function tick(now) {
     hudLeftState.dataset.state = driveRes.leftState;
     hudRightState.textContent = formatHandState('RIGHT HAND', driveRes.rightState);
     hudRightState.dataset.state = driveRes.rightState;
-    hudDrivePill.textContent = `${driveRes.mph} MPH · ${driveRes.gear} · ${driveRes.wheelDeg}°`;
+    hudDrivePill.textContent = `${driveRes.mph} MPH · ${driveRes.gear} · LAP ${driveRes.lap} · ${driveRes.wheelDeg}°${driveRes.hits ? ` · ${driveRes.hits} HIT` : ''}`;
   }
 
   // Switch telemetry updates
