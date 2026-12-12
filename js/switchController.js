@@ -1,0 +1,478 @@
+import * as THREE from 'three';
+import { WORKSPACE_BOUNDS, TABLE_TOP_Y } from './sceneWorld.js';
+import { SwitchGyro } from './switchGyro.js';
+
+function deadzone(v, dz = 0.14) {
+  if (Math.abs(v) < dz) return 0;
+  return (v - Math.sign(v) * dz) / (1 - dz);
+}
+
+/**
+ * Nintendo Switch Bluetooth Gamepad + WebHID 6-Axis Gyro Driver
+ * Supports both Workbench Lab (5-finger hand & forearm/wrist control)
+ * and Driving Simulator (6-axis Gyro Wheel Steering + Stick Steering + Pedals).
+ */
+export class SwitchController {
+  constructor({ onAction, onGyroStatus } = {}) {
+    this.onAction = onAction || (() => {});
+    this.layoutMode = 'auto'; // 'auto' | 'dual' | 'single'
+    this.gyroMode = 'rotate'; // 'rotate' | 'motion' | 'off'
+    this.activeSingleSide = 'right';
+    this.sensitivity = 1.0;
+
+    this.gyro = new SwitchGyro({ onStatus: onGyroStatus });
+
+    this.state = {
+      left: {
+        position: new THREE.Vector3(-0.25, TABLE_TOP_Y + 0.28, 0.22),
+        euler: new THREE.Euler(-0.32, 0, 0, 'YXZ'),
+        quaternion: new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.32, 0, 0, 'YXZ')),
+        grip: 0,
+      },
+      right: {
+        position: new THREE.Vector3(0.25, TABLE_TOP_Y + 0.28, 0.22),
+        euler: new THREE.Euler(-0.32, 0, 0, 'YXZ'),
+        quaternion: new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.32, 0, 0, 'YXZ')),
+        grip: 0,
+      },
+    };
+
+    this.drivingInput = {
+      steerInput: 0,
+      throttle: 0,
+      brake: 0,
+      handbrake: false,
+      directWheelAngle: null,
+    };
+
+    this._prevButtons = new Map();
+    this.telemetry = {
+      connectedCount: 0,
+      names: [],
+      detectedType: 'Waiting for Bluetooth controller...',
+      leftStick: [0, 0],
+      rightStick: [0, 0],
+      leftGrip: 0,
+      rightGrip: 0,
+      activeButtons: [],
+      activeSide: this.activeSingleSide,
+      gyroConnected: 0,
+      gyroEulerDeg: { left: { pitch: 0, yaw: 0, roll: 0 }, right: { pitch: 0, yaw: 0, roll: 0 } },
+    };
+
+    window.addEventListener('gamepadconnected', () => this.pollTelemetryOnly());
+    window.addEventListener('gamepaddisconnected', () => this.pollTelemetryOnly());
+  }
+
+  async connectGyro() {
+    return await this.gyro.connect();
+  }
+
+  zeroGyro(recalibrate = false) {
+    this.gyro.recenterAll(recalibrate);
+  }
+
+  recenter() {
+    this.state.left.position.set(-0.25, TABLE_TOP_Y + 0.28, 0.22);
+    this.state.left.euler.set(-0.32, 0, 0);
+    this.state.left.quaternion.setFromEuler(this.state.left.euler);
+    this.state.left.grip = 0;
+
+    this.state.right.position.set(0.25, TABLE_TOP_Y + 0.28, 0.22);
+    this.state.right.euler.set(-0.32, 0, 0);
+    this.state.right.quaternion.setFromEuler(this.state.right.euler);
+    this.state.right.grip = 0;
+
+    this.gyro.recenterAll(false);
+  }
+
+  _classifyGamepad(gp) {
+    const id = (gp.id || '').toLowerCase();
+    const isJoyConL = id.includes('joy-con (l)') || id.includes('joy-con l') || id.includes('2006');
+    const isJoyConR = id.includes('joy-con (r)') || id.includes('joy-con r') || id.includes('2007');
+    const isCombined = id.includes('l+r') || id.includes('pro controller') || id.includes('2009') || id.includes('200e');
+    if (isCombined) return 'pro_or_combined';
+    if (isJoyConL) return 'joycon_l';
+    if (isJoyConR) return 'joycon_r';
+    if (gp.axes.length >= 4 && gp.mapping === 'standard') return 'standard_dual';
+    return 'single_joycon';
+  }
+
+  _readSingleJoyConStick(gp) {
+    if (gp.axes.length >= 2 && (Math.abs(gp.axes[0]) > 0.01 || Math.abs(gp.axes[1]) > 0.01)) {
+      return [deadzone(gp.axes[0]), deadzone(gp.axes[1])];
+    }
+    if (gp.axes.length > 9 && gp.axes[9] <= 1.05 && gp.axes[9] >= -1.05) {
+      const hat = gp.axes[9];
+      const angle = ((hat + 1) / 2) * Math.PI * 2;
+      return [Math.sin(angle), -Math.cos(angle)];
+    }
+    return [0, 0];
+  }
+
+  _justPressed(gpKey, btnIdx, pressed) {
+    const k = `${gpKey}:${btnIdx}`;
+    const prev = this._prevButtons.get(k) || false;
+    this._prevButtons.set(k, pressed);
+    return pressed && !prev;
+  }
+
+  pollTelemetryOnly() {
+    const pads = Array.from(navigator.getGamepads ? navigator.getGamepads() : []).filter(Boolean);
+    const gyroSummary = this.gyro.getSummary();
+    this.telemetry.connectedCount = Math.max(pads.length, gyroSummary.connectedCount);
+    this.telemetry.gyroConnected = gyroSummary.connectedCount;
+    this.telemetry.names = pads.length ? pads.map((p) => p.id) : gyroSummary.names;
+    if (this.telemetry.connectedCount === 0) {
+      this.telemetry.detectedType = 'Press any button on Switch controller (or Connect Gyro)';
+    }
+  }
+
+  getDrivingInputs() {
+    return this.drivingInput;
+  }
+
+  update(dt, active, envId = 'workbench') {
+    const pads = Array.from(navigator.getGamepads ? navigator.getGamepads() : []).filter(Boolean);
+    const gyroSummary = this.gyro.getSummary();
+
+    this.telemetry.connectedCount = Math.max(pads.length, gyroSummary.connectedCount);
+    this.telemetry.gyroConnected = gyroSummary.connectedCount;
+    this.telemetry.names = pads.length ? pads.map((p) => p.id) : gyroSummary.names;
+    this.telemetry.activeButtons = [];
+    this.telemetry.activeSide = this.activeSingleSide;
+
+    // Reset driving inputs for this frame
+    this.drivingInput = {
+      steerInput: 0,
+      throttle: 0,
+      brake: 0,
+      handbrake: false,
+      directWheelAngle: null,
+    };
+
+    const moveSpeed = 0.85 * this.sensitivity;
+    const ySpeed = 0.72 * this.sensitivity;
+    const rotSpeed = 2.1 * this.sensitivity;
+
+    if (pads.length > 0) {
+      const classified = pads.map((gp) => ({ gp, kind: this._classifyGamepad(gp) }));
+      const joyL = classified.find((c) => c.kind === 'joycon_l');
+      const joyR = classified.find((c) => c.kind === 'joycon_r');
+      const dualPad = classified.find((c) => c.kind === 'pro_or_combined' || c.kind === 'standard_dual');
+
+      pads.forEach((gp, pIdx) => {
+        gp.buttons.forEach((b, bIdx) => {
+          if (b.pressed) this.telemetry.activeButtons.push(`P${pIdx + 1}:B${bIdx}`);
+        });
+      });
+
+      if (active) {
+        if (envId === 'driving') {
+          this._driveVehicleFromGamepad(dualPad, joyL, joyR, classified[0]);
+        } else {
+          const useSingle =
+            this.layoutMode === 'single' ||
+            (this.layoutMode === 'auto' && !dualPad && !(joyL && joyR));
+
+          if (!useSingle && joyL && joyR) {
+            this.telemetry.detectedType = 'Dual Joy-Cons (L + R)';
+            this._driveJoyConHand(joyL.gp, 'left', dt, moveSpeed, ySpeed, rotSpeed);
+            this._driveJoyConHand(joyR.gp, 'right', dt, moveSpeed, ySpeed, rotSpeed);
+          } else if (!useSingle && (dualPad || pads[0])) {
+            const gp = (dualPad || classified[0]).gp;
+            this.telemetry.detectedType = 'Switch Pro / Dual-Stick Mode';
+            this._driveDualStick(gp, dt, moveSpeed, ySpeed, rotSpeed);
+          } else {
+            const entry = joyL || joyR || classified[0];
+            this.telemetry.detectedType = `Single Joy-Con (${this.activeSingleSide.toUpperCase()} Hand)`;
+            this._driveJoyConHand(entry.gp, this.activeSingleSide, dt, moveSpeed, ySpeed, rotSpeed, true);
+          }
+        }
+      } else {
+        this.telemetry.detectedType = dualPad
+          ? 'Switch Pro / Dual Joy-Con Ready'
+          : joyL && joyR
+          ? 'Dual Joy-Cons (L + R) Ready'
+          : 'Single Joy-Con Ready';
+      }
+    } else if (gyroSummary.connectedCount > 0) {
+      this.telemetry.detectedType = `WebHID Direct: ${gyroSummary.names.join(' + ')}`;
+      if (active) {
+        if (envId === 'driving') {
+          this._driveVehicleFromWebHid();
+        } else {
+          this._driveFromWebHidFallback(dt, moveSpeed, ySpeed);
+        }
+      }
+    } else {
+      this.telemetry.detectedType = 'Press any button on Switch controller (or Connect Gyro)';
+      this.telemetry.leftStick = [0, 0];
+      this.telemetry.rightStick = [0, 0];
+    }
+
+    this._applyGyro(dt, active, envId);
+    return this._buildTargets();
+  }
+
+  _driveVehicleFromGamepad(dualPad, joyL, joyR, fallback) {
+    const primary = dualPad || joyL || joyR || fallback;
+    if (!primary) return;
+    const gp = primary.gp;
+    const b = (i) => gp.buttons[i]?.pressed || false;
+    const val = (i) => gp.buttons[i]?.value || 0;
+
+    let lx = 0;
+    let ly = 0;
+    if (dualPad) {
+      lx = deadzone(gp.axes[0] || 0);
+      ly = deadzone(gp.axes[1] || 0);
+      this.telemetry.detectedType = 'Switch Pro / Dual — Driving Mode';
+    } else {
+      [lx, ly] = this._readSingleJoyConStick(gp);
+      this.telemetry.detectedType = 'Switch Joy-Con — Driving Mode';
+    }
+
+    this.telemetry.leftStick = [lx, ly];
+
+    // Stick left (-1) => +wheelAngle (CCW left turn); Stick right (+1) => -wheelAngle (CW right turn)
+    this.drivingInput.steerInput = -lx * this.sensitivity;
+
+    // ZR (B7) or A (B1) = Accelerate; ZL (B6) or B (B0) = Brake/Reverse; L/R (B4/B5) = Handbrake
+    let throttle = Math.max(val(7), b(7) || b(1) ? 1 : 0);
+    let brake = Math.max(val(6), b(6) || b(0) ? 1 : 0);
+    let handbrake = b(4) || b(5);
+
+    // If Dual separate Joy-Cons (L + R), read pedals from Joy-Con R too!
+    if (joyR && joyR !== primary) {
+      const rb = (i) => joyR.gp.buttons[i]?.pressed || false;
+      throttle = Math.max(throttle, rb(7) || rb(5) || rb(1) ? 1 : 0);
+      brake = Math.max(brake, rb(6) || rb(4) || rb(0) ? 1 : 0);
+    }
+
+    this.drivingInput.throttle = throttle;
+    this.drivingInput.brake = brake;
+    this.drivingInput.handbrake = handbrake;
+
+    if (this._justPressed(gp.index, 3, b(3))) this.onAction('toggleCruise'); // X
+    if (this._justPressed(gp.index, 2, b(2))) this.onAction('resetPrimary'); // Y
+    if (this._justPressed(gp.index, 9, b(9))) this.onAction('cycleMode');    // +
+  }
+
+  _driveVehicleFromWebHid() {
+    for (const dev of this.gyro.devices.values()) {
+      const b = dev.buttons;
+      const rawStick = dev.kind === 'joycon_r' ? dev.stickR : dev.stickL;
+      const [sx, sy] = [deadzone(rawStick[0]), deadzone(rawStick[1])];
+      this.telemetry.leftStick = [sx, sy];
+
+      if (Math.abs(sx) > 0.05) {
+        this.drivingInput.steerInput = -sx * this.sensitivity;
+      }
+      if (b.zr || b.a || b.sr) this.drivingInput.throttle = 1;
+      if (b.zl || b.b || b.sl) this.drivingInput.brake = 1;
+      if (b.l || b.r) this.drivingInput.handbrake = true;
+
+      if (this._justPressed(`hid-${dev.kind}`, 'x', b.x)) this.onAction('toggleCruise');
+      if (this._justPressed(`hid-${dev.kind}`, 'y', b.y)) this.onAction('resetPrimary');
+      if (this._justPressed(`hid-${dev.kind}`, 'plus', b.plus)) this.onAction('cycleMode');
+    }
+  }
+
+  _driveFromWebHidFallback(dt, moveSpeed, ySpeed) {
+    for (const dev of this.gyro.devices.values()) {
+      const b = dev.buttons;
+      const side =
+        dev.kind === 'joycon_l' ? 'left' : dev.kind === 'joycon_r' ? 'right' : this.activeSingleSide;
+
+      if (dev.kind === 'pro') {
+        const [lx, ly] = [deadzone(dev.stickL[0]), deadzone(dev.stickL[1])];
+        const [rx, ry] = [deadzone(dev.stickR[0]), deadzone(dev.stickR[1])];
+        this.telemetry.leftStick = [lx, ly];
+        this.telemetry.rightStick = [rx, ry];
+
+        this.state.left.position.x += lx * moveSpeed * dt;
+        this.state.left.position.z += ly * moveSpeed * dt;
+        if (b.dUp) this.state.left.position.y += ySpeed * dt;
+        if (b.dDown) this.state.left.position.y -= ySpeed * dt;
+        this.state.left.grip = b.zl || b.l ? 1 : 0;
+
+        this.state.right.position.x += rx * moveSpeed * dt;
+        this.state.right.position.z += ry * moveSpeed * dt;
+        if (b.x) this.state.right.position.y += ySpeed * dt;
+        if (b.b) this.state.right.position.y -= ySpeed * dt;
+        this.state.right.grip = b.zr || b.r ? 1 : 0;
+
+        if (this._justPressed('hid-pro', 'y', b.y)) this.onAction('resetPrimary');
+        if (this._justPressed('hid-pro', 'a', b.a)) this.recenter();
+        if (this._justPressed('hid-pro', 'plus', b.plus)) this.onAction('cycleMode');
+
+        this._clampHand(this.state.left);
+        this._clampHand(this.state.right);
+      } else {
+        const rawStick = dev.kind === 'joycon_l' ? dev.stickL : dev.stickR;
+        const [sx, sy] = [deadzone(rawStick[0]), deadzone(rawStick[1])];
+        if (side === 'left') this.telemetry.leftStick = [sx, sy];
+        else this.telemetry.rightStick = [sx, sy];
+
+        const hand = this.state[side];
+        hand.position.x += sx * moveSpeed * dt;
+        hand.position.z += sy * moveSpeed * dt;
+        if (b.dUp || b.x) hand.position.y += ySpeed * dt;
+        if (b.dDown || b.b) hand.position.y -= ySpeed * dt;
+        hand.grip = b.zl || b.zr || b.l || b.r || b.sl || b.sr ? 1 : 0;
+        if (this._justPressed(`hid-${dev.kind}`, 'plus', b.plus)) this.onAction('resetPrimary');
+        this._clampHand(hand);
+      }
+    }
+  }
+
+  _applyGyro(dt, active, envId) {
+    // In Driving Simulator: tilting Switch Pro Controller / Joy-Con directly turns the steering wheel!
+    if (active && envId === 'driving' && this.gyroMode !== 'off') {
+      const imu =
+        this.gyro.getBySide('right', this.activeSingleSide) ||
+        this.gyro.getBySide('left', this.activeSingleSide);
+      if (imu && Math.abs(this.drivingInput.steerInput) < 0.08) {
+        // Combine controller roll (steering wheel tilt) + gentle yaw for Mario-Kart / VR wheel feel
+        this.drivingInput.directWheelAngle = (imu.euler.z * 2.2 + imu.euler.y * 0.6) * this.sensitivity;
+      }
+    }
+
+    for (const side of ['left', 'right']) {
+      const imu = this.gyro.getBySide(side, this.activeSingleSide);
+      const hand = this.state[side];
+
+      if (imu && this.gyroMode !== 'off') {
+        if (active && envId !== 'driving') {
+          hand.quaternion.copy(imu.quaternion);
+          hand.euler.copy(imu.euler);
+
+          if (this.gyroMode === 'motion') {
+            const aimGain = 0.24 * this.sensitivity;
+            hand.position.x -= imu.gyroVel.y * aimGain * dt;
+            hand.position.y += imu.gyroVel.x * aimGain * dt;
+            this._clampHand(hand);
+          }
+        }
+        this.telemetry.gyroEulerDeg[side] = {
+          pitch: Math.round(THREE.MathUtils.radToDeg(imu.euler.x)),
+          yaw: Math.round(THREE.MathUtils.radToDeg(imu.euler.y)),
+          roll: Math.round(THREE.MathUtils.radToDeg(imu.euler.z)),
+        };
+      } else {
+        hand.quaternion.setFromEuler(hand.euler);
+        this.telemetry.gyroEulerDeg[side] = {
+          pitch: Math.round(THREE.MathUtils.radToDeg(hand.euler.x)),
+          yaw: Math.round(THREE.MathUtils.radToDeg(hand.euler.y)),
+          roll: Math.round(THREE.MathUtils.radToDeg(hand.euler.z)),
+        };
+      }
+    }
+  }
+
+  _driveDualStick(gp, dt, moveSpeed, ySpeed, rotSpeed) {
+    const b = (i) => gp.buttons[i]?.pressed || false;
+    const val = (i) => gp.buttons[i]?.value || 0;
+
+    const lx = deadzone(gp.axes[0] || 0);
+    const ly = deadzone(gp.axes[1] || 0);
+    const rx = deadzone(gp.axes[2] || 0);
+    const ry = deadzone(gp.axes[3] || 0);
+
+    this.telemetry.leftStick = [lx, ly];
+    this.telemetry.rightStick = [rx, ry];
+
+    const lMod = b(4);
+    const rMod = b(5);
+
+    const left = this.state.left;
+    if (lMod) {
+      left.position.y -= ly * ySpeed * dt;
+      left.euler.z -= lx * rotSpeed * dt;
+    } else {
+      left.position.x += lx * moveSpeed * dt;
+      left.position.z += ly * moveSpeed * dt;
+    }
+    if (b(12)) left.position.y += ySpeed * dt;
+    if (b(13)) left.position.y -= ySpeed * dt;
+    if (b(14)) left.euler.z += rotSpeed * dt;
+    if (b(15)) left.euler.z -= rotSpeed * dt;
+
+    const right = this.state.right;
+    if (rMod) {
+      right.position.y -= ry * ySpeed * dt;
+      right.euler.z -= rx * rotSpeed * dt;
+    } else {
+      right.position.x += rx * moveSpeed * dt;
+      right.position.z += ry * moveSpeed * dt;
+    }
+    if (b(3)) right.position.y += ySpeed * dt;
+    if (b(0)) right.position.y -= ySpeed * dt;
+
+    left.grip = Math.max(val(6), b(6) ? 1 : 0);
+    right.grip = Math.max(val(7), b(7) ? 1 : 0);
+    this.telemetry.leftGrip = left.grip;
+    this.telemetry.rightGrip = right.grip;
+
+    if (this._justPressed(gp.index, 2, b(2))) this.onAction('resetPrimary');
+    if (this._justPressed(gp.index, 1, b(1))) this.recenter();
+    if (this._justPressed(gp.index, 9, b(9))) this.onAction('cycleMode');
+
+    this._clampHand(left);
+    this._clampHand(right);
+  }
+
+  _driveJoyConHand(gp, side, dt, moveSpeed, ySpeed, rotSpeed, allowHandToggle = false) {
+    const b = (i) => gp.buttons[i]?.pressed || false;
+    const [sx, sy] = this._readSingleJoyConStick(gp);
+
+    if (side === 'left') this.telemetry.leftStick = [sx, sy];
+    else this.telemetry.rightStick = [sx, sy];
+
+    const hand = this.state[side];
+    hand.position.x += sx * moveSpeed * dt;
+    hand.position.z += sy * moveSpeed * dt;
+
+    if (b(3) || b(12)) hand.position.y += ySpeed * dt;
+    if (b(0) || b(13)) hand.position.y -= ySpeed * dt;
+    if (b(2) || b(14)) hand.euler.z += rotSpeed * dt;
+    if (b(1) || b(15)) hand.euler.z -= rotSpeed * dt;
+
+    const gripPressed = b(4) || b(5) || b(6) || b(7);
+    hand.grip = gripPressed ? 1 : 0;
+    if (side === 'left') this.telemetry.leftGrip = hand.grip;
+    else this.telemetry.rightGrip = hand.grip;
+
+    if (allowHandToggle && (this._justPressed(gp.index, 10, b(10)) || this._justPressed(gp.index, 8, b(8)))) {
+      this.activeSingleSide = this.activeSingleSide === 'right' ? 'left' : 'right';
+    }
+    if (this._justPressed(gp.index, 9, b(9))) {
+      this.onAction('resetPrimary');
+    }
+
+    this._clampHand(hand);
+  }
+
+  _clampHand(hand) {
+    hand.position.x = THREE.MathUtils.clamp(hand.position.x, WORKSPACE_BOUNDS.minX, WORKSPACE_BOUNDS.maxX);
+    hand.position.y = THREE.MathUtils.clamp(hand.position.y, WORKSPACE_BOUNDS.minY, WORKSPACE_BOUNDS.maxY);
+    hand.position.z = THREE.MathUtils.clamp(hand.position.z, WORKSPACE_BOUNDS.minZ, WORKSPACE_BOUNDS.maxZ);
+    hand.euler.z = THREE.MathUtils.clamp(hand.euler.z, -2.2, 2.2);
+  }
+
+  _buildTargets() {
+    const build = (c) => ({
+      visible: true,
+      position: c.position.clone(),
+      quaternion: c.quaternion.clone(),
+      curls: [c.grip, c.grip, c.grip, c.grip, c.grip],
+      grip: c.grip,
+      pinch: c.grip,
+    });
+    return {
+      left: build(this.state.left),
+      right: build(this.state.right),
+    };
+  }
+}

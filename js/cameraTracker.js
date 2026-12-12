@@ -1,0 +1,872 @@
+import * as THREE from 'three';
+import { WORKSPACE_BOUNDS, TABLE_TOP_Y } from './sceneWorld.js';
+
+const MP_VERSION = '0.10.14';
+const MP_BUNDLE_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/vision_bundle.mjs`;
+const MP_WASM_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/wasm`;
+const HAND_MODEL_URL =
+  'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+
+const HAND_CONNECTIONS = [
+  [0, 1], [1, 2], [2, 3], [3, 4],       // Thumb
+  [0, 5], [5, 6], [6, 7], [7, 8],       // Index
+  [0, 9], [9, 10], [10, 11], [11, 12],  // Middle
+  [0, 13], [13, 14], [14, 15], [15, 16],// Ring
+  [0, 17], [17, 18], [18, 19], [19, 20],// Pinky
+  [5, 9], [9, 13], [13, 17], [0, 5], [0, 17],
+];
+
+const FINGER_TIPS = [4, 8, 12, 16, 20];
+const FINGER_CHAINS = [
+  [0, 1, 2, 3, 4],     // Thumb
+  [0, 5, 6, 7, 8],     // Index
+  [0, 9, 10, 11, 12],  // Middle
+  [0, 13, 14, 15, 16], // Ring
+  [0, 17, 18, 19, 20], // Pinky
+];
+
+export const MOUNT_LABELS = {
+  front: 'SINGLE CAM · 5-FINGER 3D DEPTH',
+  bottom: 'BOTTOM · TRANSVERSE (X-Z) & SAGITTAL',
+  'side-left': 'SIDE-L · SAGITTAL (Y-Z)',
+  'side-right': 'SIDE-R · SAGITTAL (Y-Z)',
+};
+
+/** Adaptive One-Euro Filter for jitter-free yet instant 3D hand tracking */
+class OneEuroFilter {
+  constructor(minCutoff = 1.4, beta = 0.25, dCutoff = 1.0) {
+    this.minCutoff = minCutoff;
+    this.beta = beta;
+    this.dCutoff = dCutoff;
+    this.xPrev = null;
+    this.dxPrev = 0;
+    this.tPrev = null;
+  }
+
+  _alpha(cutoff, dt) {
+    const tau = 1 / (2 * Math.PI * cutoff);
+    return 1 / (1 + tau / dt);
+  }
+
+  filter(x, tSec) {
+    if (this.xPrev === null || this.tPrev === null) {
+      this.xPrev = x;
+      this.tPrev = tSec;
+      return x;
+    }
+    const dt = Math.max(tSec - this.tPrev, 1 / 120);
+    this.tPrev = tSec;
+
+    const dx = (x - this.xPrev) / dt;
+    const aD = this._alpha(this.dCutoff, dt);
+    const dxHat = aD * dx + (1 - aD) * this.dxPrev;
+    this.dxPrev = dxHat;
+
+    const cutoff = this.minCutoff + this.beta * Math.abs(dxHat);
+    const a = this._alpha(cutoff, dt);
+    const xHat = a * x + (1 - a) * this.xPrev;
+    this.xPrev = xHat;
+    return xHat;
+  }
+
+  reset() {
+    this.xPrev = null;
+    this.dxPrev = 0;
+    this.tPrev = null;
+  }
+}
+
+function dist2(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function dist3(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
+}
+
+function vec3(p) {
+  return new THREE.Vector3(p.x, p.y, p.z || 0);
+}
+
+function angleBetween(a, b) {
+  const la = a.length();
+  const lb = b.length();
+  if (la < 1e-6 || lb < 1e-6) return 0;
+  return Math.acos(THREE.MathUtils.clamp(a.dot(b) / (la * lb), -1, 1));
+}
+
+/**
+ * Computes true 3D anatomical joint angles for ALL FIVE fingers from 21 MediaPipe worldLandmarks.
+ * Returns { fingerJoints: [{splay, mcp, pip, dip} × 5], curls: [c0..c4], grip, pinch }
+ */
+function solveFiveFingers(worldLm, imageLm, side) {
+  const lm = worldLm && worldLm.length >= 21 ? worldLm : imageLm;
+  if (!lm || lm.length < 21) {
+    return {
+      fingerJoints: Array.from({ length: 5 }, () => ({ splay: 0, mcp: 0.1, pip: 0.1, dip: 0.08 })),
+      curls: [0, 0, 0, 0, 0],
+      grip: 0,
+      pinch: 0,
+    };
+  }
+
+  const pts = lm.map(vec3);
+  const wrist = pts[0];
+  const indexMcp = pts[5];
+  const midMcp = pts[9];
+  const pinkyMcp = pts[17];
+
+  // Palm reference plane for splay (abduction) measurement
+  const palmFwd = midMcp.clone().sub(wrist).normalize();
+  const palmAcross = indexMcp.clone().sub(pinkyMcp).normalize();
+  const palmNormal = new THREE.Vector3().crossVectors(palmFwd, palmAcross).normalize();
+  const palmScale = Math.max(wrist.distanceTo(midMcp), 0.04);
+
+  const fingerJoints = [];
+  const curls = [];
+
+  for (let f = 0; f < 5; f++) {
+    const [i0, i1, i2, i3, i4] = FINGER_CHAINS[f];
+    const v0 = pts[i1].clone().sub(pts[i0]); // Palm -> base
+    const v1 = pts[i2].clone().sub(pts[i1]); // Proximal
+    const v2 = pts[i3].clone().sub(pts[i2]); // Middle
+    const v3 = pts[i4].clone().sub(pts[i3]); // Distal
+
+    if (f === 0) {
+      // THUMB: CMC opposition/splay, MCP flexion, IP flexion
+      const thumbTipToPinkyBase = pts[4].distanceTo(pinkyMcp) / palmScale;
+      const thumbTipToIndexMcp = pts[4].distanceTo(indexMcp) / palmScale;
+      const opposition = THREE.MathUtils.clamp(1.15 - thumbTipToPinkyBase * 0.72, 0, 0.85);
+      const mcpFlex = THREE.MathUtils.clamp(angleBetween(v0, v1) * 0.95, 0, 1.05);
+      const pipFlex = THREE.MathUtils.clamp(angleBetween(v1, v2) * 1.1, 0, 1.15);
+      const dipFlex = THREE.MathUtils.clamp(angleBetween(v2, v3) * 1.2, 0, 1.25);
+
+      const curl = THREE.MathUtils.clamp(
+        Math.max((mcpFlex + pipFlex + dipFlex) / 2.2, 1 - (thumbTipToIndexMcp - 0.3) / 0.95),
+        0,
+        1
+      );
+      fingerJoints.push({ splay: opposition, mcp: mcpFlex, pip: pipFlex, dip: dipFlex });
+      curls.push(curl);
+    } else {
+      // INDEX, MIDDLE, RING, PINKY: MCP, PIP, DIP flexion + lateral splay
+      const mcpAngle = THREE.MathUtils.clamp(angleBetween(v0, v1) * 1.15 - 0.08, 0, 1.48);
+      const pipAngle = THREE.MathUtils.clamp(angleBetween(v1, v2) * 1.12, 0, 1.62);
+      const dipAngle = THREE.MathUtils.clamp(angleBetween(v2, v3) * 1.1, 0, 1.25);
+
+      // Project proximal phalanx onto palm plane to measure finger abduction/splay
+      const v1Proj = v1.clone().addScaledVector(palmNormal, -v1.dot(palmNormal));
+      let splay = 0;
+      if (v1Proj.lengthSq() > 1e-6) {
+        v1Proj.normalize();
+        const lateralComponent = v1Proj.dot(palmAcross);
+        const neutralOffset = (2.2 - f) * 0.11; // natural gentle fan
+        const rawSplay = (lateralComponent - neutralOffset) * (side === 'right' ? -0.65 : 0.65);
+        splay = THREE.MathUtils.clamp(rawSplay, -0.35, 0.35);
+      }
+
+      const curl = THREE.MathUtils.clamp((mcpAngle * 0.42 + pipAngle * 0.42 + dipAngle * 0.16) / 1.28, 0, 1);
+      fingerJoints.push({ splay, mcp: mcpAngle, pip: pipAngle, dip: dipAngle });
+      curls.push(curl);
+    }
+  }
+
+  // Pinch (thumb tip to index or middle tip) and full 5-finger power grip
+  const pinchIdx = pts[4].distanceTo(pts[8]) / palmScale;
+  const pinchMid = pts[4].distanceTo(pts[12]) / palmScale;
+  const pinch = THREE.MathUtils.clamp(1 - (Math.min(pinchIdx, pinchMid) - 0.24) / 0.62, 0, 1);
+  const fourFingerAvg = (curls[1] + curls[2] + curls[3] + curls[4]) * 0.25;
+  const grip = THREE.MathUtils.clamp(Math.max(fourFingerAvg * 1.12, pinch * 0.92), 0, 1);
+
+  return { fingerJoints, curls, grip, pinch };
+}
+
+/**
+ * Builds full 3D hand rotation quaternion + foreshortening palm-normal Z factor from 3D worldLandmarks.
+ */
+function computeHandBasis(worldLm, imageLm, side, mount, mirror, invertBottomZ) {
+  const lm = worldLm && worldLm.length >= 21 ? worldLm : imageLm;
+  if (!lm || lm.length < 21) {
+    return { quaternion: new THREE.Quaternion(), palmNormalZ: 1 };
+  }
+
+  const toCamVec = (p) => new THREE.Vector3(mirror ? -p.x : p.x, -p.y, p.z || 0);
+  const wrist = toCamVec(lm[0]);
+  const indexMcp = toCamVec(lm[5]);
+  const midMcp = toCamVec(lm[9]);
+  const pinkyMcp = toCamVec(lm[17]);
+
+  const forward = midMcp.clone().sub(wrist);
+  const knuckle = indexMcp.clone().sub(pinkyMcp);
+  if (forward.lengthSq() < 1e-6 || knuckle.lengthSq() < 1e-6) {
+    return { quaternion: new THREE.Quaternion(), palmNormalZ: 1 };
+  }
+  forward.normalize();
+  knuckle.normalize();
+
+  // Consistent Right (+X), Dorsal Up (+Y), Wrist-Back (+Z) basis so fingers point along -Z
+  const rightAxis = side === 'right' ? knuckle.clone().negate() : knuckle.clone();
+  const zBack = forward.clone().negate();
+  const upAxis = new THREE.Vector3().crossVectors(zBack, rightAxis);
+  if (upAxis.lengthSq() < 1e-6) {
+    return { quaternion: new THREE.Quaternion(), palmNormalZ: 1 };
+  }
+  upAxis.normalize();
+  rightAxis.crossVectors(upAxis, zBack).normalize();
+
+  // Foreshortening factor: |upAxis.z| tells how face-on the palm is to the camera lens!
+  const palmNormalZ = Math.abs(upAxis.z);
+
+  const rotMat = new THREE.Matrix4().makeBasis(rightAxis, upAxis, zBack);
+  const camQuat = new THREE.Quaternion().setFromRotationMatrix(rotMat);
+
+  const mountQuat = new THREE.Quaternion();
+  if (mount === 'bottom') {
+    mountQuat.setFromEuler(new THREE.Euler(invertBottomZ ? Math.PI / 2 : -Math.PI / 2, 0, 0, 'YXZ'));
+  } else if (mount === 'side-left') {
+    mountQuat.setFromEuler(new THREE.Euler(0, Math.PI / 2, 0, 'YXZ'));
+  } else if (mount === 'side-right') {
+    mountQuat.setFromEuler(new THREE.Euler(0, -Math.PI / 2, 0, 'YXZ'));
+  }
+
+  return { quaternion: mountQuat.multiply(camQuat), palmNormalZ };
+}
+
+/**
+ * Extracts monocular foreshortening-compensated depth, 3D position, 5-finger joints, and full rotation.
+ */
+function extractObservation(lm, worldLm, side, mount, opts) {
+  const { mirror, invertBottomZ, reachScale, depthGain, depthOffset, bounds } = opts;
+  const wrist = lm[0];
+  const indexMcp = lm[5];
+  const midMcp = lm[9];
+  const pinkyMcp = lm[17];
+
+  const px = (wrist.x + indexMcp.x + midMcp.x + pinkyMcp.x) * 0.25;
+  const py = (wrist.y + indexMcp.y + midMcp.y + pinkyMcp.y) * 0.25;
+
+  const { quaternion, palmNormalZ } = computeHandBasis(worldLm, lm, side, mount, mirror, invertBottomZ);
+  const five = solveFiveFingers(worldLm, lm, side);
+
+  // Rigid palm triangle monocular depth cues (invariant to curling all 5 fingers!)
+  const d05 = dist2(wrist, indexMcp);
+  const d017 = dist2(wrist, pinkyMcp);
+  const d517 = dist2(indexMcp, pinkyMcp);
+  const palmPerimeterMean = (d05 + d017 + d517) / 3;
+  const triArea2D = Math.abs(
+    (indexMcp.x - wrist.x) * (pinkyMcp.y - wrist.y) - (pinkyMcp.x - wrist.x) * (indexMcp.y - wrist.y)
+  ) * 0.5;
+  const compensatedAreaScale = Math.sqrt(triArea2D / Math.max(0.32, palmNormalZ));
+
+  // Blend perimeter mean + foreshortening-compensated triangle area for rock-solid single-camera depth
+  const depthMetric = palmPerimeterMean * 0.65 + compensatedAreaScale * 0.35;
+  const depthNorm = THREE.MathUtils.clamp((depthMetric - 0.082) / 0.165, 0, 1);
+
+  const u = mirror ? 1 - px : px;
+  const v = 1 - py;
+
+  const xHalf = (bounds.maxX - bounds.minX) * 0.5 * reachScale;
+  const xCenter = (bounds.minX + bounds.maxX) * 0.5;
+  const zHalf = (bounds.maxZ - bounds.minZ) * 0.5;
+  const zCenter = (bounds.minZ + bounds.maxZ) * 0.5;
+
+  let x, y, z;
+  let planes = [];
+
+  if (mount === 'front') {
+    x = xCenter + (u - 0.5) * 2 * xHalf * 1.18;
+    y = THREE.MathUtils.lerp(bounds.minY, bounds.maxY, THREE.MathUtils.clamp((v - 0.1) / 0.78, 0, 1));
+    // Larger palm = closer to camera (+Z), smaller palm = reaching forward into the scene (-Z)
+    // Apply smooth perspective inverse curve so depth feels linear in physical centimeters!
+    const invDepth = 1 - depthNorm;
+    const zRaw = THREE.MathUtils.lerp(bounds.maxZ, bounds.minZ, invDepth);
+    z = zCenter + (zRaw - zCenter) * depthGain + depthOffset;
+    planes = ['Coronal (X-Y)', 'Monocular Depth (Z)'];
+  } else if (mount === 'bottom') {
+    x = xCenter + (u - 0.5) * 2 * xHalf * 1.18;
+    const zNorm = invertBottomZ ? v : 1 - v;
+    z = zCenter + (zNorm - 0.5) * 2 * zHalf * 1.15 * depthGain + depthOffset;
+    y = THREE.MathUtils.lerp(bounds.maxY, bounds.minY, depthNorm);
+    planes = ['Transverse (X-Z)', 'Sagittal'];
+  } else {
+    const zSign = mount === 'side-left' ? 1 : -1;
+    z = zCenter + (u - 0.5) * 2 * zHalf * 1.15 * zSign * depthGain + depthOffset;
+    y = THREE.MathUtils.lerp(bounds.minY, bounds.maxY, THREE.MathUtils.clamp((v - 0.1) / 0.78, 0, 1));
+    x = xCenter + THREE.MathUtils.lerp(xHalf, -xHalf, depthNorm) * zSign;
+    planes = ['Sagittal (Y-Z)'];
+  }
+
+  return {
+    mount,
+    x,
+    y,
+    z,
+    depthNorm,
+    palmSize: depthMetric,
+    quaternion,
+    fingerJoints: five.fingerJoints,
+    curls: five.curls,
+    grip: five.grip,
+    pinch: five.pinch,
+    planes,
+    confidence: Math.min(1, depthMetric * 5.0),
+  };
+}
+
+export class CameraTracker {
+  constructor({ primaryVideo, primaryCanvas, secondaryVideo, secondaryCanvas, onStatus, onDevices }) {
+    this.primaryVideo = primaryVideo;
+    this.primaryCanvas = primaryCanvas;
+    this.secondaryVideo = secondaryVideo;
+    this.secondaryCanvas = secondaryCanvas;
+    this.onStatus = onStatus || (() => {});
+    this.onDevices = onDevices || (() => {});
+
+    this.devices = [];
+    this.primaryDeviceId = '';
+    this.secondaryDeviceId = '';
+    this.dualCameraEnabled = false;
+
+    this.primaryMount = 'front';
+    this.secondaryMount = 'front';
+    this.mirror = true;
+    this.invertBottomZ = false;
+    this.rotationEnabled = true;
+    this.depthGain = 1.15;
+    this.depthOffset = 0.0;
+    this.reachScale = 1.05;
+
+    this._rotTare = { left: new THREE.Quaternion(), right: new THREE.Quaternion() };
+    this._rawQuat = { left: new THREE.Quaternion(), right: new THREE.Quaternion() };
+
+    // Per-hand adaptive One-Euro filters for ultra-smooth monocular 3D depth & position
+    this._filters = {
+      left: {
+        x: new OneEuroFilter(1.5, 0.35),
+        y: new OneEuroFilter(1.5, 0.35),
+        z: new OneEuroFilter(1.1, 0.25),
+      },
+      right: {
+        x: new OneEuroFilter(1.5, 0.35),
+        y: new OneEuroFilter(1.5, 0.35),
+        z: new OneEuroFilter(1.1, 0.25),
+      },
+    };
+
+    this.primaryStream = null;
+    this.secondaryStream = null;
+    this.primaryLandmarker = null;
+    this.secondaryLandmarker = null;
+    this.running = false;
+    this.modelLoading = false;
+    this.modelReady = false;
+
+    this._lastPrimaryTs = -1;
+    this._lastSecondaryTs = -1;
+
+    this._primaryObs = { left: null, right: null };
+    this._secondaryObs = { left: null, right: null };
+
+    const makeSlot = (x) => ({
+      detected: false,
+      lastSeen: 0,
+      position: new THREE.Vector3(x, TABLE_TOP_Y + 0.28, 0.16),
+      forearmQuat: new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.18, 0, 0, 'YXZ')),
+      wristQuat: new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.14, 0, 0, 'YXZ')),
+      quaternion: new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.32, 0, 0, 'YXZ')),
+      fingerJoints: Array.from({ length: 5 }, () => ({ splay: 0, mcp: 0.1, pip: 0.12, dip: 0.08 })),
+      curls: [0, 0, 0, 0, 0],
+      grip: 0,
+      pinch: 0,
+      depthNorm: 0.5,
+      eulerDeg: { wristPitch: 0, wristYaw: 0, forearmRoll: 0 },
+      planes: [],
+    });
+
+    this.latest = { left: makeSlot(-0.24), right: makeSlot(0.24) };
+  }
+
+  calibrateNeutralRotation() {
+    const neutral = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.22, 0, 0, 'YXZ'));
+    for (const side of ['left', 'right']) {
+      if (this.latest[side].detected) {
+        this._rotTare[side].copy(neutral).multiply(this._rawQuat[side].clone().invert());
+      } else {
+        this._rotTare[side].identity();
+      }
+    }
+  }
+
+  resetRotationCalibration() {
+    this._rotTare.left.identity();
+    this._rotTare.right.identity();
+  }
+
+  resetFilters() {
+    for (const side of ['left', 'right']) {
+      this._filters[side].x.reset();
+      this._filters[side].y.reset();
+      this._filters[side].z.reset();
+    }
+  }
+
+  async refreshDevices() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+      this.onStatus('Camera API unavailable (use HTTPS or localhost)', 'error');
+      return [];
+    }
+    try {
+      const all = await navigator.mediaDevices.enumerateDevices();
+      this.devices = all.filter((d) => d.kind === 'videoinput');
+      if (!this.primaryDeviceId && this.devices[0]) {
+        this.primaryDeviceId = this.devices[0].deviceId;
+      }
+      if (!this.secondaryDeviceId && this.devices[1]) {
+        this.secondaryDeviceId = this.devices[1].deviceId;
+      }
+      this.onDevices(this.devices, this.primaryDeviceId, this.secondaryDeviceId);
+      return this.devices;
+    } catch (err) {
+      this.onStatus(`Device list error: ${err.message}`, 'error');
+      return [];
+    }
+  }
+
+  async _ensureModels(needSecondary = false) {
+    if (this.modelReady && (!needSecondary || this.secondaryLandmarker)) return;
+    if (this.modelLoading) return;
+
+    this.modelLoading = true;
+    this.onStatus('Loading MediaPipe 5-Finger 3D Hand AI...', 'loading');
+    try {
+      const visionModule = await import(MP_BUNDLE_URL);
+      const { FilesetResolver, HandLandmarker } = visionModule;
+      const vision = await FilesetResolver.forVisionTasks(MP_WASM_URL);
+
+      const createLandmarker = async () => {
+        try {
+          return await HandLandmarker.createFromOptions(vision, {
+            baseOptions: { modelAssetPath: HAND_MODEL_URL, delegate: 'GPU' },
+            runningMode: 'VIDEO',
+            numHands: 2,
+            minHandDetectionConfidence: 0.5,
+            minHandPresenceConfidence: 0.5,
+            minTrackingConfidence: 0.5,
+          });
+        } catch {
+          return await HandLandmarker.createFromOptions(vision, {
+            baseOptions: { modelAssetPath: HAND_MODEL_URL, delegate: 'CPU' },
+            runningMode: 'VIDEO',
+            numHands: 2,
+            minHandDetectionConfidence: 0.5,
+            minHandPresenceConfidence: 0.5,
+            minTrackingConfidence: 0.5,
+          });
+        }
+      };
+
+      if (!this.primaryLandmarker) this.primaryLandmarker = await createLandmarker();
+      if (needSecondary && !this.secondaryLandmarker) this.secondaryLandmarker = await createLandmarker();
+      this.modelReady = true;
+    } finally {
+      this.modelLoading = false;
+    }
+  }
+
+  async start() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      this.onStatus('Browser blocked camera access (use HTTPS or localhost)', 'error');
+      return false;
+    }
+    try {
+      this.stopStreams();
+      this.resetFilters();
+      this.onStatus('Requesting camera permission...', 'loading');
+
+      const primaryConstraints = {
+        video: {
+          ...(this.primaryDeviceId ? { deviceId: { exact: this.primaryDeviceId } } : { facingMode: 'user' }),
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+          frameRate: { ideal: 30 },
+        },
+        audio: false,
+      };
+      this.primaryStream = await navigator.mediaDevices.getUserMedia(primaryConstraints);
+      this.primaryVideo.srcObject = this.primaryStream;
+      await this.primaryVideo.play();
+
+      await this.refreshDevices();
+      const activeTrack = this.primaryStream.getVideoTracks()[0];
+      if (activeTrack) {
+        const settings = activeTrack.getSettings();
+        if (settings.deviceId) this.primaryDeviceId = settings.deviceId;
+        if (!this.secondaryDeviceId) {
+          const other = this.devices.find((d) => d.deviceId !== this.primaryDeviceId);
+          if (other) this.secondaryDeviceId = other.deviceId;
+        }
+        this.onDevices(this.devices, this.primaryDeviceId, this.secondaryDeviceId);
+      }
+
+      if (this.dualCameraEnabled && this.secondaryDeviceId && this.secondaryDeviceId !== this.primaryDeviceId) {
+        await this._startSecondaryStream();
+      }
+
+      await this._ensureModels(this.dualCameraEnabled);
+      this.running = true;
+      this.onStatus(
+        this.dualCameraEnabled && this.secondaryStream
+          ? `Dual-Cam Active (${this.primaryMount.toUpperCase()} + ${this.secondaryMount.toUpperCase()})`
+          : 'Single-Cam 5-Finger 3D Tracking Active',
+        'active'
+      );
+      return true;
+    } catch (err) {
+      this.running = false;
+      this.onStatus(`Camera error: ${err.message || err.name}`, 'error');
+      return false;
+    }
+  }
+
+  async _startSecondaryStream() {
+    if (!this.secondaryDeviceId || this.secondaryDeviceId === this.primaryDeviceId) return;
+    try {
+      this.secondaryStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          deviceId: { exact: this.secondaryDeviceId },
+          width: { ideal: 480 },
+          height: { ideal: 360 },
+          frameRate: { ideal: 30 },
+        },
+        audio: false,
+      });
+      this.secondaryVideo.srcObject = this.secondaryStream;
+      await this.secondaryVideo.play();
+    } catch (err) {
+      console.warn('Secondary camera failed to start:', err);
+      this.secondaryStream = null;
+    }
+  }
+
+  stopStreams() {
+    if (this.primaryStream) {
+      this.primaryStream.getTracks().forEach((t) => t.stop());
+      this.primaryStream = null;
+    }
+    if (this.secondaryStream) {
+      this.secondaryStream.getTracks().forEach((t) => t.stop());
+      this.secondaryStream = null;
+    }
+    this.primaryVideo.srcObject = null;
+    this.secondaryVideo.srcObject = null;
+  }
+
+  stop() {
+    this.running = false;
+    this.stopStreams();
+    this.onStatus('Camera Paused', 'idle');
+  }
+
+  async setPrimaryDevice(deviceId) {
+    this.primaryDeviceId = deviceId;
+    if (this.secondaryDeviceId === deviceId) {
+      const alt = this.devices.find((d) => d.deviceId !== deviceId);
+      this.secondaryDeviceId = alt ? alt.deviceId : '';
+    }
+    this.onDevices(this.devices, this.primaryDeviceId, this.secondaryDeviceId);
+    if (this.running) await this.start();
+  }
+
+  async setSecondaryDevice(deviceId) {
+    this.secondaryDeviceId = deviceId;
+    this.onDevices(this.devices, this.primaryDeviceId, this.secondaryDeviceId);
+    if (this.running && this.dualCameraEnabled) await this.start();
+  }
+
+  async swapCameras() {
+    if (this.devices.length < 2) return;
+    const prevPrimary = this.primaryDeviceId;
+    const nextPrimary =
+      this.secondaryDeviceId && this.secondaryDeviceId !== prevPrimary
+        ? this.secondaryDeviceId
+        : this.devices.find((d) => d.deviceId !== prevPrimary)?.deviceId;
+    if (!nextPrimary) return;
+    this.primaryDeviceId = nextPrimary;
+    this.secondaryDeviceId = prevPrimary;
+    this.onDevices(this.devices, this.primaryDeviceId, this.secondaryDeviceId);
+    if (this.running) await this.start();
+  }
+
+  async setDualCamera(enabled) {
+    this.dualCameraEnabled = enabled;
+    if (this.running) await this.start();
+  }
+
+  update(nowMs, bounds = WORKSPACE_BOUNDS) {
+    if (!this.running || !this.primaryLandmarker) return this.latest;
+
+    let updated = false;
+
+    if (
+      this.primaryVideo.readyState >= 2 &&
+      this.primaryVideo.currentTime !== this._lastPrimaryTs
+    ) {
+      this._lastPrimaryTs = this.primaryVideo.currentTime;
+      const res1 = this.primaryLandmarker.detectForVideo(this.primaryVideo, nowMs);
+      this._storeObservations(res1, this.primaryMount, this._primaryObs, bounds);
+      this._drawOverlay(
+        this.primaryCanvas,
+        this.primaryVideo,
+        res1,
+        this.dualCameraEnabled
+          ? `CAM 1 · ${MOUNT_LABELS[this.primaryMount] || this.primaryMount.toUpperCase()}`
+          : 'SINGLE CAM · 5-FINGER 3D DEPTH'
+      );
+      updated = true;
+    }
+
+    if (
+      this.dualCameraEnabled &&
+      this.secondaryStream &&
+      this.secondaryLandmarker &&
+      this.secondaryVideo.readyState >= 2 &&
+      this.secondaryVideo.currentTime !== this._lastSecondaryTs
+    ) {
+      this._lastSecondaryTs = this.secondaryVideo.currentTime;
+      const res2 = this.secondaryLandmarker.detectForVideo(this.secondaryVideo, nowMs);
+      this._storeObservations(res2, this.secondaryMount, this._secondaryObs, bounds);
+      this._drawOverlay(
+        this.secondaryCanvas,
+        this.secondaryVideo,
+        res2,
+        `CAM 2 · ${MOUNT_LABELS[this.secondaryMount] || this.secondaryMount.toUpperCase()}`
+      );
+      updated = true;
+    } else if (!this.dualCameraEnabled) {
+      this._secondaryObs.left = null;
+      this._secondaryObs.right = null;
+    }
+
+    if (updated) {
+      this._fuseHands(nowMs, bounds);
+    }
+
+    for (const side of ['left', 'right']) {
+      if (nowMs - this.latest[side].lastSeen > 900) {
+        this.latest[side].detected = false;
+      }
+    }
+
+    return this.latest;
+  }
+
+  _classifySide(handednessEntry, mount) {
+    const raw = handednessEntry?.[0]?.categoryName || 'Right';
+    const flip = mount === 'side-left' || mount === 'side-right' ? false : this.mirror;
+    if (flip) return raw === 'Left' ? 'right' : 'left';
+    return raw === 'Left' ? 'left' : 'right';
+  }
+
+  _storeObservations(res, mount, targetMap, bounds) {
+    targetMap.left = null;
+    targetMap.right = null;
+    if (!res?.landmarks?.length) return;
+
+    const opts = {
+      mirror: mount === 'side-left' || mount === 'side-right' ? false : this.mirror,
+      invertBottomZ: this.invertBottomZ,
+      reachScale: this.reachScale,
+      depthGain: this.depthGain,
+      depthOffset: this.depthOffset,
+      bounds,
+    };
+
+    res.landmarks.forEach((lm, idx) => {
+      const side = this._classifySide(res.handednesses?.[idx], mount);
+      const worldLm = res.worldLandmarks?.[idx] || null;
+      targetMap[side] = extractObservation(lm, worldLm, side, mount, opts);
+    });
+  }
+
+  _fuseHands(nowMs, bounds) {
+    const tSec = nowMs / 1000;
+
+    for (const side of ['left', 'right']) {
+      const o1 = this._primaryObs[side];
+      const o2 = this.dualCameraEnabled ? this._secondaryObs[side] : null;
+      if (!o1 && !o2) continue;
+
+      const slot = this.latest[side];
+      slot.detected = true;
+      slot.lastSeen = nowMs;
+
+      let x, y, z, fingerJoints, curls, grip, pinch, rawQuat, depthNorm;
+      const planes = new Set();
+
+      if (o1 && o2) {
+        o1.planes.forEach((p) => planes.add(p));
+        o2.planes.forEach((p) => planes.add(p));
+
+        const pair = [o1, o2];
+        const bottomObs = pair.find((o) => o.mount === 'bottom');
+        const frontObs = pair.find((o) => o.mount === 'front');
+        const sideObs = pair.find((o) => o.mount === 'side-left' || o.mount === 'side-right');
+
+        if (bottomObs && frontObs) {
+          x = frontObs.x * 0.6 + bottomObs.x * 0.4;
+          y = frontObs.y;
+          z = bottomObs.z;
+        } else if (bottomObs && sideObs) {
+          x = bottomObs.x;
+          y = sideObs.y;
+          z = bottomObs.z * 0.55 + sideObs.z * 0.45;
+        } else if (frontObs && sideObs) {
+          x = frontObs.x;
+          y = frontObs.y * 0.55 + sideObs.y * 0.45;
+          z = sideObs.z;
+        } else {
+          x = (o1.x + o2.x) * 0.5;
+          y = (o1.y + o2.y) * 0.5;
+          z = (o1.z + o2.z) * 0.5;
+        }
+
+        const w1 = o1.confidence / Math.max(0.01, o1.confidence + o2.confidence);
+        fingerJoints = [0, 1, 2, 3, 4].map((i) => ({
+          splay: o1.fingerJoints[i].splay * w1 + o2.fingerJoints[i].splay * (1 - w1),
+          mcp: o1.fingerJoints[i].mcp * w1 + o2.fingerJoints[i].mcp * (1 - w1),
+          pip: o1.fingerJoints[i].pip * w1 + o2.fingerJoints[i].pip * (1 - w1),
+          dip: o1.fingerJoints[i].dip * w1 + o2.fingerJoints[i].dip * (1 - w1),
+        }));
+        curls = [0, 1, 2, 3, 4].map((i) => o1.curls[i] * w1 + o2.curls[i] * (1 - w1));
+        grip = Math.max(o1.grip, o2.grip);
+        pinch = Math.max(o1.pinch, o2.pinch);
+        depthNorm = o1.depthNorm * w1 + o2.depthNorm * (1 - w1);
+        rawQuat = o1.quaternion.clone().slerp(o2.quaternion, 1 - w1);
+      } else {
+        const obs = o1 || o2;
+        obs.planes.forEach((p) => planes.add(p));
+        x = obs.x;
+        y = obs.y;
+        z = obs.z;
+        fingerJoints = obs.fingerJoints;
+        curls = obs.curls;
+        grip = obs.grip;
+        pinch = obs.pinch;
+        depthNorm = obs.depthNorm;
+        rawQuat = obs.quaternion.clone();
+      }
+
+      // Apply adaptive One-Euro low-pass filtering for smooth, lag-free 3D motion & depth
+      const flt = this._filters[side];
+      const fx = THREE.MathUtils.clamp(flt.x.filter(x, tSec), bounds.minX, bounds.maxX);
+      const fy = THREE.MathUtils.clamp(flt.y.filter(y, tSec), bounds.minY, bounds.maxY);
+      const fz = THREE.MathUtils.clamp(flt.z.filter(z, tSec), bounds.minZ, bounds.maxZ);
+
+      slot.position.set(fx, fy, fz);
+      slot.fingerJoints = fingerJoints;
+      slot.curls = curls;
+      slot.grip = grip;
+      slot.pinch = pinch;
+      slot.depthNorm = depthNorm;
+      slot.planes = Array.from(planes);
+
+      // True Forearm Roll + Wrist Pitch/Yaw Decomposition!
+      this._rawQuat[side].copy(rawQuat);
+      if (this.rotationEnabled) {
+        const calQuat = this._rotTare[side].clone().multiply(rawQuat);
+        slot.quaternion.copy(calQuat);
+
+        const e = new THREE.Euler().setFromQuaternion(calQuat, 'YXZ');
+        const forearmRoll = THREE.MathUtils.clamp(e.z, -2.4, 2.4);
+        const wristPitch = THREE.MathUtils.clamp(e.x, -1.35, 1.35);
+        const wristYaw = THREE.MathUtils.clamp(e.y, -1.25, 1.25);
+
+        // Forearm carries pronation/supination roll (100%) + natural arm heading follow-through (35-42%)
+        slot.forearmQuat.setFromEuler(
+          new THREE.Euler(wristPitch * 0.35, wristYaw * 0.42, forearmRoll, 'YXZ')
+        );
+        // Wrist carries flexion/extension pitch (65%) + radial/ulnar deviation yaw (58%)
+        slot.wristQuat.setFromEuler(
+          new THREE.Euler(wristPitch * 0.65, wristYaw * 0.58, 0, 'YXZ')
+        );
+
+        slot.eulerDeg = {
+          wristPitch: Math.round(THREE.MathUtils.radToDeg(wristPitch)),
+          wristYaw: Math.round(THREE.MathUtils.radToDeg(wristYaw)),
+          forearmRoll: Math.round(THREE.MathUtils.radToDeg(forearmRoll)),
+        };
+      } else {
+        slot.forearmQuat.setFromEuler(new THREE.Euler(-0.18, 0, 0, 'YXZ'));
+        slot.wristQuat.setFromEuler(new THREE.Euler(-0.14, 0, 0, 'YXZ'));
+        slot.quaternion.setFromEuler(new THREE.Euler(-0.32, 0, 0, 'YXZ'));
+        slot.eulerDeg = { wristPitch: -18, wristYaw: 0, forearmRoll: 0 };
+      }
+    }
+  }
+
+  _drawOverlay(canvas, video, res, badgeText) {
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.save();
+    if (this.mirror) {
+      ctx.translate(w, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(video, 0, 0, w, h);
+
+    if (res?.landmarks?.length) {
+      res.landmarks.forEach((lm, idx) => {
+        const side = this._classifySide(res.handednesses?.[idx], 'front');
+        const color = side === 'left' ? '#38bdf8' : '#f59e0b';
+
+        // All 21 skeleton connections
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
+        ctx.lineWidth = 1.5;
+        for (const [a, b] of HAND_CONNECTIONS) {
+          ctx.beginPath();
+          ctx.moveTo(lm[a].x * w, lm[a].y * h);
+          ctx.lineTo(lm[b].x * w, lm[b].y * h);
+          ctx.stroke();
+        }
+
+        // Palm basis triad (green = wrist->middle forward, red = knuckle axis for forearm roll)
+        ctx.strokeStyle = '#34d399';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(lm[0].x * w, lm[0].y * h);
+        ctx.lineTo(lm[9].x * w, lm[9].y * h);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#f43f5e';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(lm[17].x * w, lm[17].y * h);
+        ctx.lineTo(lm[5].x * w, lm[5].y * h);
+        ctx.stroke();
+
+        // Highlight ALL FIVE tracked fingertips (Thumb=4, Index=8, Middle=12, Ring=16, Pinky=20)
+        for (const tipIdx of FINGER_TIPS) {
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(lm[tipIdx].x * w, lm[tipIdx].y * h, 4.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
+      });
+    }
+    ctx.restore();
+
+    // Badge
+    ctx.fillStyle = 'rgba(10, 15, 26, 0.78)';
+    ctx.fillRect(6, 6, Math.min(w - 12, badgeText.length * 6.3 + 14), 18);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '600 9.5px "SF Mono", Menlo, monospace';
+    ctx.fillText(badgeText, 12, 18);
+  }
+}

@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VR Hand Simulator — 5-Finger Tracking, Driving Sim &amp; Switch Gyro</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+        "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="viewport"></canvas>
+
+  <!-- Hidden raw video elements for MediaPipe processing -->
+  <video id="video-cam1" playsinline muted class="sr-video"></video>
+  <video id="video-cam2" playsinline muted class="sr-video"></video>
+
+  <!-- Top Navigation: Brand + Environment Selector + Control Mode Switch + Actions -->
+  <header class="top-bar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <div>
+        <h1>VR Hand Sim</h1>
+        <p class="subtitle">5-Finger · Forearm/Wrist · Depth · Switch Gyro</p>
+      </div>
+    </div>
+
+    <div class="switch-cluster">
+      <!-- Environment Selection Interface -->
+      <div class="pill-switch env-switch" role="group" aria-label="Environment Selector">
+        <button class="env-btn active" data-env="workbench" aria-pressed="true" title="Workbench Lab: Interactive Table & Cubes">
+          <span>🧪</span> Workbench
+        </button>
+        <button class="env-btn" data-env="driving" aria-pressed="false" title="Driving Simulator: Cockpit & Interactive Steering Wheel">
+          <span>🏎️</span> Driving Sim
+        </button>
+      </div>
+
+      <!-- Control Mode Toggle Switch -->
+      <div class="pill-switch mode-switch" role="group" aria-label="Control Mode Toggle">
+        <button class="mode-btn active" data-mode="camera" aria-pressed="true" title="Single-Camera 5-Finger Hand Tracking (Tab)">
+          <span>📷</span> Camera
+        </button>
+        <button class="mode-btn" data-mode="switch" aria-pressed="false" title="Nintendo Switch Bluetooth + 6-Axis Gyro (Tab)">
+          <span>🎮</span> Switch
+        </button>
+        <button class="mode-btn" data-mode="keyboard" aria-pressed="false" title="Keyboard Controls (Tab)">
+          <span>⌨️</span> Keyboard
+        </button>
+      </div>
+    </div>
+
+    <!-- Context-Aware Actions -->
+    <div id="actions-workbench" class="top-actions">
+      <button id="btn-reset-cube" class="action-btn" title="Reset cube onto table (R)">Reset Cube</button>
+      <button id="btn-add-cube" class="action-btn" title="Spawn an extra cube">+ Cube</button>
+      <button id="btn-recenter-view" class="action-btn" title="Recenter 3D view">Recenter</button>
+    </div>
+
+    <div id="actions-driving" class="top-actions hidden">
+      <button id="btn-cruise" class="action-btn active-chip" title="Toggle Auto-Cruise speed (C)">Cruise: ON</button>
+      <button id="btn-reset-car" class="action-btn" title="Reset car to center lane (R)">Reset Car</button>
+      <button id="btn-drive-cam" class="action-btn" title="Toggle Cockpit / Wide view">View: Cockpit</button>
+    </div>
+  </header>
+
+  <!-- Left Collapsible Control Panel -->
+  <aside class="control-panel">
+    <div class="panel-header">
+      <span class="panel-title">Control Settings</span>
+      <span class="kbd-hint">Tab: Mode</span>
+      <button id="btn-collapse" class="icon-btn" title="Collapse/Expand panel">–</button>
+    </div>
+
+    <div id="panel-body" class="panel-body">
+      <!-- CAMERA TRACKING PANEL (Single-Camera 5-Finger First) -->
+      <section id="panel-camera" class="mode-section">
+        <div id="cam-status" class="status-pill" data-state="idle">Click Start Camera for 5-finger tracking</div>
+
+        <div class="btn-row">
+          <button id="btn-cam-toggle" class="primary-btn">Start Camera</button>
+          <button id="btn-cam-swap" class="secondary-btn" disabled title="Switch between connected cameras">Swap Cam</button>
+        </div>
+
+        <label class="field">
+          <span>Camera Source (Single-Cam 5-Finger 3D)</span>
+          <select id="select-cam1"></select>
+        </label>
+
+        <div class="toggle-grid">
+          <label class="toggle-row">
+            <input id="chk-hand-rot" type="checkbox" checked />
+            <span>Forearm + Wrist Rot</span>
+          </label>
+          <label class="toggle-row">
+            <input id="chk-mirror" type="checkbox" checked />
+            <span>Mirror View</span>
+          </label>
+        </div>
+
+        <div class="btn-row">
+          <button id="btn-cal-rot" class="secondary-btn" title="Set current hand angle as neutral forward">Zero Forearm/Wrist</button>
+        </div>
+
+        <div class="slider-grid">
+          <label class="field">
+            <span>Depth Gain (Z)</span>
+            <input id="range-depth" type="range" min="0.5" max="2.0" step="0.05" value="1.15" />
+          </label>
+          <label class="field">
+            <span>Depth Offset</span>
+            <input id="range-depth-off" type="range" min="-0.25" max="0.25" step="0.01" value="0.0" />
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Reach Scale (X)</span>
+          <input id="range-reach" type="range" min="0.7" max="1.6" step="0.05" value="1.05" />
+        </label>
+
+        <!-- Live 5-Finger Articulation + Forearm/Wrist Telemetry -->
+        <div class="telemetry-card">
+          <div class="telemetry-row">
+            <span>5-Finger Flex (L / R)</span>
+            <div class="finger-bars-pair">
+              <div class="finger-bars left" id="bars-l" title="Left: Thumb, Index, Middle, Ring, Pinky">
+                <span></span><span></span><span></span><span></span><span></span>
+              </div>
+              <div class="finger-bars right" id="bars-r" title="Right: Thumb, Index, Middle, Ring, Pinky">
+                <span></span><span></span><span></span><span></span><span></span>
+              </div>
+            </div>
+          </div>
+          <div class="telemetry-row">
+            <span class="left-accent">L ArmRoll / Wrist P·Y</span>
+            <code id="cam-rot-l">0° / 0°·0°</code>
+          </div>
+          <div class="telemetry-row">
+            <span class="right-accent">R ArmRoll / Wrist P·Y</span>
+            <code id="cam-rot-r">0° / 0°·0°</code>
+          </div>
+        </div>
+
+        <!-- Expandable Dual-Camera Orthogonal Settings -->
+        <details class="adv-details">
+          <summary>Advanced: Dual-Cam Orthogonal Planes</summary>
+          <div class="adv-content">
+            <label class="toggle-row">
+              <input id="chk-dual-cam" type="checkbox" />
+              <span>Enable Dual-Cam (Bottom + Front/Side)</span>
+            </label>
+            <label class="field">
+              <span>Camera 1 Plane</span>
+              <select id="select-mount1">
+                <option value="front" selected>Front — Coronal + Depth</option>
+                <option value="bottom">Bottom — Transverse (X-Z) &amp; Sagittal</option>
+                <option value="side-left">Side Left — Sagittal (Y-Z)</option>
+                <option value="side-right">Side Right — Sagittal (Y-Z)</option>
+              </select>
+            </label>
+            <div id="cam2-row" class="hidden adv-sub">
+              <label class="field">
+                <span>Camera 2 Device</span>
+                <select id="select-cam2"></select>
+              </label>
+              <label class="field">
+                <span>Camera 2 Plane</span>
+                <select id="select-mount2">
+                  <option value="front" selected>Front — Coronal (X-Y)</option>
+                  <option value="side-left">Side Left — Sagittal (Y-Z)</option>
+                  <option value="side-right">Side Right — Sagittal (Y-Z)</option>
+                  <option value="bottom">Bottom — Transverse (X-Z)</option>
+                </select>
+              </label>
+              <label class="toggle-row">
+                <input id="chk-invert-z" type="checkbox" />
+                <span>Invert Bottom Z Axis</span>
+              </label>
+            </div>
+          </div>
+        </details>
+
+        <div class="preview-stack">
+          <div class="preview-wrap">
+            <canvas id="preview-cam1" width="320" height="185"></canvas>
+          </div>
+          <div id="preview-cam2-wrap" class="preview-wrap hidden">
+            <canvas id="preview-cam2" width="320" height="165"></canvas>
+          </div>
+        </div>
+
+        <p id="cam-env-tip" class="tip">
+          Move hands &amp; all 5 fingers naturally. Rotate your forearm or wrist and reach forward/back using monocular depth.
+        </p>
+      </section>
+
+      <!-- NINTENDO SWITCH BLUETOOTH + GYRO PANEL -->
+      <section id="panel-switch" class="mode-section hidden">
+        <div id="switch-status" class="status-pill" data-state="idle">
+          Press any button on Switch controller
+        </div>
+
+        <div id="gyro-status" class="status-pill" data-state="idle">
+          Gyro: Click Connect Switch Gyro (Chrome/Edge)
+        </div>
+
+        <div class="btn-row">
+          <button id="btn-gyro-connect" class="primary-btn">Connect Switch Gyro</button>
+          <button id="btn-gyro-zero" class="secondary-btn" title="Recenter & recalibrate gyro bias">Zero Gyro</button>
+        </div>
+
+        <label class="field">
+          <span>Gyroscope Mode</span>
+          <select id="select-gyro-mode">
+            <option value="rotate" selected>3-DOF Rotation / Gyro Wheel Steering</option>
+            <option value="motion">Rotation + Motion Aim</option>
+            <option value="off">Sticks Only (Gyro Off)</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Controller Layout</span>
+          <select id="select-switch-layout">
+            <option value="auto" selected>Auto-Detect (Pro / Dual / Single Joy-Con)</option>
+            <option value="dual">Dual Joy-Con / Switch Pro Controller</option>
+            <option value="single">Single Joy-Con (L or R)</option>
+          </select>
+        </label>
+
+        <div class="slider-grid">
+          <label class="field">
+            <span>Stick Speed</span>
+            <input id="range-switch-sens" type="range" min="0.4" max="2.0" step="0.1" value="1.0" />
+          </label>
+          <label class="field">
+            <span>Gyro Gain</span>
+            <input id="range-gyro-gain" type="range" min="0.4" max="2.2" step="0.1" value="1.0" />
+          </label>
+        </div>
+
+        <div class="telemetry-card">
+          <div class="telemetry-row">
+            <span class="left-accent">L Gyro (P/Y/R)</span>
+            <code id="gyro-rot-l">0° / 0° / 0°</code>
+          </div>
+          <div class="telemetry-row">
+            <span class="right-accent">R Gyro (P/Y/R)</span>
+            <code id="gyro-rot-r">0° / 0° / 0°</code>
+          </div>
+        </div>
+
+        <div class="stick-monitor">
+          <div class="stick-box">
+            <div class="stick-pad"><span id="stick-dot-l" class="stick-dot left"></span></div>
+            <small>L Stick</small>
+          </div>
+          <div class="stick-box">
+            <div class="stick-pad"><span id="stick-dot-r" class="stick-dot right"></span></div>
+            <small>R Stick</small>
+          </div>
+          <div class="btn-monitor">
+            <small>Active Buttons</small>
+            <code id="switch-active-btns">None</code>
+          </div>
+        </div>
+
+        <ul id="switch-map-workbench" class="mapping-list">
+          <li><strong>Gyro IMU:</strong> Tilt/twist Joy-Con or Pro Controller for forearm/wrist 3D rotation · <code>Home/Capture</code> zeroes gyro</li>
+          <li><strong>Pro / Dual Joy-Con:</strong> L/R Sticks move X/Z · <code>D-Up/Dn</code> &amp; <code>X/B</code> Height · <code>ZL/ZR</code> 5-Finger Grab</li>
+          <li><strong>Single Joy-Con:</strong> Stick X/Z · Face btns Height · <code>SL/SR/L/R</code> Grab · Stick-Click swaps Hand</li>
+        </ul>
+
+        <ul id="switch-map-driving" class="mapping-list hidden">
+          <li><strong>Gyro Wheel Steering:</strong> Tilt your Switch Pro Controller or Joy-Con left/right to turn the 3D steering wheel directly!</li>
+          <li><strong>Stick Steering:</strong> Left Stick steers smoothly (works even without WebHID)</li>
+          <li><strong>Pedals &amp; Actions:</strong> <code>ZR</code> / <code>A</code> Gas · <code>ZL</code> / <code>B</code> Brake/Reverse · <code>L/R</code> Handbrake · <code>X</code> Auto-Cruise · <code>Y</code> Reset Car</li>
+        </ul>
+
+        <button id="btn-switch-recenter" class="secondary-btn full-width">Recenter Hands &amp; Gyro</button>
+      </section>
+
+      <!-- KEYBOARD PANEL -->
+      <section id="panel-keyboard" class="mode-section hidden">
+        <div class="status-pill" data-state="active">Keyboard Direct Control Active</div>
+
+        <!-- Workbench Keyboard Map -->
+        <div id="key-map-workbench" class="mode-section">
+          <div class="key-group">
+            <div class="key-group-title left-accent">Left 5-Finger Hand (Cyan)</div>
+            <div class="key-grid">
+              <kbd data-key="KeyQ">Q ↓</kbd><kbd data-key="KeyW">W</kbd><kbd data-key="KeyE">E ↑</kbd>
+              <kbd data-key="KeyA">A</kbd><kbd data-key="KeyS">S</kbd><kbd data-key="KeyD">D</kbd>
+            </div>
+            <div class="key-meta">
+              <span><kbd data-key="Space">Space</kbd>/<kbd data-key="KeyF">F</kbd> Grab</span>
+              <span><kbd data-key="KeyG">G</kbd> Lock</span>
+              <span><kbd data-key="KeyZ">Z</kbd><kbd data-key="KeyX">X</kbd> Roll</span>
+            </div>
+          </div>
+
+          <div class="key-group">
+            <div class="key-group-title right-accent">Right 5-Finger Hand (Amber)</div>
+            <div class="key-grid">
+              <kbd data-key="KeyU">U ↓</kbd><kbd data-key="KeyI">I</kbd><kbd data-key="KeyO">O ↑</kbd>
+              <kbd data-key="KeyJ">J</kbd><kbd data-key="KeyK">K</kbd><kbd data-key="KeyL">L</kbd>
+            </div>
+            <div class="key-meta">
+              <span><kbd data-key="Enter">Enter</kbd>/<kbd data-key="KeyH">H</kbd> Grab</span>
+              <span><kbd data-key="Semicolon">;</kbd> Lock</span>
+              <span><kbd data-key="KeyN">N</kbd><kbd data-key="KeyM">M</kbd> Roll</span>
+            </div>
+          </div>
+
+          <p class="tip">Hold <strong>Shift</strong> for precision · <strong>R</strong> resets cube.</p>
+          <button id="btn-key-recenter" class="secondary-btn full-width">Recenter Hands</button>
+        </div>
+
+        <!-- Driving Simulator Keyboard Map -->
+        <div id="key-map-driving" class="mode-section hidden">
+          <div class="key-group">
+            <div class="key-group-title left-accent">Steering &amp; Pedals</div>
+            <div class="key-grid">
+              <kbd data-key="KeyC">C Cruise</kbd><kbd data-key="KeyW">W Gas</kbd><kbd data-key="KeyR">R Reset</kbd>
+              <kbd data-key="KeyA">A Left</kbd><kbd data-key="KeyS">S Brake</kbd><kbd data-key="KeyD">D Right</kbd>
+            </div>
+            <div class="key-meta">
+              <span><kbd data-key="Space">Space</kbd> Handbrake</span>
+              <span>Arrow Keys also steer &amp; drive</span>
+            </div>
+          </div>
+          <p class="tip">Both 5-finger hands grip and rotate the steering wheel in sync as you drive.</p>
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- Bottom Telemetry HUD -->
+  <footer class="bottom-bar">
+    <div class="claw-badges">
+      <span id="hud-left-state" class="claw-pill left" data-state="open">LEFT HAND: OPEN</span>
+      <span id="hud-right-state" class="claw-pill right" data-state="open">RIGHT HAND: OPEN</span>
+      <span id="hud-drive-pill" class="claw-pill drive hidden">0 MPH · N · 0°</span>
+    </div>
+    <div class="viewport-hints">
+      <span id="hud-view-hint">Drag canvas to orbit view · Scroll to zoom</span>
+      <span id="hud-fps" class="fps-pill">60 FPS</span>
+    </div>
+  </footer>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
