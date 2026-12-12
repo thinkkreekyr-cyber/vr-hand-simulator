@@ -45,11 +45,12 @@ export class SwitchController {
     };
 
     this.drivingInput = {
-      steerInput: 0,
+      rawStick: 0,       // Raw thumbstick s ∈ [-1, +1] (- left, + right) for SteeringSystem 0.08 dz & cubic curve
+      gyroTiltDeg: 0,    // Smoothed physical Joy-Con tilt deg (- CCW left, + CW right)
+      gyroEnabled: false,
       throttle: 0,
       brake: 0,
       handbrake: false,
-      directWheelAngle: null,
     };
 
     this._prevButtons = new Map();
@@ -151,11 +152,12 @@ export class SwitchController {
 
     // Reset driving inputs for this frame
     this.drivingInput = {
-      steerInput: 0,
+      rawStick: 0,
+      gyroTiltDeg: 0,
+      gyroEnabled: false,
       throttle: 0,
       brake: 0,
       handbrake: false,
-      directWheelAngle: null,
     };
 
     const moveSpeed = 0.85 * this.sensitivity;
@@ -229,25 +231,24 @@ export class SwitchController {
     const b = (i) => gp.buttons[i]?.pressed || false;
     const val = (i) => gp.buttons[i]?.value || 0;
 
-    let lx = 0;
-    let ly = 0;
+    let rawLx = 0;
+    let rawLy = 0;
     if (dualPad) {
-      lx = deadzone(gp.axes[0] || 0);
-      ly = deadzone(gp.axes[1] || 0);
-      this.telemetry.detectedType = 'Switch Pro / Dual — Driving Mode';
+      rawLx = gp.axes[0] || 0;
+      rawLy = gp.axes[1] || 0;
+      this.telemetry.detectedType = 'Switch Pro / Dual — Physics Driving';
     } else {
-      [lx, ly] = this._readSingleJoyConStick(gp);
-      this.telemetry.detectedType = 'Switch Joy-Con — Driving Mode';
+      if (gp.axes.length >= 2 && (Math.abs(gp.axes[0]) > 0.005 || Math.abs(gp.axes[1]) > 0.005)) {
+        rawLx = gp.axes[0];
+        rawLy = gp.axes[1];
+      } else {
+        [rawLx, rawLy] = this._readSingleJoyConStick(gp);
+      }
+      this.telemetry.detectedType = 'Switch Joy-Con — Physics Driving';
     }
 
-    this.telemetry.leftStick = [lx, ly];
-
-    // Smooth proportional stick-to-wheel angle with progressive non-linear curve (no runaway overshooting!)
-    const curved = progressiveCurve(lx);
-    this.drivingInput.steerInput = -curved;
-    if (Math.abs(lx) > 0.01) {
-      this.drivingInput.directWheelAngle = -curved * 1.45 * this.drivingSteerSensitivity;
-    }
+    this.telemetry.leftStick = [deadzone(rawLx, 0.08), deadzone(rawLy, 0.08)];
+    this.drivingInput.rawStick = THREE.MathUtils.clamp(rawLx, -1, 1);
 
     // ZR (B7) or A (B1) = Accelerate; ZL (B6) or B (B0) = Brake/Reverse; L/R (B4/B5) = Handbrake
     let throttle = Math.max(val(7), b(7) || b(1) ? 1 : 0);
@@ -265,29 +266,30 @@ export class SwitchController {
     this.drivingInput.brake = brake;
     this.drivingInput.handbrake = handbrake;
 
-    if (this._justPressed(gp.index, 3, b(3))) this.onAction('toggleCruise'); // X
-    if (this._justPressed(gp.index, 2, b(2))) this.onAction('resetPrimary'); // Y
-    if (this._justPressed(gp.index, 9, b(9))) this.onAction('cycleMode');    // +
+    if (this._justPressed(gp.index, 3, b(3))) this.zeroGyro(false);             // X = Gyro Recenter
+    if (this._justPressed(gp.index, 2, b(2))) this.onAction('resetPrimary');   // Y = Reset Car
+    if (this._justPressed(gp.index, 8, b(8))) this.onAction('toggleCruise');   // Minus = Cruise toggle
+    if (this._justPressed(gp.index, 9, b(9))) this.onAction('cycleMode');      // Plus = Switch Mode
   }
 
   _driveVehicleFromWebHid() {
     for (const dev of this.gyro.devices.values()) {
       const b = dev.buttons;
       const rawStick = dev.kind === 'joycon_r' ? dev.stickR : dev.stickL;
-      const [sx, sy] = [deadzone(rawStick[0]), deadzone(rawStick[1])];
-      this.telemetry.leftStick = [sx, sy];
+      const sx = THREE.MathUtils.clamp(rawStick[0], -1, 1);
+      const sy = THREE.MathUtils.clamp(rawStick[1], -1, 1);
+      this.telemetry.leftStick = [deadzone(sx, 0.08), deadzone(sy, 0.08)];
 
-      if (Math.abs(sx) > 0.05) {
-        const curved = progressiveCurve(sx);
-        this.drivingInput.steerInput = -curved;
-        this.drivingInput.directWheelAngle = -curved * 1.45 * this.drivingSteerSensitivity;
+      if (Math.abs(sx) > Math.abs(this.drivingInput.rawStick)) {
+        this.drivingInput.rawStick = sx;
       }
       if (b.zr || b.a || b.sr) this.drivingInput.throttle = 1;
       if (b.zl || b.b || b.sl) this.drivingInput.brake = 1;
       if (b.l || b.r) this.drivingInput.handbrake = true;
 
-      if (this._justPressed(`hid-${dev.kind}`, 'x', b.x)) this.onAction('toggleCruise');
+      if (this._justPressed(`hid-${dev.kind}`, 'x', b.x)) this.zeroGyro(false);
       if (this._justPressed(`hid-${dev.kind}`, 'y', b.y)) this.onAction('resetPrimary');
+      if (this._justPressed(`hid-${dev.kind}`, 'minus', b.minus)) this.onAction('toggleCruise');
       if (this._justPressed(`hid-${dev.kind}`, 'plus', b.plus)) this.onAction('cycleMode');
     }
   }
@@ -341,17 +343,14 @@ export class SwitchController {
   }
 
   _applyGyro(dt, active, envId) {
-    // In Driving Simulator: tilting Switch Pro Controller / Joy-Con directly turns the steering wheel
-    // with a comfortable 4.5° deadzone and calm progressive curve so steering is smooth & controllable!
+    // In Driving Simulator: pass filtered physical Joy-Con tilt (deg) cleanly to SteeringSystem
     if (active && envId === 'driving' && this.gyroMode !== 'off') {
       const imu =
         this.gyro.getBySide('right', this.activeSingleSide) ||
         this.gyro.getBySide('left', this.activeSingleSide);
-      if (imu && this.drivingInput.directWheelAngle === null) {
-        const rollNorm = THREE.MathUtils.clamp(imu.euler.z / 1.25, -1, 1);
-        const rollDz = deadzone(rollNorm, 0.08); // ~5.5° center deadzone
-        const smoothRoll = progressiveCurve(rollDz);
-        this.drivingInput.directWheelAngle = smoothRoll * 1.35 * this.drivingSteerSensitivity;
+      if (imu) {
+        this.drivingInput.gyroEnabled = true;
+        this.drivingInput.gyroTiltDeg = imu.steerTiltDeg;
       }
     }
 

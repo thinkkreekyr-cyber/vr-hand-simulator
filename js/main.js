@@ -68,7 +68,7 @@ const selectGyroMode = document.getElementById('select-gyro-mode');
 const switchLayoutSelect = document.getElementById('select-switch-layout');
 const switchSensRange = document.getElementById('range-switch-sens');
 const gyroGainRange = document.getElementById('range-gyro-gain');
-const driveSteerRange = document.getElementById('range-drive-steer');
+const gripPostureSelect = document.getElementById('select-grip-posture');
 const chkInvertGyro = document.getElementById('chk-invert-gyro');
 const gyroRotL = document.getElementById('gyro-rot-l');
 const gyroRotR = document.getElementById('gyro-rot-r');
@@ -205,7 +205,7 @@ function setEnvironment(envId) {
   keyMapDriving.classList.toggle('hidden', !isDriving);
 
   hudViewHint.textContent = isDriving
-    ? 'Grab wheel rim & close fingers to steer · C: Auto-Cruise · R: Reset Car'
+    ? '120Hz Rigid-Body Proving Ground · 15:1 Rack + Ackermann · 0.0° = Literal Straight · View: Cockpit/Wide/Chase'
     : 'Drag canvas to orbit view · Scroll to zoom';
 
   camEnvTip.textContent = isDriving
@@ -295,7 +295,7 @@ selectGyroMode.addEventListener('change', () => { switchCtrl.gyroMode = selectGy
 switchLayoutSelect.addEventListener('change', () => { switchCtrl.layoutMode = switchLayoutSelect.value; });
 switchSensRange.addEventListener('input', () => { switchCtrl.sensitivity = parseFloat(switchSensRange.value); });
 gyroGainRange.addEventListener('input', () => { switchCtrl.gyro.gyroGain = parseFloat(gyroGainRange.value); });
-driveSteerRange.addEventListener('input', () => { switchCtrl.drivingSteerSensitivity = parseFloat(driveSteerRange.value); });
+gripPostureSelect.addEventListener('change', () => { switchCtrl.gyro.gripPosture = gripPostureSelect.value; });
 chkInvertGyro.addEventListener('change', () => { switchCtrl.gyro.invertAxes = chkInvertGyro.checked; });
 btnSwitchRecenter.addEventListener('click', () => switchCtrl.recenter());
 btnKeyRecenter.addEventListener('click', () => keyCtrl.recenter());
@@ -451,7 +451,7 @@ function tick(now) {
     hudLeftState.dataset.state = driveRes.leftState;
     hudRightState.textContent = formatHandState('RIGHT HAND', driveRes.rightState);
     hudRightState.dataset.state = driveRes.rightState;
-    hudDrivePill.textContent = `${driveRes.mph} MPH · ${driveRes.gear} · LAP ${driveRes.lap} · ${driveRes.wheelDeg}°${driveRes.hits ? ` · ${driveRes.hits} HIT` : ''}`;
+    hudDrivePill.textContent = `${driveRes.mph} MPH · ${driveRes.gear} · SW ${driveRes.wheelDeg}° (FL ${driveRes.flDeg}°/FR ${driveRes.frDeg}°) · ${driveRes.activeSource}${driveRes.airborne ? ' · AIRBORNE' : ''}`;
   }
 
   // Switch telemetry updates

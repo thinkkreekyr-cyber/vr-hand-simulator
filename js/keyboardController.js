@@ -78,20 +78,20 @@ export class KeyboardController {
   }
 
   getDrivingInputs() {
-    let steer = 0;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) steer += 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) steer -= 1;
+    // Sign convention matching SteeringSystem: -1 = CCW Left, +1 = CW Right
+    let keyboardSteer = 0;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) keyboardSteer -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) keyboardSteer += 1;
 
     const throttle = this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0;
     const brake = this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0;
     const handbrake = this.keys.has('Space');
 
     return {
-      steerInput: steer,
+      keyboardSteer,
       throttle,
       brake,
       handbrake,
-      directWheelAngle: null,
     };
   }
 

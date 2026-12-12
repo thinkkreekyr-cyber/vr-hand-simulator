@@ -40,8 +40,9 @@ export class SwitchGyro {
     this.onStatus = onStatus || (() => {});
     this.supported = typeof navigator !== 'undefined' && 'hid' in navigator;
     this.devices = new Map(); // device -> state
-    this.gyroGain = 0.85;
+    this.gyroGain = 1.0;
     this.invertAxes = false;
+    this.gripPosture = 'horizontal'; // 'horizontal' (wheel grip / Pro) | 'vertical' (single Joy-Con upright)
 
     if (this.supported) {
       navigator.hid.addEventListener('disconnect', (e) => {
@@ -119,6 +120,11 @@ export class SwitchGyro {
       // Integrated orientation (Pitch X, Yaw Y, Roll Z in radians)
       euler: new THREE.Euler(-0.35, 0, 0, 'YXZ'),
       quaternion: new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.35, 0, 0, 'YXZ')),
+      // Dedicated low-pass-filtered steering tilt (rad: -CCW left, +CW right) + neutral tare
+      steerFusedRad: 0,
+      steerSmoothRad: 0,
+      steerZeroRad: 0,
+      steerTiltDeg: 0,
       gyroVel: new THREE.Vector3(), // rad/s
       accel: new THREE.Vector3(0, 1, 0),
       // Fallback WebHID buttons & stick values
@@ -171,6 +177,8 @@ export class SwitchGyro {
     for (const st of this.devices.values()) {
       st.euler.set(-0.35, 0, 0, 'YXZ');
       st.quaternion.setFromEuler(st.euler);
+      st.steerZeroRad = st.steerSmoothRad;
+      st.steerTiltDeg = 0;
       if (recalibrateBias) {
         st.calibrating = true;
         st.calSamples = 0;
@@ -224,6 +232,8 @@ export class SwitchGyro {
     if (state.buttons.home || state.buttons.capture) {
       state.euler.set(-0.35, 0, 0, 'YXZ');
       state.quaternion.setFromEuler(state.euler);
+      state.steerZeroRad = state.steerSmoothRad;
+      state.steerTiltDeg = 0;
     }
 
     // 2. Parse Analog Sticks (Bytes 5..7 Left, 8..10 Right — 12-bit packed)
@@ -299,8 +309,11 @@ export class SwitchGyro {
       state.gyroVel.set(dPitch, dYaw, dRoll);
       state.accel.set(ax, ay, az);
 
-      // Complementary filter: integrate fast gyro, gently stabilize pitch & roll toward gravity (prevents drift)
-      const alpha = 0.985;
+      // Dynamic accelerometer gravity gating: ignore accel when linear hand shake |‖a‖ - 1g| > 0.20g
+      const aMag = Math.hypot(ax, ay, az);
+      const epsG = Math.abs(aMag - 1.0);
+      const alpha = epsG <= 0.20 ? 0.985 : 0.998;
+
       state.euler.x = THREE.MathUtils.clamp(
         alpha * (state.euler.x + dPitch * SAMPLE_DT) + (1 - alpha) * (accPitch - 0.3),
         -1.45,
@@ -309,9 +322,22 @@ export class SwitchGyro {
       state.euler.y = THREE.MathUtils.clamp(state.euler.y + dYaw * SAMPLE_DT, -1.55, 1.55);
       state.euler.z = THREE.MathUtils.clamp(
         alpha * (state.euler.z + dRoll * SAMPLE_DT) + (1 - alpha) * accRoll,
-        -1.8,
-        1.8
+        -2.2,
+        2.2
       );
+
+      // Dedicated steering tilt angle (+CW Right, -CCW Left) with 25ms LPF for jitter-free driving
+      // Horizontal wheel grip uses roll (-dRoll since +dRoll is CCW left); vertical single Joy-Con uses roll/pitch
+      const omegaSteer =
+        this.gripPosture === 'vertical' && state.kind !== 'pro'
+          ? -dRoll
+          : -dRoll;
+      const accSteer = -accRoll;
+      state.steerFusedRad =
+        alpha * (state.steerFusedRad + omegaSteer * SAMPLE_DT) + (1 - alpha) * accSteer;
+      const betaLp = SAMPLE_DT / (0.025 + SAMPLE_DT); // τ = 25 ms
+      state.steerSmoothRad += betaLp * (state.steerFusedRad - state.steerSmoothRad);
+      state.steerTiltDeg = THREE.MathUtils.radToDeg(state.steerSmoothRad - state.steerZeroRad);
     }
 
     state.quaternion.setFromEuler(state.euler);

@@ -65,9 +65,9 @@
     </div>
 
     <div id="actions-driving" class="top-actions hidden">
-      <button id="btn-cruise" class="action-btn active-chip" title="Toggle Auto-Cruise speed (C)">Cruise: ON</button>
-      <button id="btn-reset-car" class="action-btn" title="Reset car to center lane (R)">Reset Car</button>
-      <button id="btn-drive-cam" class="action-btn" title="Toggle Cockpit / Wide view">View: Cockpit</button>
+      <button id="btn-cruise" class="action-btn" title="Toggle Auto-Cruise (C)">Cruise: OFF</button>
+      <button id="btn-reset-car" class="action-btn" title="Reset car to proving ground pad (R)">Reset Car</button>
+      <button id="btn-drive-cam" class="action-btn" title="Cycle Cockpit / Wide / Chase Cam">View: Cockpit</button>
     </div>
   </header>
 
@@ -254,8 +254,11 @@
         </div>
 
         <label class="field">
-          <span>Driving Steer Sensitivity</span>
-          <input id="range-drive-steer" type="range" min="0.2" max="1.4" step="0.05" value="0.65" />
+          <span>Joy-Con Grip Posture</span>
+          <select id="select-grip-posture">
+            <option value="horizontal" selected>Horizontal Wheel Grip / Pro Controller</option>
+            <option value="vertical">Vertical Single Joy-Con</option>
+          </select>
         </label>
 
         <label class="toggle-row">
@@ -296,9 +299,9 @@
         </ul>
 
         <ul id="switch-map-driving" class="mapping-list hidden">
-          <li><strong>Gyro Wheel Steering:</strong> Tilt your Switch Pro Controller or Joy-Con left/right to turn the 3D steering wheel directly!</li>
-          <li><strong>Stick Steering:</strong> Left Stick steers smoothly (works even without WebHID)</li>
-          <li><strong>Pedals &amp; Actions:</strong> <code>ZR</code> / <code>A</code> Gas · <code>ZL</code> / <code>B</code> Brake/Reverse · <code>L/R</code> Handbrake · <code>X</code> Auto-Cruise · <code>Y</code> Reset Car</li>
+          <li><strong>Gyro (Primary):</strong> ±3° deadzone · ±100° tilt → ±450° wheel (15:1 → ±30° Ackermann tires) · 720°/s damper</li>
+          <li><strong>Thumbstick Override:</strong> &gt;0.08 tilt smoothly takes priority (65ms blend, 0.7x³+0.3x curve); release returns to Gyro</li>
+          <li><strong>Controls:</strong> <code>ZR</code>/<code>A</code> Gas · <code>ZL</code>/<code>B</code> Brake/Rev · <code>L/R</code> Handbrake · <code>X</code>/<code>Home</code> Zero Gyro · <code>Y</code> Reset Car</li>
         </ul>
 
         <button id="btn-switch-recenter" class="secondary-btn full-width">Recenter Hands &amp; Gyro</button>
