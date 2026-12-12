@@ -336,6 +336,7 @@ export class CameraTracker {
     this.primaryMount = 'front';
     this.secondaryMount = 'front';
     this.mirror = true;
+    this.swapHands = false;
     this.invertDepth = false;
     this.invertBottomZ = false;
     this.rotationEnabled = true;
@@ -667,11 +668,12 @@ export class CameraTracker {
     return this.latest;
   }
 
-  _classifySide(handednessEntry, mount) {
+  _classifySide(handednessEntry) {
+    // @mediapipe/tasks-vision >= 0.10.5 natively reports subject-relative handedness on raw video:
+    // physical Left hand -> "Left", physical Right hand -> "Right" (no mirror swap needed!).
     const raw = handednessEntry?.[0]?.categoryName || 'Right';
-    const flip = mount === 'side-left' || mount === 'side-right' ? false : this.mirror;
-    if (flip) return raw === 'Left' ? 'right' : 'left';
-    return raw === 'Left' ? 'left' : 'right';
+    const base = raw === 'Left' ? 'left' : 'right';
+    return this.swapHands ? (base === 'left' ? 'right' : 'left') : base;
   }
 
   _storeObservations(res, mount, targetMap, bounds) {
@@ -690,7 +692,7 @@ export class CameraTracker {
     };
 
     res.landmarks.forEach((lm, idx) => {
-      const side = this._classifySide(res.handednesses?.[idx], mount);
+      const side = this._classifySide(res.handednesses?.[idx]);
       const worldLm = res.worldLandmarks?.[idx] || null;
       targetMap[side] = extractObservation(lm, worldLm, side, mount, opts);
     });
@@ -828,7 +830,7 @@ export class CameraTracker {
 
     if (res?.landmarks?.length) {
       res.landmarks.forEach((lm, idx) => {
-        const side = this._classifySide(res.handednesses?.[idx], 'front');
+        const side = this._classifySide(res.handednesses?.[idx]);
         const color = side === 'left' ? '#38bdf8' : '#f59e0b';
 
         // All 21 skeleton connections

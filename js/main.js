@@ -40,6 +40,7 @@ const chkDualCam = document.getElementById('chk-dual-cam');
 const chkHandRot = document.getElementById('chk-hand-rot');
 const chkMirror = document.getElementById('chk-mirror');
 const chkInvertDepth = document.getElementById('chk-invert-depth');
+const chkSwapHands = document.getElementById('chk-swap-hands');
 const chkInvertZ = document.getElementById('chk-invert-z');
 const btnCalRot = document.getElementById('btn-cal-rot');
 const rangeDepth = document.getElementById('range-depth');
@@ -279,6 +280,7 @@ chkDualCam.addEventListener('change', async () => {
 chkHandRot.addEventListener('change', () => { cameraTracker.rotationEnabled = chkHandRot.checked; });
 chkMirror.addEventListener('change', () => { cameraTracker.mirror = chkMirror.checked; });
 chkInvertDepth.addEventListener('change', () => { cameraTracker.invertDepth = chkInvertDepth.checked; });
+chkSwapHands.addEventListener('change', () => { cameraTracker.swapHands = chkSwapHands.checked; });
 chkInvertZ.addEventListener('change', () => { cameraTracker.invertBottomZ = chkInvertZ.checked; });
 btnCalRot.addEventListener('click', () => cameraTracker.calibrateNeutralRotation());
 
