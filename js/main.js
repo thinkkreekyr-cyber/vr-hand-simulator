@@ -39,6 +39,7 @@ const selectMount2 = document.getElementById('select-mount2');
 const chkDualCam = document.getElementById('chk-dual-cam');
 const chkHandRot = document.getElementById('chk-hand-rot');
 const chkMirror = document.getElementById('chk-mirror');
+const chkInvertDepth = document.getElementById('chk-invert-depth');
 const chkInvertZ = document.getElementById('chk-invert-z');
 const btnCalRot = document.getElementById('btn-cal-rot');
 const rangeDepth = document.getElementById('range-depth');
@@ -66,6 +67,8 @@ const selectGyroMode = document.getElementById('select-gyro-mode');
 const switchLayoutSelect = document.getElementById('select-switch-layout');
 const switchSensRange = document.getElementById('range-switch-sens');
 const gyroGainRange = document.getElementById('range-gyro-gain');
+const driveSteerRange = document.getElementById('range-drive-steer');
+const chkInvertGyro = document.getElementById('chk-invert-gyro');
 const gyroRotL = document.getElementById('gyro-rot-l');
 const gyroRotR = document.getElementById('gyro-rot-r');
 const switchDotL = document.getElementById('stick-dot-l');
@@ -275,6 +278,7 @@ chkDualCam.addEventListener('change', async () => {
 
 chkHandRot.addEventListener('change', () => { cameraTracker.rotationEnabled = chkHandRot.checked; });
 chkMirror.addEventListener('change', () => { cameraTracker.mirror = chkMirror.checked; });
+chkInvertDepth.addEventListener('change', () => { cameraTracker.invertDepth = chkInvertDepth.checked; });
 chkInvertZ.addEventListener('change', () => { cameraTracker.invertBottomZ = chkInvertZ.checked; });
 btnCalRot.addEventListener('click', () => cameraTracker.calibrateNeutralRotation());
 
@@ -289,6 +293,8 @@ selectGyroMode.addEventListener('change', () => { switchCtrl.gyroMode = selectGy
 switchLayoutSelect.addEventListener('change', () => { switchCtrl.layoutMode = switchLayoutSelect.value; });
 switchSensRange.addEventListener('input', () => { switchCtrl.sensitivity = parseFloat(switchSensRange.value); });
 gyroGainRange.addEventListener('input', () => { switchCtrl.gyro.gyroGain = parseFloat(gyroGainRange.value); });
+driveSteerRange.addEventListener('input', () => { switchCtrl.drivingSteerSensitivity = parseFloat(driveSteerRange.value); });
+chkInvertGyro.addEventListener('change', () => { switchCtrl.gyro.invertAxes = chkInvertGyro.checked; });
 btnSwitchRecenter.addEventListener('click', () => switchCtrl.recenter());
 btnKeyRecenter.addEventListener('click', () => keyCtrl.recenter());
 

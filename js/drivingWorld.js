@@ -559,14 +559,15 @@ export class DrivingWorld {
       }
 
       if (grabCount > 0) {
+        // Weighted power-steering feel (0.78 gain prevents jittery twitching)
         this.wheelAngle = THREE.MathUtils.clamp(
-          this.wheelAngle + deltaAngleSum / grabCount,
+          this.wheelAngle + (deltaAngleSum / grabCount) * 0.78,
           -MAX_WHEEL_ANGLE,
           MAX_WHEEL_ANGLE
         );
       } else {
         // Natural self-centering caster torque when hands let go of wheel!
-        const casterStrength = 2.6 + Math.abs(this.speedMps) * 0.14;
+        const casterStrength = 2.4 + Math.abs(this.speedMps) * 0.12;
         this.wheelAngle *= Math.exp(-casterStrength * clampedDt);
       }
     } else {
@@ -576,20 +577,20 @@ export class DrivingWorld {
       anyGrabbing = true;
 
       if (directWheelAngle !== null) {
-        // Direct Nintendo Switch Gyro steering maps controller tilt directly onto the steering wheel!
-        const target = THREE.MathUtils.clamp(directWheelAngle, -MAX_WHEEL_ANGLE, MAX_WHEEL_ANGLE);
-        this.wheelAngle = THREE.MathUtils.lerp(this.wheelAngle, target, 1 - Math.exp(-16 * clampedDt));
+        // Smooth damped proportional steering (Switch Stick or Gyro Wheel)
+        const target = THREE.MathUtils.clamp(directWheelAngle, -1.65, 1.65);
+        this.wheelAngle = THREE.MathUtils.lerp(this.wheelAngle, target, 1 - Math.exp(-9.0 * clampedDt));
       } else if (Math.abs(steerInput) > 0.01) {
-        // Smooth stick / keyboard steering
+        // Calm, controlled keyboard steering rate (2.0 rad/s, capped at smooth highway angle)
         const targetAngle = THREE.MathUtils.clamp(
-          this.wheelAngle + steerInput * 4.4 * clampedDt,
-          -MAX_WHEEL_ANGLE * 0.65,
-          MAX_WHEEL_ANGLE * 0.65
+          this.wheelAngle + steerInput * 2.0 * clampedDt,
+          -1.35,
+          1.35
         );
         this.wheelAngle = targetAngle;
       } else {
         // Smooth self-centering return to 0°
-        const caster = 4.2 + Math.abs(this.speedMps) * 0.12;
+        const caster = 4.6 + Math.abs(this.speedMps) * 0.1;
         this.wheelAngle *= Math.exp(-caster * clampedDt);
       }
 
@@ -646,14 +647,15 @@ export class DrivingWorld {
       if (Math.abs(this.speedMps) < 0.04) this.speedMps = 0;
     }
 
-    // Move along highway & steer laterally across lanes
+    // Move along highway & steer laterally with calm, realistic highway sensitivity
     this.distance += this.speedMps * clampedDt;
     const roadCurvature = this._roadHeading(this.distance + 2.0) - this._roadHeading(this.distance);
-    const steerFactor = THREE.MathUtils.clamp(this.wheelAngle / 1.4, -1.6, 1.6);
+    const rawSteer = THREE.MathUtils.clamp(this.wheelAngle / 1.45, -1.5, 1.5);
+    // Gentle progressive response so small wheel angles make smooth lane adjustments
+    const steerFactor = Math.sign(rawSteer) * (0.45 * Math.abs(rawSteer) + 0.55 * rawSteer * rawSteer);
     const speedDir = Math.sign(this.speedMps);
-    const lateralSpeed = -steerFactor * Math.min(Math.abs(this.speedMps), 26) * 0.42 * speedDir;
-    // Road curvature gently pushes car outward if you don't steer into the curve!
-    const curveDrift = -roadCurvature * this.speedMps * 3.2;
+    const lateralSpeed = -steerFactor * Math.min(Math.abs(this.speedMps), 22) * 0.18 * speedDir;
+    const curveDrift = -roadCurvature * this.speedMps * 1.1;
 
     this.carLaneX = THREE.MathUtils.clamp(this.carLaneX + (lateralSpeed + curveDrift) * clampedDt, -4.45, 4.45);
 

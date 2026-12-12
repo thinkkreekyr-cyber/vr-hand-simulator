@@ -229,14 +229,20 @@ function computeHandBasis(worldLm, imageLm, side, mount, mirror, invertBottomZ) 
     mountQuat.setFromEuler(new THREE.Euler(0, -Math.PI / 2, 0, 'YXZ'));
   }
 
-  return { quaternion: mountQuat.multiply(camQuat), palmNormalZ };
+  // Apply ergonomic user-facing pitch baseline (-35 deg) so holding your hand comfortably
+  // angled up in front of a laptop webcam aims the virtual hand forward toward the table/wheel!
+  const ergonomicOffset = mount === 'front'
+    ? new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.62, 0, 0, 'YXZ'))
+    : new THREE.Quaternion();
+
+  return { quaternion: mountQuat.multiply(camQuat).multiply(ergonomicOffset), palmNormalZ };
 }
 
 /**
  * Extracts monocular foreshortening-compensated depth, 3D position, 5-finger joints, and full rotation.
  */
 function extractObservation(lm, worldLm, side, mount, opts) {
-  const { mirror, invertBottomZ, reachScale, depthGain, depthOffset, bounds } = opts;
+  const { mirror, invertDepth, invertBottomZ, reachScale, depthGain, depthOffset, bounds } = opts;
   const wrist = lm[0];
   const indexMcp = lm[5];
   const midMcp = lm[9];
@@ -276,10 +282,10 @@ function extractObservation(lm, worldLm, side, mount, opts) {
   if (mount === 'front') {
     x = xCenter + (u - 0.5) * 2 * xHalf * 1.18;
     y = THREE.MathUtils.lerp(bounds.minY, bounds.maxY, THREE.MathUtils.clamp((v - 0.1) / 0.78, 0, 1));
-    // Larger palm = closer to camera (+Z), smaller palm = reaching forward into the scene (-Z)
-    // Apply smooth perspective inverse curve so depth feels linear in physical centimeters!
-    const invDepth = 1 - depthNorm;
-    const zRaw = THREE.MathUtils.lerp(bounds.maxZ, bounds.minZ, invDepth);
+    // User-facing depth: reaching forward toward the screen/camera increases palm size (depthNorm -> 1),
+    // which moves the virtual hand FORWARD into the scene (bounds.maxZ -> bounds.minZ)!
+    const dFactor = invertDepth ? 1 - depthNorm : depthNorm;
+    const zRaw = THREE.MathUtils.lerp(bounds.maxZ, bounds.minZ, dFactor);
     z = zCenter + (zRaw - zCenter) * depthGain + depthOffset;
     planes = ['Coronal (X-Y)', 'Monocular Depth (Z)'];
   } else if (mount === 'bottom') {
@@ -330,6 +336,7 @@ export class CameraTracker {
     this.primaryMount = 'front';
     this.secondaryMount = 'front';
     this.mirror = true;
+    this.invertDepth = false;
     this.invertBottomZ = false;
     this.rotationEnabled = true;
     this.depthGain = 1.15;
@@ -674,6 +681,7 @@ export class CameraTracker {
 
     const opts = {
       mirror: mount === 'side-left' || mount === 'side-right' ? false : this.mirror,
+      invertDepth: this.invertDepth,
       invertBottomZ: this.invertBottomZ,
       reachScale: this.reachScale,
       depthGain: this.depthGain,

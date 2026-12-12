@@ -40,7 +40,8 @@ export class SwitchGyro {
     this.onStatus = onStatus || (() => {});
     this.supported = typeof navigator !== 'undefined' && 'hid' in navigator;
     this.devices = new Map(); // device -> state
-    this.gyroGain = 1.0;
+    this.gyroGain = 0.85;
+    this.invertAxes = false;
 
     if (this.supported) {
       navigator.hid.addEventListener('disconnect', (e) => {
@@ -270,33 +271,27 @@ export class SwitchGyro {
       const ay = ayRaw * ACCEL_TO_G;
       const az = azRaw * ACCEL_TO_G;
 
-      // Map hardware IMU frame -> VR Claw (Pitch X, Yaw Y, Roll Z) per controller model
+      // Map hardware IMU frame -> User-Facing VR frame (Pitch UP = +X, Yaw LEFT = +Y, Roll CCW/LEFT = +Z)
+      const inv = this.invertAxes ? -1 : 1;
       let dPitch, dYaw, dRoll, accPitch, accRoll;
-      if (state.kind === 'joycon_l') {
-        // Joy-Con (L) held pointing forward toward screen
-        dPitch = -gy;
-        dYaw = -gz;
-        dRoll = -gx;
-        accPitch = Math.atan2(ax, Math.hypot(ay, az));
-        accRoll = Math.atan2(ay, az);
-      } else if (state.kind === 'joycon_r') {
-        // Joy-Con (R) held pointing forward toward screen (IMU flipped vs L)
-        dPitch = gy;
-        dYaw = gz;
-        dRoll = -gx;
-        accPitch = Math.atan2(-ax, Math.hypot(ay, az));
-        accRoll = Math.atan2(-ay, az);
+      if (state.kind === 'joycon_r') {
+        // Joy-Con (R) held naturally facing user (+X toward user, +Y right, +Z up)
+        dPitch = gy * inv;
+        dYaw = gz * inv;
+        dRoll = gx * inv;
+        accPitch = Math.atan2(-ax, Math.hypot(ay, az)) * inv;
+        accRoll = Math.atan2(ay, az) * inv;
       } else {
-        // Switch Pro Controller held horizontally facing screen
-        dPitch = gy;
-        dYaw = gz;
-        dRoll = -gx;
-        accPitch = Math.atan2(-ax, Math.hypot(ay, az));
-        accRoll = Math.atan2(-ay, az);
+        // Joy-Con (L) & Switch Pro Controller (+X forward toward screen, +Y left, +Z up)
+        dPitch = -gy * inv;
+        dYaw = gz * inv;
+        dRoll = -gx * inv;
+        accPitch = Math.atan2(ax, Math.hypot(ay, az)) * inv;
+        accRoll = Math.atan2(-ay, az) * inv;
       }
 
-      // Deadband tiny gyro noise (< 1.2 deg/s)
-      const noiseGate = 0.02;
+      // Deadband tiny gyro noise (< 1.5 deg/s)
+      const noiseGate = 0.026;
       if (Math.abs(dPitch) < noiseGate) dPitch = 0;
       if (Math.abs(dYaw) < noiseGate) dYaw = 0;
       if (Math.abs(dRoll) < noiseGate) dRoll = 0;

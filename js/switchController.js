@@ -2,9 +2,15 @@ import * as THREE from 'three';
 import { WORKSPACE_BOUNDS, TABLE_TOP_Y } from './sceneWorld.js';
 import { SwitchGyro } from './switchGyro.js';
 
-function deadzone(v, dz = 0.14) {
+function deadzone(v, dz = 0.16) {
   if (Math.abs(v) < dz) return 0;
   return (v - Math.sign(v) * dz) / (1 - dz);
+}
+
+/** Progressive non-linear curve: ultra-calm near center, responsive at full deflection */
+function progressiveCurve(v) {
+  const a = Math.abs(v);
+  return Math.sign(v) * (0.32 * a + 0.68 * a * a);
 }
 
 /**
@@ -18,7 +24,8 @@ export class SwitchController {
     this.layoutMode = 'auto'; // 'auto' | 'dual' | 'single'
     this.gyroMode = 'rotate'; // 'rotate' | 'motion' | 'off'
     this.activeSingleSide = 'right';
-    this.sensitivity = 1.0;
+    this.sensitivity = 0.85;
+    this.drivingSteerSensitivity = 0.65;
 
     this.gyro = new SwitchGyro({ onStatus: onGyroStatus });
 
@@ -235,8 +242,12 @@ export class SwitchController {
 
     this.telemetry.leftStick = [lx, ly];
 
-    // Stick left (-1) => +wheelAngle (CCW left turn); Stick right (+1) => -wheelAngle (CW right turn)
-    this.drivingInput.steerInput = -lx * this.sensitivity;
+    // Smooth proportional stick-to-wheel angle with progressive non-linear curve (no runaway overshooting!)
+    const curved = progressiveCurve(lx);
+    this.drivingInput.steerInput = -curved;
+    if (Math.abs(lx) > 0.01) {
+      this.drivingInput.directWheelAngle = -curved * 1.45 * this.drivingSteerSensitivity;
+    }
 
     // ZR (B7) or A (B1) = Accelerate; ZL (B6) or B (B0) = Brake/Reverse; L/R (B4/B5) = Handbrake
     let throttle = Math.max(val(7), b(7) || b(1) ? 1 : 0);
@@ -267,7 +278,9 @@ export class SwitchController {
       this.telemetry.leftStick = [sx, sy];
 
       if (Math.abs(sx) > 0.05) {
-        this.drivingInput.steerInput = -sx * this.sensitivity;
+        const curved = progressiveCurve(sx);
+        this.drivingInput.steerInput = -curved;
+        this.drivingInput.directWheelAngle = -curved * 1.45 * this.drivingSteerSensitivity;
       }
       if (b.zr || b.a || b.sr) this.drivingInput.throttle = 1;
       if (b.zl || b.b || b.sl) this.drivingInput.brake = 1;
@@ -328,14 +341,17 @@ export class SwitchController {
   }
 
   _applyGyro(dt, active, envId) {
-    // In Driving Simulator: tilting Switch Pro Controller / Joy-Con directly turns the steering wheel!
+    // In Driving Simulator: tilting Switch Pro Controller / Joy-Con directly turns the steering wheel
+    // with a comfortable 4.5° deadzone and calm progressive curve so steering is smooth & controllable!
     if (active && envId === 'driving' && this.gyroMode !== 'off') {
       const imu =
         this.gyro.getBySide('right', this.activeSingleSide) ||
         this.gyro.getBySide('left', this.activeSingleSide);
-      if (imu && Math.abs(this.drivingInput.steerInput) < 0.08) {
-        // Combine controller roll (steering wheel tilt) + gentle yaw for Mario-Kart / VR wheel feel
-        this.drivingInput.directWheelAngle = (imu.euler.z * 2.2 + imu.euler.y * 0.6) * this.sensitivity;
+      if (imu && this.drivingInput.directWheelAngle === null) {
+        const rollNorm = THREE.MathUtils.clamp(imu.euler.z / 1.25, -1, 1);
+        const rollDz = deadzone(rollNorm, 0.08); // ~5.5° center deadzone
+        const smoothRoll = progressiveCurve(rollDz);
+        this.drivingInput.directWheelAngle = smoothRoll * 1.35 * this.drivingSteerSensitivity;
       }
     }
 
