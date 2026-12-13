@@ -23,7 +23,7 @@ export class SteeringSystem {
     this.maxWheelDeg = 450.0;
     this.steeringRatio = 15.0; // 15:1 -> ±30.0° centerline
     this.maxSlewDegPerSec = 720.0; // 720°/s wheel = 48°/s tires
-    this.blendDurationSec = 0.065; // 65 ms priority-override blend (within 50-80 ms spec)
+    this.blendDurationSec = 0.060; // 60 ms priority-override linear blend
 
     // Gyro mapping constants
     this.gyroDeadzoneDeg = 3.0;

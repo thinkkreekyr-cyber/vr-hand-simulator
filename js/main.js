@@ -8,6 +8,12 @@ const MODES = ['camera', 'switch', 'keyboard'];
 const canvas = document.getElementById('viewport');
 const envManager = new EnvironmentManager(canvas);
 
+// Launch & ESC Environment Selection Overlay
+const envMenuOverlay = document.getElementById('env-menu-overlay');
+const btnOpenMenu = document.getElementById('btn-open-menu');
+const btnMenuClose = document.getElementById('btn-menu-close');
+const envCardButtons = Array.from(document.querySelectorAll('[data-select-env]'));
+
 // Top-bar environment & mode switchers
 const envButtons = Array.from(document.querySelectorAll('.env-btn'));
 const modeButtons = Array.from(document.querySelectorAll('.mode-btn'));
@@ -56,10 +62,17 @@ const videoCam1 = document.getElementById('video-cam1');
 const videoCam2 = document.getElementById('video-cam2');
 const camRotL = document.getElementById('cam-rot-l');
 const camRotR = document.getElementById('cam-rot-r');
+const camSplayL = document.getElementById('cam-splay-l');
+const camSplayR = document.getElementById('cam-splay-r');
 const camEnvTip = document.getElementById('cam-env-tip');
 const camDrivingBox = document.getElementById('cam-driving-box');
 const selectCamPedals = document.getElementById('select-cam-pedals');
+const btnCalDepth = document.getElementById('btn-cal-depth');
 const rangeCamSteer = document.getElementById('range-cam-steer');
+const camBrkPct = document.getElementById('cam-brk-pct');
+const camGasPct = document.getElementById('cam-gas-pct');
+const depthPedalZone = document.getElementById('depth-pedal-zone');
+const depthPedalNeedle = document.getElementById('depth-pedal-needle');
 const barCamGas = document.getElementById('bar-cam-gas');
 const barCamBrk = document.getElementById('bar-cam-brk');
 const barsL = Array.from(document.querySelectorAll('#bars-l span'));
@@ -99,23 +112,73 @@ const hudViewHint = document.getElementById('hud-view-hint');
 const hudFps = document.getElementById('hud-fps');
 
 let activeMode = 'camera';
-let camPedalMode = 'grip'; // 'grip' | 'depth'
+let camPedalMode = 'depth'; // 'depth' (default Z-Depth Push/Pull) | 'grip'
 let camSteerGain = 1.5;
+let camNeutralDepth = 0.48; // Calibrated neutral Z-depth driving plane
+const camHoldState = { left: false, right: false }; // Hysteresis (>45% grab, <25% release)
+
+function setMenuVisible(visible) {
+  envMenuOverlay.classList.toggle('hidden', !visible);
+}
+
+function updateDepthPedalHud(throttle, brake, depthOffsetNorm = 0) {
+  const gPct = Math.round(throttle * 100);
+  const bPct = Math.round(brake * 100);
+  camGasPct.textContent = `${gPct}%`;
+  camBrkPct.textContent = `${bPct}%`;
+  barCamGas.style.width = `${gPct}%`;
+  barCamBrk.style.width = `${bPct}%`;
+
+  // Map [-1 (full brake), +1 (full throttle)] onto [4%, 96%] needle position
+  const signed = gPct > 0 ? throttle : bPct > 0 ? -brake : Math.max(-0.2, Math.min(0.2, depthOffsetNorm * 2.5));
+  const needleLeft = 50 + signed * 46;
+  depthPedalNeedle.style.left = `${needleLeft.toFixed(1)}%`;
+
+  if (gPct > 2) {
+    depthPedalZone.textContent = `THROTTLE ${gPct}%`;
+    depthPedalZone.style.color = '#6ee7b7';
+  } else if (bPct > 2) {
+    depthPedalZone.textContent = `BRAKE ${bPct}%`;
+    depthPedalZone.style.color = '#fca5a5';
+  } else {
+    depthPedalZone.textContent = 'NEUTRAL';
+    depthPedalZone.style.color = '#94a3b8';
+  }
+}
 
 function computeCameraDriving(tracked) {
   const L = tracked.left;
   const R = tracked.right;
   const hasL = L.detected;
   const hasR = R.detected;
-  if (!hasL && !hasR) {
-    return { active: false, holdingLeft: false, holdingRight: false, steerDeg: null, throttle: 0, brake: 0, handbrake: false };
+
+  // Hysteresis grasp & release per hand:
+  //   - Closed Grip (> 45% mean 5-finger curl): snaps onto steering wheel rim
+  //   - Open Hand (< 25% mean 5-finger curl): immediately releases wheel, fingers spread open freely
+  if (!hasL) {
+    camHoldState.left = false;
+  } else {
+    const flexL = typeof L.meanFlex === 'number' ? L.meanFlex : L.grip;
+    if (!camHoldState.left && flexL > 0.45) camHoldState.left = true;
+    else if (camHoldState.left && flexL < 0.25) camHoldState.left = false;
   }
 
-  // Open hand (grip <= 0.34) IMMEDIATELY lets go of the steering wheel so you can stretch fingers or press 3D cockpit buttons!
-  const holdingLeft = hasL && L.grip > 0.34;
-  const holdingRight = hasR && R.grip > 0.34;
+  if (!hasR) {
+    camHoldState.right = false;
+  } else {
+    const flexR = typeof R.meanFlex === 'number' ? R.meanFlex : R.grip;
+    if (!camHoldState.right && flexR > 0.45) camHoldState.right = true;
+    else if (camHoldState.right && flexR < 0.25) camHoldState.right = false;
+  }
 
-  // 1. Reactive Virtual Steering Wheel (only drives wheel while at least one hand is holding it!)
+  if (!hasL && !hasR) {
+    return { active: false, holdingLeft: false, holdingRight: false, steerDeg: null, throttle: 0, brake: 0, handbrake: false, depthOffsetNorm: 0 };
+  }
+
+  const holdingLeft = camHoldState.left;
+  const holdingRight = camHoldState.right;
+
+  // 1. Immediate 1:1 Reactive Virtual Steering Wheel (only drives wheel while at least one hand grips rim)
   let steerDeg = null;
   if (holdingLeft || holdingRight) {
     let rawTurnDeg = 0;
@@ -134,17 +197,18 @@ function computeCameraDriving(tracked) {
 
     const maxHandDeg = 48.0 / camSteerGain;
     steerDeg = 0;
-    if (Math.abs(rawTurnDeg) > 2.5) {
-      const norm = Math.min(1, (Math.abs(rawTurnDeg) - 2.5) / Math.max(8, maxHandDeg - 2.5));
+    if (Math.abs(rawTurnDeg) > 2.0) {
+      const norm = Math.min(1, (Math.abs(rawTurnDeg) - 2.0) / Math.max(8, maxHandDeg - 2.0));
       const x = Math.sign(rawTurnDeg) * norm;
       steerDeg = 450.0 * (0.30 * x * x * x + 0.70 * x);
     }
   }
 
-  // 2. Camera-Based Gas (Move), Brake / Reverse & Drift
+  // 2. Camera-Based Throttle & Brake Control (Hands-Only Driving)
   let throttle = 0;
   let brake = 0;
   let handbrake = false;
+  let depthOffsetNorm = 0;
 
   if (camPedalMode === 'depth') {
     const activeHands = [];
@@ -152,14 +216,19 @@ function computeCameraDriving(tracked) {
     if (holdingRight) activeHands.push(R.depthNorm);
     if (activeHands.length > 0) {
       const avgDepth = activeHands.reduce((a, b) => a + b, 0) / activeHands.length;
-      throttle = Math.max(0, Math.min(1, (avgDepth - 0.54) / 0.32));
-      brake = Math.max(0, Math.min(1, (0.42 - avgDepth) / 0.30));
+      const dz = 0.065; // Neutral coasting deadzone around calibrated plane
+      depthOffsetNorm = avgDepth - camNeutralDepth;
+      if (depthOffsetNorm > dz) {
+        throttle = Math.max(0, Math.min(1, (depthOffsetNorm - dz) / 0.28));
+      } else if (depthOffsetNorm < -dz) {
+        brake = Math.max(0, Math.min(1, (-depthOffsetNorm - dz) / 0.26));
+      }
     }
-    handbrake = holdingLeft && holdingRight && L.grip > 0.82 && R.grip > 0.82;
+    handbrake = holdingLeft && holdingRight && L.grip > 0.86 && R.grip > 0.86;
   } else {
-    // Hand Grip Pedals: Right squeeze = Gas, Left squeeze = Brake/Rev, Both tight = Drift; open hands = release & coast!
-    const rGrip = holdingRight ? Math.max(0, Math.min(1, (R.grip - 0.34) / 0.50)) : 0;
-    const lGrip = holdingLeft ? Math.max(0, Math.min(1, (L.grip - 0.34) / 0.50)) : 0;
+    // Alternate Hand-Grip Pedal mode: Right squeeze = Gas, Left squeeze = Brake, Both tight = Drift
+    const rGrip = holdingRight ? Math.max(0, Math.min(1, (R.grip - 0.45) / 0.45)) : 0;
+    const lGrip = holdingLeft ? Math.max(0, Math.min(1, (L.grip - 0.45) / 0.45)) : 0;
     if (holdingLeft && holdingRight && lGrip > 0.78 && rGrip > 0.78) {
       handbrake = true;
       throttle = 0.25;
@@ -170,7 +239,7 @@ function computeCameraDriving(tracked) {
     }
   }
 
-  return { active: holdingLeft || holdingRight, holdingLeft, holdingRight, steerDeg, throttle, brake, handbrake };
+  return { active: holdingLeft || holdingRight, holdingLeft, holdingRight, steerDeg, throttle, brake, handbrake, depthOffsetNorm };
 }
 
 function updateCruiseButton() {
@@ -180,11 +249,20 @@ function updateCruiseButton() {
 }
 
 function handleGlobalAction(action) {
-  if (action === 'resetPrimary') {
+  if (action === 'toggleMenu') {
+    setMenuVisible(envMenuOverlay.classList.contains('hidden'));
+  } else if (action === 'flipOrReset') {
+    if (envManager.activeEnvId === 'driving') envManager.driving.flipUpright();
+    else envManager.workbench.resetCubes();
+  } else if (action === 'resetSpawn' || action === 'resetPrimary') {
     if (envManager.activeEnvId === 'driving') envManager.driving.resetCar();
     else envManager.workbench.resetCubes();
   } else if (action === 'flipCar') {
     if (envManager.activeEnvId === 'driving') envManager.driving.flipUpright();
+  } else if (action === 'gearDrive') {
+    if (envManager.activeEnvId === 'driving') envManager.driving.setDriveMode('D');
+  } else if (action === 'gearReverse') {
+    if (envManager.activeEnvId === 'driving') envManager.driving.setDriveMode('R');
   } else if (action === 'gearUp') {
     if (envManager.activeEnvId === 'driving') envManager.driving.shiftGear(1);
   } else if (action === 'gearDown') {
@@ -291,15 +369,25 @@ function setEnvironment(envId) {
   keyMapDriving.classList.toggle('hidden', !isDriving);
 
   hudViewHint.textContent = isDriving
-    ? '120Hz Stunt Proving Ground · Loops, Jumps & Multi-μ Friction · View: Cockpit/Wide/Chase'
-    : 'Drag canvas to orbit view · Scroll to zoom';
+    ? '1.4 km × 1.4 km Proving Grounds · Zero Destruction · Zero Smoke · ESC: Menu'
+    : 'Free-Space 5-Finger Sandbox · Drag to orbit · Scroll to zoom · ESC: Menu';
 
   camEnvTip.textContent = isDriving
-    ? 'Tilt hands like a steering wheel to steer! Squeeze Right Fist = Gas · Left Fist = Brake/Rev · Both Fists = Drift.'
-    : 'Move hands & all 5 fingers naturally. Rotate your forearm or wrist and reach forward/back using monocular depth.';
+    ? 'Close hand (>45%) to grip wheel; push forward = Gas, pull back = Brake. Open hand (<25%) releases wheel to press 3D FLIP / P·R·N·D buttons.'
+    : 'Move hands & all 5 fingers naturally with zero clamps. Twist forearm/wrist & reach forward/back using pinhole Z-depth.';
 
   updateCruiseButton();
 }
+
+// Launch & ESC Environment Menu bindings
+btnOpenMenu.addEventListener('click', () => setMenuVisible(true));
+btnMenuClose.addEventListener('click', () => setMenuVisible(false));
+envCardButtons.forEach((card) => {
+  card.addEventListener('click', () => {
+    setEnvironment(card.dataset.selectEnv);
+    setMenuVisible(false);
+  });
+});
 
 // Event bindings
 envButtons.forEach((btn) => btn.addEventListener('click', () => setEnvironment(btn.dataset.env)));
@@ -375,6 +463,17 @@ rangeDepth.addEventListener('input', () => { cameraTracker.depthGain = parseFloa
 rangeDepthOff.addEventListener('input', () => { cameraTracker.depthOffset = parseFloat(rangeDepthOff.value); });
 rangeReach.addEventListener('input', () => { cameraTracker.reachScale = parseFloat(rangeReach.value); });
 selectCamPedals.addEventListener('change', () => { camPedalMode = selectCamPedals.value; });
+btnCalDepth.addEventListener('click', () => {
+  const vals = [];
+  if (cameraTracker.latest.left.detected) vals.push(cameraTracker.latest.left.depthNorm);
+  if (cameraTracker.latest.right.detected) vals.push(cameraTracker.latest.right.depthNorm);
+  if (vals.length > 0) {
+    const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+    camNeutralDepth = Math.max(0.25, Math.min(0.75, avg));
+  } else {
+    camNeutralDepth = 0.48;
+  }
+});
 rangeCamSteer.addEventListener('input', () => { camSteerGain = parseFloat(rangeCamSteer.value); });
 
 // Switch + Gyro events
@@ -469,6 +568,10 @@ function tick(now) {
       updateFingerBars(barsR, tracked.right.curls);
       camRotL.textContent = `${tracked.left.eulerDeg.forearmRoll}° / ${tracked.left.eulerDeg.wristPitch}°·${tracked.left.eulerDeg.wristYaw}°`;
       camRotR.textContent = `${tracked.right.eulerDeg.forearmRoll}° / ${tracked.right.eulerDeg.wristPitch}°·${tracked.right.eulerDeg.wristYaw}°`;
+      const sL = tracked.left.splayDeg || [0, 0, 0, 0, 0];
+      const sR = tracked.right.splayDeg || [0, 0, 0, 0, 0];
+      camSplayL.textContent = `${sL[0]}·${sL[1]}·${sL[2]}·${sL[3]}·${sL[4]}° · ${tracked.left.depthCm ?? 55}cm`;
+      camSplayR.textContent = `${sR[0]}·${sR[1]}·${sR[2]}·${sR[3]}·${sR[4]}° · ${tracked.right.depthCm ?? 55}cm`;
     } else {
       const bob = Math.sin(now * 0.0022) * 0.012;
       handTargets = {
@@ -501,16 +604,14 @@ function tick(now) {
       driveInputs.throttle = Math.max(camDrive.throttle, kbPedals.throttle);
       driveInputs.brake = Math.max(camDrive.brake, kbPedals.brake);
       driveInputs.handbrake = camDrive.handbrake || kbPedals.handbrake;
-      barCamGas.style.width = `${Math.round(driveInputs.throttle * 100)}%`;
-      barCamBrk.style.width = `${Math.round(driveInputs.brake * 100)}%`;
+      updateDepthPedalHud(driveInputs.throttle, driveInputs.brake, camDrive.depthOffsetNorm);
     } else {
       driveInputs.cameraHoldingLeft = false;
       driveInputs.cameraHoldingRight = false;
       driveInputs.throttle = kbPedals.throttle;
       driveInputs.brake = kbPedals.brake;
       driveInputs.handbrake = kbPedals.handbrake;
-      barCamGas.style.width = `${Math.round(driveInputs.throttle * 100)}%`;
-      barCamBrk.style.width = `${Math.round(driveInputs.brake * 100)}%`;
+      updateDepthPedalHud(driveInputs.throttle, driveInputs.brake, 0);
     }
     switchCtrl.update(dt, false, envId);
   } else if (activeMode === 'switch') {

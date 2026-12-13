@@ -36,13 +36,19 @@ export class KeyboardController {
     if (this._isTypingTarget(e.target)) return;
 
     const code = e.code;
+    if (code === 'Escape' && !e.repeat) {
+      e.preventDefault();
+      this.onAction('toggleMenu');
+      return;
+    }
     if (code === 'Tab') {
       e.preventDefault();
       this.onAction('cycleMode');
       return;
     }
-    if (code === 'KeyR') {
-      this.onAction('resetPrimary');
+    if (code === 'KeyR' && !e.repeat) {
+      if (e.shiftKey) this.onAction('resetSpawn');
+      else this.onAction('flipOrReset');
       return;
     }
     if (code === 'KeyC' && !e.repeat) {

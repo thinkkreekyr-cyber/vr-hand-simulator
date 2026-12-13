@@ -9,10 +9,10 @@ export const WHEEL_RADIUS = 0.195;
 
 export const DRIVING_WORKSPACE_BOUNDS = {
   minX: -0.48,
-  maxX: 0.56, // Extended right slightly so open right hand easily reaches the 3D center console buttons!
+  maxX: 0.60, // Extended right so open right hand easily reaches all 3D cockpit console buttons (P/R/N/D & FLIP)!
   minY: 0.12,
-  maxY: 0.80,
-  minZ: -0.58,
+  maxY: 0.82,
+  minZ: -0.60,
   maxZ: 0.04,
 };
 
@@ -40,10 +40,10 @@ function createButtonLabelTexture(text, bgHex, fgHex = '#f8fafc') {
 }
 
 /**
- * Expanded 900m × 900m Rigid-Body Driving Simulator (Zero Smoke, Solid 360° Loops):
- *   - 120 Hz Newtonian VehiclePhysics with crisp dry-road grip, solid loops & realistic roof flip friction
- *   - Open-hand release in Camera mode: opening your hands lets go of the steering wheel with full 5-finger tracking
- *   - Interactive 3D In-Cockpit Console Buttons (D / N / R / G+ / G- / FLIP UP) pressable by hand touch OR mouse click!
+ * Expanded 1400m × 1400m Rigid-Body Proving Grounds Driving Simulator (Zero Destruction, Zero Smoke):
+ *   - 120 Hz Newtonian VehiclePhysics with dry tarmac grip (μ_lat 1.24, μ_long 1.10), solid clothoid loops & realistic roof flip friction
+ *   - Hysteresis Open-Hand Release in Camera mode: >45% curl holds wheel; <25% curl releases wheel with full 5-finger tracking
+ *   - Interactive 3D In-Cockpit Console Buttons (FLIP / RESET, P / R / N / D, G- / G+) pressable by fingertip touch OR mouse click
  *   - 3 Camera Views: Cockpit, Wide Cockpit, and Loop-Safe Chase Cam
  */
 export class DrivingWorld {
@@ -166,13 +166,13 @@ export class DrivingWorld {
   _initScene() {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#0f1a2e');
-    this.scene.fog = new THREE.FogExp2('#152238', 0.0014);
+    this.scene.fog = new THREE.FogExp2('#152238', 0.00085);
 
     this.camera = new THREE.PerspectiveCamera(
       62,
       window.innerWidth / window.innerHeight,
       0.04,
-      1100
+      1650
     );
 
     const hemi = new THREE.HemisphereLight('#c7e2ff', '#1e293b', 1.08);
@@ -343,27 +343,28 @@ export class DrivingWorld {
   }
 
   /**
-   * Builds real interactive 3D Gear & Flip-Upright buttons on the inside center console
-   * (directly pressable by reaching with your open hand in Camera mode OR clicking with mouse!).
+   * Builds real interactive 3D FLIP / RESET & P / R / N / D / G- / G+ buttons on the inside center console
+   * positioned cleanly clear of the steering wheel rim (pressable by fingertip depth-touch OR mouse click).
    */
   _buildCockpitConsoleButtons(trimMat) {
     this.consoleGroup = new THREE.Group();
-    // Mounted clearly visible & fully uncropped right beside the steering wheel, angled toward the driver!
-    this.consoleGroup.position.set(0.32, 0.49, -0.50);
-    this.consoleGroup.rotation.set(-0.20, -0.26, 0, 'YXZ');
+    // Mounted completely clear of the steering wheel rim & angled ergonomically toward the driver
+    this.consoleGroup.position.set(0.40, 0.52, -0.49);
+    this.consoleGroup.rotation.set(-0.18, -0.32, 0, 'YXZ');
     this.cockpitOnlyGroup.add(this.consoleGroup);
 
-    const backing = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.03), trimMat);
-    backing.position.set(0, 0, -0.015);
+    const backing = new THREE.Mesh(new THREE.BoxGeometry(0.255, 0.235, 0.032), trimMat);
+    backing.position.set(0, 0, -0.016);
     this.consoleGroup.add(backing);
 
     const specs = [
-      { id: 'gear-D',    label: 'D',    x: -0.072, y:  0.062, w: 0.062, h: 0.044, color: '#059669', action: () => this.setDriveMode('D') },
-      { id: 'gear-N',    label: 'N',    x:  0.000, y:  0.062, w: 0.062, h: 0.044, color: '#475569', action: () => this.setDriveMode('N') },
-      { id: 'gear-R',    label: 'R',    x:  0.072, y:  0.062, w: 0.062, h: 0.044, color: '#d97706', action: () => this.setDriveMode('R') },
-      { id: 'gear-down', label: 'G-',   x: -0.048, y:  0.004, w: 0.088, h: 0.044, color: '#0284c7', action: () => this.shiftGear(-1) },
-      { id: 'gear-up',   label: 'G+',   x:  0.048, y:  0.004, w: 0.088, h: 0.044, color: '#0284c7', action: () => this.shiftGear(1) },
-      { id: 'flip-up',   label: 'FLIP', x:  0.000, y: -0.064, w: 0.195, h: 0.054, color: '#dc2626', action: () => this.flipUpright() },
+      { id: 'flip-up',   label: 'FLIP UP', x:  0.000, y:  0.072, w: 0.224, h: 0.052, color: '#dc2626', action: () => this.flipUpright() },
+      { id: 'gear-P',    label: 'P',       x: -0.084, y:  0.006, w: 0.050, h: 0.048, color: '#64748b', action: () => this.setDriveMode('P') },
+      { id: 'gear-R',    label: 'R',       x: -0.028, y:  0.006, w: 0.050, h: 0.048, color: '#d97706', action: () => this.setDriveMode('R') },
+      { id: 'gear-N',    label: 'N',       x:  0.028, y:  0.006, w: 0.050, h: 0.048, color: '#475569', action: () => this.setDriveMode('N') },
+      { id: 'gear-D',    label: 'D',       x:  0.084, y:  0.006, w: 0.050, h: 0.048, color: '#059669', action: () => this.setDriveMode('D') },
+      { id: 'gear-down', label: 'G-',      x: -0.056, y: -0.060, w: 0.104, h: 0.046, color: '#0284c7', action: () => this.shiftGear(-1) },
+      { id: 'gear-up',   label: 'G+',      x:  0.056, y: -0.060, w: 0.104, h: 0.046, color: '#0284c7', action: () => this.shiftGear(1) },
     ];
 
     for (const s of specs) {
@@ -789,7 +790,7 @@ export class DrivingWorld {
     ctx.fillStyle = '#34d399';
     ctx.fillRect(w - 166, 62 + pedH * (1 - throttle), 10, pedH * throttle);
 
-    // Left: 900m Organized Proving-Ground Radar Map
+    // Left: 1400m × 1400m Organized Proving-Ground Radar Map
     const mapCx = 82;
     const mapCy = 110;
     const mapR = 54;
@@ -804,14 +805,14 @@ export class DrivingWorld {
       mapCy + (wz / FACILITY_HALF_SIZE) * (mapR - 4),
     ];
 
-    // Draw organized highway grid lines on radar
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+    // Draw organized multi-km highway grid lines on radar
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
     ctx.lineWidth = 2;
-    const [rl, rt] = toMap(-375, -370);
-    const [rr, rb] = toMap(375, 370);
+    const [rl, rt] = toMap(-605, -605);
+    const [rr, rb] = toMap(605, 605);
     ctx.strokeRect(rl, rt, rr - rl, rb - rt);
-    const [cx0, cy0] = toMap(0, -370);
-    const [, cy1] = toMap(0, 370);
+    const [cx0, cy0] = toMap(0, -605);
+    const [, cy1] = toMap(0, 605);
     ctx.beginPath(); ctx.moveTo(cx0, cy0); ctx.lineTo(cx0, cy1); ctx.stroke();
     const [ex0] = toMap(155, 0);
     ctx.beginPath(); ctx.moveTo(ex0, cy0); ctx.lineTo(ex0, cy1); ctx.stroke();

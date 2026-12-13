@@ -204,8 +204,18 @@ function solveFiveFingers(worldLm, imageLm, side) {
   const pinch = THREE.MathUtils.clamp(1 - (Math.min(pinchIdx, pinchMid) - 0.24) / 0.62, 0, 1);
   const fourFingerAvg = (curls[1] + curls[2] + curls[3] + curls[4]) * 0.25;
   const grip = THREE.MathUtils.clamp(Math.max(fourFingerAvg * 1.12, pinch * 0.92), 0, 1);
+  const meanFlex = (curls[0] + curls[1] + curls[2] + curls[3] + curls[4]) * 0.2;
 
-  return { fingerJoints, curls, grip, pinch };
+  // Individual finger abduction/splay angles in degrees for live Sandbox telemetry
+  const splayDeg = [
+    Math.round(THREE.MathUtils.radToDeg(fingerJoints[0].spread || 0)),
+    Math.round(THREE.MathUtils.radToDeg(fingerJoints[1].splay || 0)),
+    Math.round(THREE.MathUtils.radToDeg(fingerJoints[2].splay || 0)),
+    Math.round(THREE.MathUtils.radToDeg(fingerJoints[3].splay || 0)),
+    Math.round(THREE.MathUtils.radToDeg(fingerJoints[4].splay || 0)),
+  ];
+
+  return { fingerJoints, curls, splayDeg, meanFlex, grip, pinch };
 }
 
 /**
@@ -281,19 +291,28 @@ function extractObservation(lm, worldLm, side, mount, opts) {
   const { quaternion, palmNormalZ } = computeHandBasis(worldLm, lm, side, mount, mirror, invertBottomZ);
   const five = solveFiveFingers(worldLm, lm, side);
 
-  // Rigid palm triangle monocular depth cues (invariant to curling all 5 fingers!)
-  const d05 = dist2(wrist, indexMcp);
-  const d017 = dist2(wrist, pinkyMcp);
+  // === PINHOLE CAMERA INVERSE-SIZE LAW MONOCULAR Z-DEPTH (Normalized by Webcam FOV Focal Length) ===
+  // Uses rigid, fist-invariant palm spans: Wrist(0)->MiddleMCP(9) & IndexMCP(5)->PinkyMCP(17)
+  const d09 = dist2(wrist, midMcp);
   const d517 = dist2(indexMcp, pinkyMcp);
-  const palmPerimeterMean = (d05 + d017 + d517) / 3;
   const triArea2D = Math.abs(
     (indexMcp.x - wrist.x) * (pinkyMcp.y - wrist.y) - (pinkyMcp.x - wrist.x) * (indexMcp.y - wrist.y)
   ) * 0.5;
   const compensatedAreaScale = Math.sqrt(triArea2D / Math.max(0.32, palmNormalZ));
 
-  // Blend perimeter mean + foreshortening-compensated triangle area for rock-solid single-camera depth
-  const depthMetric = palmPerimeterMean * 0.65 + compensatedAreaScale * 0.35;
-  const depthNorm = THREE.MathUtils.clamp((depthMetric - 0.082) / 0.165, 0, 1);
+  // Apparent observed palm size S_obs combining 0->9 span, 5->17 width & foreshortening-compensated area
+  const sObserved = Math.max(0.035, d09 * 0.42 + d517 * 0.33 + compensatedAreaScale * 0.25);
+
+  // Normalized pinhole focal length for standard 62° horizontal webcam FOV: f = 1 / (2 * tan(fov/2))
+  const fovRad = THREE.MathUtils.degToRad(62);
+  const focalNorm = 1.0 / (2.0 * Math.tan(fovRad * 0.5)); // ≈ 0.833
+  const sReferenceMeters = 0.088; // Typical adult anatomical palm reference span (~8.8 cm)
+
+  // Pinhole inverse-size law: Z_cam (meters from camera lens) = (S_ref * f_norm) / S_obs
+  const zCameraMeters = THREE.MathUtils.clamp((sReferenceMeters * focalNorm) / sObserved, 0.20, 1.35);
+  // Map physical reach range [0.78m far -> 0.28m close to lens] to normalized depth [0.0 -> 1.0]
+  const depthNorm = THREE.MathUtils.clamp((0.78 - zCameraMeters) / (0.78 - 0.28), 0, 1);
+  const depthMetric = sObserved;
 
   const u = mirror ? 1 - px : px;
   const v = 1 - py;
@@ -335,10 +354,13 @@ function extractObservation(lm, worldLm, side, mount, opts) {
     y,
     z,
     depthNorm,
+    zCameraMeters,
     palmSize: depthMetric,
     quaternion,
     fingerJoints: five.fingerJoints,
     curls: five.curls,
+    splayDeg: five.splayDeg,
+    meanFlex: five.meanFlex,
     grip: five.grip,
     pinch: five.pinch,
     planes,
@@ -409,11 +431,20 @@ export class CameraTracker {
       forearmQuat: new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.18, 0, 0, 'YXZ')),
       wristQuat: new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.14, 0, 0, 'YXZ')),
       quaternion: new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.32, 0, 0, 'YXZ')),
-      fingerJoints: Array.from({ length: 5 }, () => ({ splay: 0, mcp: 0.1, pip: 0.12, dip: 0.08 })),
+      fingerJoints: [
+        { spread: 0.45, lift: 0.2, mcp: 0.1, ip: 0.1 },
+        { splay: 0.08, mcp: 0.1, pip: 0.12, dip: 0.08 },
+        { splay: 0.0,  mcp: 0.1, pip: 0.12, dip: 0.08 },
+        { splay: -0.06, mcp: 0.1, pip: 0.12, dip: 0.08 },
+        { splay: -0.14, mcp: 0.1, pip: 0.12, dip: 0.08 },
+      ],
       curls: [0, 0, 0, 0, 0],
+      splayDeg: [26, 5, 0, -3, -8],
+      meanFlex: 0,
       grip: 0,
       pinch: 0,
       depthNorm: 0.5,
+      depthCm: 53,
       eulerDeg: { wristPitch: 0, wristYaw: 0, forearmRoll: 0 },
       planes: [],
     });
@@ -737,7 +768,7 @@ export class CameraTracker {
       slot.detected = true;
       slot.lastSeen = nowMs;
 
-      let x, y, z, fingerJoints, curls, grip, pinch, rawQuat, depthNorm;
+      let x, y, z, fingerJoints, curls, splayDeg, meanFlex, grip, pinch, rawQuat, depthNorm, zCameraMeters;
       const planes = new Set();
 
       if (o1 && o2) {
@@ -783,9 +814,12 @@ export class CameraTracker {
           })),
         ];
         curls = [0, 1, 2, 3, 4].map((i) => o1.curls[i] * w1 + o2.curls[i] * (1 - w1));
+        splayDeg = [0, 1, 2, 3, 4].map((i) => Math.round(o1.splayDeg[i] * w1 + o2.splayDeg[i] * (1 - w1)));
+        meanFlex = o1.meanFlex * w1 + o2.meanFlex * (1 - w1);
         grip = Math.max(o1.grip, o2.grip);
         pinch = Math.max(o1.pinch, o2.pinch);
         depthNorm = o1.depthNorm * w1 + o2.depthNorm * (1 - w1);
+        zCameraMeters = o1.zCameraMeters * w1 + o2.zCameraMeters * (1 - w1);
         rawQuat = o1.quaternion.clone().slerp(o2.quaternion, 1 - w1);
       } else {
         const obs = o1 || o2;
@@ -795,9 +829,12 @@ export class CameraTracker {
         z = obs.z;
         fingerJoints = obs.fingerJoints;
         curls = obs.curls;
+        splayDeg = obs.splayDeg;
+        meanFlex = obs.meanFlex;
         grip = obs.grip;
         pinch = obs.pinch;
         depthNorm = obs.depthNorm;
+        zCameraMeters = obs.zCameraMeters;
         rawQuat = obs.quaternion.clone();
       }
 
@@ -810,9 +847,12 @@ export class CameraTracker {
       slot.position.set(fx, fy, fz);
       slot.fingerJoints = fingerJoints;
       slot.curls = curls;
+      slot.splayDeg = splayDeg;
+      slot.meanFlex = meanFlex;
       slot.grip = grip;
       slot.pinch = pinch;
       slot.depthNorm = depthNorm;
+      slot.depthCm = Math.round(zCameraMeters * 100);
       slot.planes = Array.from(planes);
 
       // UNLIMITED 360° Swing-Twist Quaternion Decomposition (Zero Euler Clamps, Zero Gimbal Lock!)

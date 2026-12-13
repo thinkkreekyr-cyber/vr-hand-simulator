@@ -1,0 +1,29 @@
+{
+  "name": "vr-hand-simulator",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Single-camera 5-finger articulated 3D hand tracking, pinhole monocular Z-depth estimation, Nintendo Switch Joy-Con 6-axis IMU forearm steering, and 120 Hz Newtonian Proving Grounds Driving Simulator.",
+  "scripts": {
+    "dev": "python3 server.py 8080",
+    "start": "python3 server.py 8080",
+    "preview": "python3 server.py 8080"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "0.10.14",
+    "cannon-es": "0.20.0",
+    "three": "0.170.0"
+  },
+  "keywords": [
+    "threejs",
+    "webgl",
+    "mediapipe",
+    "hand-tracking",
+    "driving-simulator",
+    "nintendo-switch",
+    "joy-con",
+    "webhid",
+    "vehicle-physics"
+  ],
+  "license": "MIT"
+}

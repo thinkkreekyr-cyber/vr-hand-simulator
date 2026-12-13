@@ -22,23 +22,71 @@
   <video id="video-cam1" playsinline muted class="sr-video"></video>
   <video id="video-cam2" playsinline muted class="sr-video"></video>
 
+  <!-- Launch & ESC Environment Selection Interface -->
+  <div id="env-menu-overlay" class="env-menu-overlay" role="dialog" aria-modal="true" aria-labelledby="env-menu-title">
+    <div class="env-menu-shell">
+      <div class="env-menu-head">
+        <span class="env-menu-badge">SINGLE-CAMERA 5-FINGER TRACKING · 120 HZ RIGID-BODY PHYSICS · JOY-CON IMU</span>
+        <h2 id="env-menu-title">Select Simulation Environment</h2>
+        <p>Switch environments anytime from the top bar or press <kbd>ESC</kbd> to reopen this launcher.</p>
+      </div>
+
+      <div class="env-card-grid">
+        <button class="env-card" data-select-env="workbench">
+          <div class="env-card-top">
+            <span class="env-card-icon">🖐️</span>
+            <span class="env-card-tag">MODE 1</span>
+          </div>
+          <h3>Free-Space Articulated Hand Sandbox</h3>
+          <p>Open 3D calibration &amp; depth-testing arena featuring 1:1 21-landmark articulated 5-finger hands with unclamped splay, forearm pronation/supination roll, pinhole monocular Z-depth telemetry, and interactive rigid-body cubes.</p>
+          <ul class="env-card-specs">
+            <li>Unconstrained 5-finger flexion, thumb CMC opposition &amp; splay</li>
+            <li>Live Wrist Pitch/Yaw, Forearm Roll &amp; Pinhole Depth (cm) HUD</li>
+            <li>Single-Webcam + Dual-Cam Orthogonal + Switch Joy-Con IMU</li>
+          </ul>
+          <span class="env-card-cta">Launch Hand Sandbox →</span>
+        </button>
+
+        <button class="env-card driving-card" data-select-env="driving">
+          <div class="env-card-top">
+            <span class="env-card-icon">🏎️</span>
+            <span class="env-card-tag">MODE 2</span>
+          </div>
+          <h3>Proving Grounds Driving Simulator</h3>
+          <p>1.4 km × 1.4 km automotive proving ground with multi-km highways, solid clothoid 360° loops, stunt jumps, high-grip corners (μ = 1.24), zero destruction, and zero smoke clutter.</p>
+          <ul class="env-card-specs">
+            <li>900° steering wheel (15:1 → ±30° Ackermann), zero road magnetism</li>
+            <li>Camera open-hand release, Z-depth gas/brake &amp; 3D P/R/N/D + FLIP buttons</li>
+            <li>Switch Joy-Con forearm-axis gyro + 60 ms thumbstick priority override</li>
+          </ul>
+          <span class="env-card-cta">Launch Driving Simulator →</span>
+        </button>
+      </div>
+
+      <div class="env-menu-foot">
+        <button id="btn-menu-close" class="secondary-btn">Continue to Active Environment (ESC)</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Top Navigation: Brand + Environment Selector + Control Mode Switch + Actions -->
   <header class="top-bar">
     <div class="brand">
       <span class="brand-dot"></span>
       <div>
         <h1>VR Hand Sim</h1>
-        <p class="subtitle">5-Finger · Forearm/Wrist · Depth · Switch Gyro</p>
+        <p class="subtitle">5-Finger · Pinhole Depth · 120Hz Physics</p>
       </div>
+      <button id="btn-open-menu" class="menu-chip-btn" title="Open Environment Selector (ESC)">Menu</button>
     </div>
 
     <div class="switch-cluster">
       <!-- Environment Selection Interface -->
       <div class="pill-switch env-switch" role="group" aria-label="Environment Selector">
-        <button class="env-btn active" data-env="workbench" aria-pressed="true" title="Workbench Lab: Interactive Table & Cubes">
-          <span>🧪</span> Workbench
+        <button class="env-btn active" data-env="workbench" aria-pressed="true" title="Mode 1: Free-Space Articulated Hand Sandbox">
+          <span>🖐️</span> Sandbox
         </button>
-        <button class="env-btn" data-env="driving" aria-pressed="false" title="Driving Simulator: Cockpit & Interactive Steering Wheel">
+        <button class="env-btn" data-env="driving" aria-pressed="false" title="Mode 2: Proving Grounds Driving Simulator">
           <span>🏎️</span> Driving Sim
         </button>
       </div>
@@ -65,9 +113,9 @@
     </div>
 
     <div id="actions-driving" class="top-actions hidden">
-      <button id="btn-flip-car" class="action-btn" title="Flip car upright where it stopped (U / Cockpit FLIP btn)">Flip Up</button>
+      <button id="btn-flip-car" class="action-btn" title="Flip car upright in place (R / U / Cockpit FLIP UP)">Flip Up</button>
       <button id="btn-cruise" class="action-btn" title="Toggle Auto-Cruise (C)">Cruise: OFF</button>
-      <button id="btn-reset-car" class="action-btn" title="Reset car to main highway spawn (R)">Reset Car</button>
+      <button id="btn-reset-car" class="action-btn" title="Reset car to proving ground spawn (Shift+R)">Reset Car</button>
       <button id="btn-drive-cam" class="action-btn" title="Cycle Cockpit / Wide / Chase Cam">View: Cockpit</button>
     </div>
   </header>
@@ -137,12 +185,28 @@
         <!-- Camera Driving Controls (shown when Driving Sim is active) -->
         <div id="cam-driving-box" class="telemetry-card hidden">
           <label class="field">
-            <span>Camera Gas / Brake Gesture</span>
+            <span>Camera Gas / Brake Pedal Mode</span>
             <select id="select-cam-pedals">
-              <option value="grip" selected>Hand Grip (Close Hand=Hold Wheel · R=Gas · L=Brake)</option>
-              <option value="depth">Depth Push/Pull (Close Hand=Hold Wheel · Fwd=Gas · Back=Brake)</option>
+              <option value="depth" selected>Z-Depth Push/Pull (Fwd=Gas · Neutral=Coast · Back=Brake)</option>
+              <option value="grip">Hand Grip (R Fist=Gas · L Fist=Brake · Open=Release)</option>
             </select>
           </label>
+          <div class="btn-row">
+            <button id="btn-cal-depth" class="secondary-btn" title="Set current hand Z-depth as neutral coasting plane">Zero Neutral Plane</button>
+          </div>
+          <div class="depth-pedal-hud">
+            <div class="depth-pedal-labels">
+              <span class="brk-lbl">BRK <strong id="cam-brk-pct">0%</strong></span>
+              <span id="depth-pedal-zone" class="neutral-lbl">NEUTRAL</span>
+              <span class="gas-lbl">GAS <strong id="cam-gas-pct">0%</strong></span>
+            </div>
+            <div class="depth-pedal-track">
+              <div class="depth-zone-brk"></div>
+              <div class="depth-zone-neutral"></div>
+              <div class="depth-zone-gas"></div>
+              <div id="depth-pedal-needle" class="depth-pedal-needle"></div>
+            </div>
+          </div>
           <label class="field">
             <span>Camera Turn Reactivity</span>
             <input id="range-cam-steer" type="range" min="0.8" max="2.4" step="0.1" value="1.5" />
@@ -159,7 +223,7 @@
           </div>
         </div>
 
-        <!-- Live 5-Finger Articulation + Forearm/Wrist Telemetry -->
+        <!-- Live 5-Finger Articulation, Splay, Forearm/Wrist & Pinhole Depth Telemetry -->
         <div class="telemetry-card">
           <div class="telemetry-row">
             <span>5-Finger Flex (L / R)</span>
@@ -179,6 +243,14 @@
           <div class="telemetry-row">
             <span class="right-accent">R ArmRoll / Wrist P·Y</span>
             <code id="cam-rot-r">0° / 0°·0°</code>
+          </div>
+          <div class="telemetry-row">
+            <span class="left-accent">L Splay / Z-Depth</span>
+            <code id="cam-splay-l">0·0·0·0·0° · 55cm</code>
+          </div>
+          <div class="telemetry-row">
+            <span class="right-accent">R Splay / Z-Depth</span>
+            <code id="cam-splay-r">0·0·0·0·0° · 55cm</code>
           </div>
         </div>
 
@@ -325,9 +397,9 @@
         </ul>
 
         <ul id="switch-map-driving" class="mapping-list hidden">
-          <li><strong>Gyro (Primary):</strong> ±3° deadzone · ±100° tilt → ±450° wheel (15:1 → ±30° Ackermann tires) · 720°/s damper</li>
-          <li><strong>Thumbstick Override:</strong> &gt;0.08 tilt smoothly takes priority (65ms blend, 0.7x³+0.3x curve); release returns to Gyro</li>
-          <li><strong>Controls:</strong> <code>ZR</code>/<code>A</code> Gas · <code>ZL</code>/<code>B</code> Brake/Rev · <code>L/R</code> Handbrake · <code>X</code>/<code>Home</code> Zero Gyro · <code>Y</code> Reset Car</li>
+          <li><strong>Forearm Gyro (Primary):</strong> ±3° dz · ±100° twist → 0.4x³+0.6x → ±450° wheel (15:1 → ±30° Ackermann) · 720°/s damper</li>
+          <li><strong>Thumbstick Override:</strong> &gt;0.08 tilt takes priority (60ms blend, 0.7x³+0.3x curve); release returns to Gyro</li>
+          <li><strong>Controls:</strong> <code>ZR/R/SR</code> Gas · <code>ZL/L/SL</code> Brake · <code>X/Y</code> Gear D/R · <code>B/−/+</code> Flip Up · <code>L3/R3</code> Zero Gyro · <code>A</code> Drift</li>
         </ul>
 
         <button id="btn-switch-recenter" class="secondary-btn full-width">Recenter Hands &amp; Gyro</button>
@@ -374,16 +446,17 @@
           <div class="key-group">
             <div class="key-group-title left-accent">Steering &amp; Pedals</div>
             <div class="key-grid">
-              <kbd data-key="KeyC">C Cruise</kbd><kbd data-key="KeyW">W Gas</kbd><kbd data-key="KeyR">R Reset</kbd>
+              <kbd data-key="KeyC">C Cruise</kbd><kbd data-key="KeyW">W Gas</kbd><kbd data-key="KeyR">R Flip Up</kbd>
               <kbd data-key="KeyA">A Left</kbd><kbd data-key="KeyS">S Brake</kbd><kbd data-key="KeyD">D Right</kbd>
             </div>
             <div class="key-meta">
               <span><kbd data-key="Space">Space</kbd> Handbrake</span>
-              <span><kbd data-key="KeyU">U</kbd> Flip Up</span>
               <span><kbd data-key="BracketLeft">[</kbd><kbd data-key="BracketRight">]</kbd> Gear -/+</span>
+              <span><kbd>Shift+R</kbd> Spawn</span>
+              <span><kbd>ESC</kbd> Menu</span>
             </div>
           </div>
-          <p class="tip">Click or touch the inside 3D cockpit console buttons (D / N / R / G- / G+ / FLIP) anytime.</p>
+          <p class="tip">Click or touch the 3D cockpit buttons (FLIP UP / P / R / N / D / G- / G+) anytime.</p>
         </div>
       </section>
     </div>

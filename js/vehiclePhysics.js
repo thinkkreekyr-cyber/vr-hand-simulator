@@ -44,17 +44,18 @@ export class VehiclePhysics {
     this.kArbRear = 12000.0;
     this.kBumpstop = 460000.0;
 
-    // Crisp, defined tire cornering grip (NOT slippery on dry tarmac; wet/ice zones scale via w.muSurf!)
-    this.muBase = 1.32;
+    // Spec dry-road friction: μ_lateral ≈ 1.15–1.30, μ_longitudinal ≈ 1.10 (scaled by surface μ_surf!)
+    this.muLongBase = 1.10;
+    this.muLatBase = 1.24;
     this.loadSens = 0.065;
     this.nominalLoad = (this.mass * 9.81) * 0.25;
-    this.Bx = 11.5; this.Cx = 1.55; this.Ex = 0.32;
-    this.By = 12.8; this.Cy = 1.44; this.Ey = 0.14;
+    this.Bx = 11.8; this.Cx = 1.55; this.Ex = 0.30;
+    this.By = 13.4; this.Cy = 1.44; this.Ey = 0.14;
 
-    // 5-speed transmission + selectable drive mode ('D' | 'R' | 'N' | 'M')
+    // 5-speed transmission + selectable P / R / N / D / M drive mode
     this.gearRatios = [-3.1, 0, 3.35, 2.22, 1.54, 1.12, 0.86];
     this.finalDrive = 3.55;
-    this.driveMode = 'D'; // 'D' (Auto 1-5) | 'R' (Reverse) | 'N' (Neutral) | 'M' (Manual 1-5)
+    this.driveMode = 'D'; // 'P' | 'R' | 'N' | 'D' (Auto 1-5) | 'M' (Manual 1-5)
     this.gearIndex = 2;
     this.engineRpm = 900;
 
@@ -145,20 +146,24 @@ export class VehiclePhysics {
     }
   }
 
-  /** Rights the car upright right where it stopped (preserves location & heading yaw!). */
+  /** Rights the car upright at its current location with ZERO linear & angular velocity! */
   flipUpright() {
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.quaternion);
     const yaw = Math.atan2(-fwd.x, -fwd.z);
     const surf = this.facility.sampleSurface(this.position.x, this.position.z);
     this.position.y = Math.max(this.position.y + 0.5, surf.height + 0.72);
     this.quaternion.setFromEuler(new THREE.Euler(0, yaw, 0, 'YXZ'));
-    this.velocity.multiplyScalar(0.1);
+    this.velocity.set(0, 0, 0);
     this.angularVelocity.set(0, 0, 0);
+    for (const w of this.wheels) w.omega = 0;
     this.isFlipped = false;
   }
 
   setDriveMode(mode) {
-    if (mode === 'R') {
+    if (mode === 'P') {
+      this.driveMode = 'P';
+      this.gearIndex = 1;
+    } else if (mode === 'R') {
       this.driveMode = 'R';
       this.gearIndex = 0;
     } else if (mode === 'N') {
@@ -173,6 +178,10 @@ export class VehiclePhysics {
     }
   }
 
+  toggleDriveReverse() {
+    this.setDriveMode(this.driveMode === 'R' ? 'D' : 'R');
+  }
+
   shiftGear(delta) {
     this.driveMode = 'M';
     this.gearIndex = THREE.MathUtils.clamp(this.gearIndex + delta, 0, 6);
@@ -181,6 +190,7 @@ export class VehiclePhysics {
   }
 
   getGearLabel() {
+    if (this.driveMode === 'P') return 'P';
     if (this.driveMode === 'N' || this.gearIndex === 1) return 'N';
     if (this.driveMode === 'R' || this.gearIndex === 0) return 'R';
     return `${this.driveMode === 'M' ? 'M' : 'D'}${this.gearIndex - 1}`;
@@ -194,7 +204,7 @@ export class VehiclePhysics {
   }
 
   _updateTransmission(throttle, brake) {
-    if (this.driveMode === 'N') {
+    if (this.driveMode === 'P' || this.driveMode === 'N') {
       this.gearIndex = 1;
       return;
     }
@@ -336,10 +346,12 @@ export class VehiclePhysics {
       if (i === 2) tDrive += lsdRear;
       if (i === 3) tDrive -= lsdRear;
 
-      const serviceBrake = (this.driveMode === 'D' && this.gearIndex === 0 && this.forwardSpeedMps <= 0.4) ? 0 : brake;
+      const isParked = this.driveMode === 'P';
+      const serviceBrake = isParked ? 1.0 : ((this.driveMode === 'D' && this.gearIndex === 0 && this.forwardSpeedMps <= 0.4) ? 0 : brake);
       const brakeBias = w.isFront ? 0.65 : 0.35;
       let tBrake = serviceBrake * 3800.0 * brakeBias;
       if (handbrake && !w.isFront) tBrake += 4600.0;
+      if (isParked) tBrake = 5000.0;
 
       if (!w.grounded) {
         w.normalLoad = 0;
@@ -375,24 +387,27 @@ export class VehiclePhysics {
       w.slipAngleDeg = THREE.MathUtils.radToDeg(alpha);
 
       const loadRatio = (fNormal - this.nominalLoad) / this.nominalLoad;
-      const muEff = w.muSurf * this.muBase * THREE.MathUtils.clamp(1.0 - this.loadSens * loadRatio, 0.76, 1.15);
-      const fMax = Math.max(1e-3, muEff * fNormal);
+      const loadFactor = THREE.MathUtils.clamp(1.0 - this.loadSens * loadRatio, 0.76, 1.15);
+      // Surface multiplier normalized around dry road (1.24) so dry tarmac delivers exact μ_lat ≈ 1.24, μ_long ≈ 1.10!
+      const surfNorm = w.muSurf / 1.24;
+      const fMaxX = Math.max(1e-3, surfNorm * this.muLongBase * loadFactor * fNormal);
+      const fMaxY = Math.max(1e-3, surfNorm * this.muLatBase * loadFactor * fNormal);
 
-      const fx0 = fMax * Math.sin(
+      const fx0 = fMaxX * Math.sin(
         this.Cx * Math.atan(this.Bx * kappa - this.Ex * (this.Bx * kappa - Math.atan(this.Bx * kappa)))
       );
-      const fy0 = -fMax * Math.sin(
+      const fy0 = -fMaxY * Math.sin(
         this.Cy * Math.atan(this.By * alpha - this.Ey * (this.By * alpha - Math.atan(this.By * alpha)))
       );
 
-      const rho = Math.hypot(fx0 / fMax, fy0 / fMax);
+      const rho = Math.hypot(fx0 / fMaxX, fy0 / fMaxY);
       const scale = rho > 1.0 ? 1.0 / rho : 1.0;
       let fx = fx0 * scale;
       let fy = fy0 * scale;
 
-      if (Math.abs(vx) < 0.35 && Math.abs(vr) < 0.35 && throttle < 0.02 && (brake > 0.05 || handbrake)) {
-        fx = THREE.MathUtils.clamp(-vx * 2400, -fMax, fMax);
-        fy = THREE.MathUtils.clamp(-vr * 2400, -fMax, fMax);
+      if (Math.abs(vx) < 0.35 && Math.abs(vr) < 0.35 && throttle < 0.02 && (brake > 0.05 || handbrake || isParked)) {
+        fx = THREE.MathUtils.clamp(-vx * 2400, -fMaxX, fMaxX);
+        fy = THREE.MathUtils.clamp(-vr * 2400, -fMaxY, fMaxY);
       }
 
       const fRoll = -(w.crr || 0.015) * fNormal * Math.tanh(vx / 0.55);
@@ -519,7 +534,7 @@ export class VehiclePhysics {
               .crossVectors(rCrossT.clone().applyMatrix3(this._invIWorld), rWorld)
               .dot(tDir);
             const jtUncapped = -vTanMag / Math.max(this.invMass + angTermT, 1e-6);
-            const muBody = 0.72 * Math.max(0.35, surf.mu);
+            const muBody = 0.75 * Math.max(0.45, surf.mu / 1.24);
             const jt = THREE.MathUtils.clamp(jtUncapped, -muBody * jn, muBody * jn);
 
             const impulseT = tDir.multiplyScalar(jt);

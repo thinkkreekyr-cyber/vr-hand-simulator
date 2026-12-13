@@ -12,7 +12,7 @@ import * as THREE from 'three';
  *   - ZERO road magnetism / ZERO spline following — painted roadways are pure visual reference on real terrain
  */
 
-export const FACILITY_HALF_SIZE = 450; // 900m × 900m proving ground!
+export const FACILITY_HALF_SIZE = 700; // 1.4 km × 1.4 km proving ground (~5.2 km outer ring highway!)
 
 function createAsphaltPadTexture() {
   const canvas = document.createElement('canvas');
@@ -46,7 +46,7 @@ function createAsphaltPadTexture() {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(90, 90);
+  tex.repeat.set(140, 140);
   tex.anisotropy = 8;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -147,22 +147,24 @@ export class TestFacility {
       {
         name: 'MEGA LOOP #1',
         entryX: 0.0,
-        shiftX: 13.0,    // Clean helical shift so exit lane sits cleanly at x = +13.0
+        shiftX: 14.5,    // Clean 2.1m gap between entry [-6.2,+6.2] and exit [+8.3,+20.7] — zero lane overlap!
         centerZ: -40.0,
-        radius: 18.0,    // 36m tall smooth vertical loop (~6G at 75 MPH — smooth & solid!)
-        halfW: 5.8,      // 11.6m wide stunt deck
-        mu: 1.60,
+        radius: 18.0,    // 36m tall clothoid-entry vertical loop (~6G at 75 MPH)
+        halfW: 6.2,      // 12.4m wide stunt deck (3+ highway lanes) with clean helical separation
+        clothoidLen: 18.0,
+        mu: 1.55,
         crr: 0.008,
         accent: '#38bdf8',
       },
       {
         name: 'HYPER LOOP #2',
-        entryX: 13.0,    // Aligned straight with Loop #1's exit!
-        shiftX: 14.0,    // Exits cleanly at x = +27.0
-        centerZ: -215.0,
-        radius: 21.0,    // 42m tall hyper vertical loop!
-        halfW: 6.0,
-        mu: 1.62,
+        entryX: 14.5,    // Aligned straight with Loop #1's exit!
+        shiftX: 15.0,    // Exits cleanly at x = +29.5 (zero overlap with entry)
+        centerZ: -260.0,
+        radius: 21.5,    // 43m tall hyper vertical loop!
+        halfW: 6.4,
+        clothoidLen: 20.0,
+        mu: 1.58,
         crr: 0.008,
         accent: '#f59e0b',
       },
@@ -258,6 +260,17 @@ export class TestFacility {
     y = Math.max(y, this._evalTabletopRamp(x, z, this.rampJump));
     y = Math.max(y, this._evalTabletopRamp(x, z, this.smallRamp));
 
+    // Smooth cubic clothoid lead-in transition apron right before each loop's θ=0 base (zero bumper seam!)
+    for (const lp of this.loops) {
+      const len = lp.clothoidLen || 18.0;
+      const zLeadStart = lp.centerZ + len;
+      if (Math.abs(x - lp.entryX) <= lp.halfW && z <= zLeadStart && z >= lp.centerZ) {
+        const s = (zLeadStart - z) / len; // 0 -> 1
+        // Smooth C² cubic transition matching loop curvature seamlessly at z = centerZ
+        y = Math.max(y, 0.14 * s * s * s);
+      }
+    }
+
     const wb = this.washboard;
     if (Math.abs(x - wb.cx) <= wb.halfW && z >= wb.zMin && z <= wb.zMax) {
       const latFrac = Math.min(1, (wb.halfW - Math.abs(x - wb.cx)) / 0.8);
@@ -285,7 +298,7 @@ export class TestFacility {
     const dhdz = (this._heightOnly(x, z + eps) - this._heightOnly(x, z - eps)) / (2 * eps);
     const normal = new THREE.Vector3(-dhdx, 1.0, -dhdz).normalize();
 
-    let mu = 1.38; // Crisp, non-slippery dry road tarmac!
+    let mu = 1.24; // Crisp dry road tarmac (spec μ_lat ≈ 1.15-1.30, μ_long ≈ 1.10)
     let crr = 0.015;
     let zone = 'MAIN HIGHWAY';
 
@@ -305,18 +318,18 @@ export class TestFacility {
       mu = gs.mu;
       crr = gs.crr;
       zone = 'GRAVEL STRIP';
-    } else if (Math.abs(x) <= 24 && z <= 220 && z >= -310) {
-      mu = 1.52;
+    } else if (Math.abs(x - 10) <= 32 && z <= 320 && z >= -420) {
+      mu = 1.30;
       crr = 0.012;
       zone = 'STUNT EXPRESSWAY';
-    } else if (Math.abs(x - 155) <= 14 && z <= 220 && z >= -320) {
-      mu = 1.45;
+    } else if (Math.abs(x - 155) <= 16 && z <= 320 && z >= -420) {
+      mu = 1.26;
       crr = 0.013;
       zone = h > 0.15 ? 'JUMP / BUMPS' : 'JUMP EXPRESSWAY';
     } else {
       const rb = Math.hypot(x - this.bankedBowl.cx, z - this.bankedBowl.cz);
       if (rb >= this.bankedBowl.rInner && rb <= this.bankedBowl.rOuter) {
-        mu = 1.45;
+        mu = 1.28;
         zone = '18° BANKED BOWL';
       }
     }
@@ -457,15 +470,17 @@ export class TestFacility {
           }
         }
 
-        // Solid lateral guardrails on elevated loop deck
-        if (position.y > 1.0) {
-          const maxDx = lp.halfW - 1.1;
+        // Solid lateral guardrails on elevated loop deck (smooth helical rail tangent glide — zero snag!)
+        if (position.y > 0.8) {
+          const maxDx = lp.halfW - 1.15;
           if (Math.abs(m.dx) > maxDx) {
             const sign = Math.sign(m.dx);
             position.x = m.trackX + sign * maxDx;
-            if (velocity.x * sign > 0) {
-              velocity.x *= -0.2;
-              hitWall = true;
+            const railVx = (lp.shiftX / (Math.PI * 2 * lp.radius)) * velocity.length();
+            if (sign < 0 && velocity.x < railVx) {
+              velocity.x = railVx;
+            } else if (sign > 0 && velocity.x > railVx) {
+              velocity.x = railVx;
             }
           }
         }
@@ -552,45 +567,52 @@ export class TestFacility {
   }
 
   _buildOrganizedRoadways() {
-    // A) Central Stunt & Loop Expressway (680m straight runway aligned straight into Loop #1 & Loop #2!)
-    this._addStraightRoad(0, 145, 16, 370, 0);          // South approach into Loop #1 (z = +330 -> -40)
-    this._addStraightRoad(13, -128, 16, 175, 0);        // Connector from Loop #1 exit -> Loop #2 entry!
-    this._addStraightRoad(27, -295, 16, 165, 0);        // Loop #2 exit north to North Ring Road!
+    // A) Central 1.1 km Stunt & Twin-Loop Expressway!
+    this._addStraightRoad(0, 260, 18, 600, 0);            // Long 600m South Runway into Loop #1 (z = +560 -> -40)
+    this._addStraightRoad(14.5, -150, 18, 220, 0);        // 220m Connector from Loop #1 exit -> Loop #2 entry!
+    this._addStraightRoad(29.5, -425, 18, 330, 0);        // 330m North Straight out of Loop #2 to North Ring Road!
 
-    // B) East Jump & Suspension Expressway (x = +155, 700m long!)
-    this._addStraightRoad(155, -20, 18, 700, 0);
+    // B) East 1.15 km Jump & Suspension Expressway (x = +155)
+    this._addStraightRoad(155, 0, 18, 1180, 0);
 
-    // C) West Handling Avenue (x = -195, south approach & north exit around Banked Bowl)
-    this._addStraightRoad(-195, 180, 16, 360, 0);
-    this._addStraightRoad(-195, -270, 16, 200, 0);
+    // C) West Handling & Banked-Oval Highway (x = -195)
+    this._addStraightRoad(-195, 290, 18, 590, 0);
+    this._addStraightRoad(-195, -390, 18, 410, 0);
 
-    // D) Cross-Connector Boulevards (East-West linking all 3 north-south expressways!)
-    this._addStraightRoad(0, 210, 16, 740, Math.PI / 2);   // South Grand Boulevard (z = +210)
-    this._addStraightRoad(0, -370, 18, 760, Math.PI / 2);  // North Ring Highway (z = -370)
-    this._addStraightRoad(0, 370, 18, 760, Math.PI / 2);   // South Ring Highway (z = +370)
+    // D) Cross-Connector Boulevards linking all expressways
+    this._addStraightRoad(0, 210, 18, 1220, Math.PI / 2);   // South Grand Boulevard (z = +210)
+    this._addStraightRoad(0, -595, 20, 1230, Math.PI / 2);  // North Ring Highway (z = -595)
+    this._addStraightRoad(0, 595, 20, 1230, Math.PI / 2);   // South Ring Highway (z = +595)
 
-    // E) Outer East & West Ring Highway legs (completes a ~3.1 km continuous perimeter loop!)
-    this._addStraightRoad(375, 0, 18, 758, 0);
-    this._addStraightRoad(-375, 0, 18, 758, 0);
+    // E) Outer East & West Ring Highway legs (~4.8 km continuous perimeter loop!)
+    this._addStraightRoad(605, 0, 20, 1210, 0);
+    this._addStraightRoad(-605, 0, 20, 1210, 0);
 
-    // F) Pure-Paint Sweeping S-Curve Test Road on West-Central Pad (ZERO magnetism visual check)
+    // F) Technical Hairpin & Sweeping S-Curve Test Road with High-Contrast Red/White Apex Curbs & Chevron Signs!
     const pts = [
-      new THREE.Vector3(-45, 0.02, 160),
-      new THREE.Vector3(-65, 0.02, 85),
-      new THREE.Vector3(-110, 0.02, 35),
-      new THREE.Vector3(-90, 0.02, -35),
-      new THREE.Vector3(-105, 0.02, -130),
-      new THREE.Vector3(-75, 0.02, -230),
-      new THREE.Vector3(-85, 0.02, -320),
+      new THREE.Vector3(-48, 0.02, 180),
+      new THREE.Vector3(-74, 0.02, 85),
+      new THREE.Vector3(-125, 0.02, 30),
+      new THREE.Vector3(-92, 0.02, -45),
+      new THREE.Vector3(-125, 0.02, -145),
+      new THREE.Vector3(-75, 0.02, -255),
+      new THREE.Vector3(-95, 0.02, -390),
+      new THREE.Vector3(-65, 0.02, -520),
     ];
     const curve = new THREE.CatmullRomCurve3(pts, false);
-    const N = 120;
-    const roadW = 13.0;
+    const N = 150;
+    const roadW = 14.0;
     const positions = [];
     const indices = [];
+    const chevronMat = new THREE.MeshBasicMaterial({ color: '#f59e0b' });
+    const postMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.5, metalness: 0.7 });
+    const curbRed = new THREE.MeshBasicMaterial({ color: '#ef4444' });
+    const curbWhite = new THREE.MeshBasicMaterial({ color: '#f8fafc' });
+
     for (let i = 0; i <= N; i++) {
-      const p = curve.getPointAt(i / N);
-      const t = curve.getTangentAt(i / N).normalize();
+      const u = i / N;
+      const p = curve.getPointAt(u);
+      const t = curve.getTangentAt(u).normalize();
       const r = new THREE.Vector3().crossVectors(t, new THREE.Vector3(0, 1, 0)).normalize();
       const l = p.clone().addScaledVector(r, -roadW * 0.5);
       const rr = p.clone().addScaledVector(r, roadW * 0.5);
@@ -598,6 +620,34 @@ export class TestFacility {
       if (i < N) {
         const b = i * 2;
         indices.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+      }
+
+      // High-contrast red/white apex curbing & amber chevron turn signage along every curve!
+      if (i > 4 && i < N - 4 && i % 3 === 0) {
+        const tNext = curve.getTangentAt(Math.min(1, u + 0.03)).normalize();
+        const turnCross = t.x * tNext.z - t.z * tNext.x;
+        if (Math.abs(turnCross) > 0.04) {
+          const insideSide = turnCross > 0 ? 1 : -1;
+          const curb = new THREE.Mesh(
+            new THREE.BoxGeometry(0.95, 0.14, 3.8),
+            (i / 3) % 2 === 0 ? curbRed : curbWhite
+          );
+          curb.position.copy(p).addScaledVector(r, insideSide * (roadW * 0.5 + 0.45));
+          curb.position.y = 0.07;
+          curb.lookAt(curb.position.clone().add(t));
+          this.scene.add(curb);
+
+          // Outside chevron corner warning sign every 9 samples
+          if (i % 9 === 0) {
+            const signPos = p.clone().addScaledVector(r, -insideSide * (roadW * 0.5 + 2.2));
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.2, 6), postMat);
+            pole.position.set(signPos.x, 1.1, signPos.z);
+            const board = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.0, 0.12), chevronMat);
+            board.position.set(signPos.x, 2.0, signPos.z);
+            board.lookAt(p.x, 2.0, p.z);
+            this.scene.add(pole, board);
+          }
+        }
       }
     }
     const geo = new THREE.BufferGeometry();
@@ -607,7 +657,7 @@ export class TestFacility {
     this.scene.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#1b2029', roughness: 0.86 })));
     this.scene.add(
       new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints(curve.getPoints(140).map((p) => new THREE.Vector3(p.x, 0.025, p.z))),
+        new THREE.BufferGeometry().setFromPoints(curve.getPoints(160).map((p) => new THREE.Vector3(p.x, 0.025, p.z))),
         new THREE.LineBasicMaterial({ color: '#f59e0b' })
       )
     );

@@ -250,29 +250,34 @@ export class SwitchController {
     this.telemetry.leftStick = [deadzone(rawLx, 0.08), deadzone(rawLy, 0.08)];
     this.drivingInput.rawStick = THREE.MathUtils.clamp(rawLx, -1, 1);
 
-    // ZR (B7) or A (B1) = Accelerate; ZL (B6) or B (B0) = Brake/Reverse; L/R (B4/B5) = Handbrake
-    let throttle = Math.max(val(7), b(7) || b(1) ? 1 : 0);
-    let brake = Math.max(val(6), b(6) || b(0) ? 1 : 0);
-    let handbrake = b(4) || b(5);
+    // Exact Section 5 Joy-Con Bindings:
+    //   ZR(7) / R(5) / SR -> Progressive Throttle; ZL(6) / L(4) / SL -> Progressive Braking
+    //   X(3) / Y(2) -> Gear Shift (D/R); B(0) / Minus(8) / Plus(9) -> Flip Upright
+    //   Stick-Click L3(10) / R3(11) -> Recenter Gyro Neutral
+    let throttle = Math.max(val(7), val(5), b(7) || b(5) ? 1 : 0);
+    let brake = Math.max(val(6), val(4), b(6) || b(4) ? 1 : 0);
+    let handbrake = b(1); // A = Handbrake
 
-    // If Dual separate Joy-Cons (L + R), read pedals from Joy-Con R too!
     if (joyR && joyR !== primary) {
       const rb = (i) => joyR.gp.buttons[i]?.pressed || false;
-      throttle = Math.max(throttle, rb(7) || rb(5) || rb(1) ? 1 : 0);
-      brake = Math.max(brake, rb(6) || rb(4) || rb(0) ? 1 : 0);
+      throttle = Math.max(throttle, rb(7) || rb(5) ? 1 : 0);
+      brake = Math.max(brake, rb(6) || rb(4) ? 1 : 0);
     }
 
     this.drivingInput.throttle = throttle;
     this.drivingInput.brake = brake;
     this.drivingInput.handbrake = handbrake;
 
-    if (this._justPressed(gp.index, 3, b(3))) this.zeroGyro(false);             // X = Gyro Recenter
-    if (this._justPressed(gp.index, 2, b(2))) this.onAction('resetPrimary');   // Y = Reset Car
-    if (this._justPressed(gp.index, 10, b(10)) || this._justPressed(gp.index, 11, b(11))) this.onAction('flipCar'); // L3/R3 = Flip Upright
-    if (this._justPressed(gp.index, 12, b(12))) this.onAction('gearUp');       // D-Up = Gear +
-    if (this._justPressed(gp.index, 13, b(13))) this.onAction('gearDown');     // D-Down = Gear -
-    if (this._justPressed(gp.index, 8, b(8))) this.onAction('toggleCruise');   // Minus = Cruise toggle
-    if (this._justPressed(gp.index, 9, b(9))) this.onAction('cycleMode');      // Plus = Switch Mode
+    if (this._justPressed(gp.index, 3, b(3))) this.onAction('gearDrive');      // X = Drive (D)
+    if (this._justPressed(gp.index, 2, b(2))) this.onAction('gearReverse');    // Y = Reverse (R)
+    if (this._justPressed(gp.index, 0, b(0)) || this._justPressed(gp.index, 8, b(8)) || this._justPressed(gp.index, 9, b(9))) {
+      this.onAction('flipCar');                                                // B / Minus / Plus = Flip Upright
+    }
+    if (this._justPressed(gp.index, 10, b(10)) || this._justPressed(gp.index, 11, b(11))) {
+      this.zeroGyro(false);                                                    // L3 / R3 = Recenter Gyro
+    }
+    if (this._justPressed(gp.index, 12, b(12))) this.onAction('gearUp');
+    if (this._justPressed(gp.index, 13, b(13))) this.onAction('gearDown');
   }
 
   _driveVehicleFromWebHid() {
@@ -286,16 +291,17 @@ export class SwitchController {
       if (Math.abs(sx) > Math.abs(this.drivingInput.rawStick)) {
         this.drivingInput.rawStick = sx;
       }
-      if (b.zr || b.a || b.sr) this.drivingInput.throttle = 1;
-      if (b.zl || b.b || b.sl) this.drivingInput.brake = 1;
-      if (b.l || b.r) this.drivingInput.handbrake = true;
+      if (b.zr || b.r || b.sr) this.drivingInput.throttle = 1;
+      if (b.zl || b.l || b.sl) this.drivingInput.brake = 1;
+      if (b.a) this.drivingInput.handbrake = true;
 
-      if (this._justPressed(`hid-${dev.kind}`, 'x', b.x)) this.zeroGyro(false);
-      if (this._justPressed(`hid-${dev.kind}`, 'y', b.y)) this.onAction('resetPrimary');
+      if (this._justPressed(`hid-${dev.kind}`, 'x', b.x)) this.onAction('gearDrive');
+      if (this._justPressed(`hid-${dev.kind}`, 'y', b.y)) this.onAction('gearReverse');
+      if (this._justPressed(`hid-${dev.kind}`, 'b', b.b) || this._justPressed(`hid-${dev.kind}`, 'minus', b.minus) || this._justPressed(`hid-${dev.kind}`, 'plus', b.plus)) {
+        this.onAction('flipCar');
+      }
       if (this._justPressed(`hid-${dev.kind}`, 'dUp', b.dUp)) this.onAction('gearUp');
       if (this._justPressed(`hid-${dev.kind}`, 'dDown', b.dDown)) this.onAction('gearDown');
-      if (this._justPressed(`hid-${dev.kind}`, 'minus', b.minus)) this.onAction('flipCar');
-      if (this._justPressed(`hid-${dev.kind}`, 'plus', b.plus)) this.onAction('cycleMode');
     }
   }
 
