@@ -113,9 +113,11 @@
     </div>
 
     <div id="actions-driving" class="top-actions hidden">
+      <button id="btn-customs" class="action-btn customs-chip" title="Open Live Vehicle Customs & Tuning Garage (T)">Customs</button>
+      <button id="btn-hud-toggle" class="action-btn" title="Toggle Speedometer & Gear HUD in Cockpit View">HUD</button>
       <button id="btn-flip-car" class="action-btn" title="Flip car upright in place (R / U / Cockpit FLIP UP)">Flip Up</button>
-      <button id="btn-cruise" class="action-btn" title="Toggle Auto-Cruise (C)">Cruise: OFF</button>
-      <button id="btn-reset-car" class="action-btn" title="Reset car to proving ground spawn (Shift+R)">Reset Car</button>
+      <button id="btn-cruise" class="action-btn" title="Toggle Auto-Cruise (C)">Cruise</button>
+      <button id="btn-reset-car" class="action-btn" title="Reset car to proving ground spawn (Shift+R)">Reset</button>
       <button id="btn-drive-cam" class="action-btn" title="Cycle Cockpit / Wide / Chase Cam">View: Cockpit</button>
     </div>
   </header>
@@ -364,13 +366,18 @@
           <span>Flip Gyro Axes (if controller held reversed)</span>
         </label>
 
+        <label class="toggle-row">
+          <input id="chk-pitch-pedals" type="checkbox" />
+          <span>Pitch Motion Pedal Assist (Tilt Fwd=Gas / Back=Brk)</span>
+        </label>
+
         <div class="telemetry-card">
           <div class="telemetry-row">
-            <span class="left-accent">L Gyro (P/Y/R)</span>
+            <span class="left-accent">L User P / Y / R</span>
             <code id="gyro-rot-l">0° / 0° / 0°</code>
           </div>
           <div class="telemetry-row">
-            <span class="right-accent">R Gyro (P/Y/R)</span>
+            <span class="right-accent">R User P / Y / R</span>
             <code id="gyro-rot-r">0° / 0° / 0°</code>
           </div>
         </div>
@@ -397,9 +404,9 @@
         </ul>
 
         <ul id="switch-map-driving" class="mapping-list hidden">
-          <li><strong>Forearm Gyro (Primary):</strong> ±3° dz · ±100° twist → 0.4x³+0.6x → ±450° wheel (15:1 → ±30° Ackermann) · 720°/s damper</li>
-          <li><strong>Thumbstick Override:</strong> &gt;0.08 tilt takes priority (60ms blend, 0.7x³+0.3x curve); release returns to Gyro</li>
-          <li><strong>Controls:</strong> <code>ZR/R/SR</code> Gas · <code>ZL/L/SL</code> Brake · <code>X/Y</code> Gear D/R · <code>B/−/+</code> Flip Up · <code>L3/R3</code> Zero Gyro · <code>A</code> Drift</li>
+          <li><strong>User-Relative Roll (φ):</strong> Exclusive motion steering (±3° dz · ±100° → ±450° wheel · 15:1 → ±30° Ackermann · 1,440°/s)</li>
+          <li><strong>User Pitch (θ) &amp; Yaw (ψ):</strong> Camera Pitch / Optional Pedal Assist &amp; Driver Head-Look Glance (NEVER steers)</li>
+          <li><strong>Stick Override (50 ms):</strong> &gt;0.08 tilt smoothly takes priority (0.7x³+0.3x); <code>ZR/R/SR</code> Gas · <code>ZL/L/SL</code> Brake · <code>X/Y</code> D/R · <code>B/−/+</code> Flip · <code>L3/R3</code> Zero</li>
         </ul>
 
         <button id="btn-switch-recenter" class="secondary-btn full-width">Recenter Hands &amp; Gyro</button>
@@ -444,23 +451,233 @@
         <!-- Driving Simulator Keyboard Map -->
         <div id="key-map-driving" class="mode-section hidden">
           <div class="key-group">
-            <div class="key-group-title left-accent">Steering &amp; Pedals</div>
+            <div class="key-group-title left-accent">Multi-Key Driving Controls (Zero-Drop)</div>
             <div class="key-grid">
-              <kbd data-key="KeyC">C Cruise</kbd><kbd data-key="KeyW">W Gas</kbd><kbd data-key="KeyR">R Flip Up</kbd>
+              <kbd data-key="KeyQ">Q Gear-</kbd><kbd data-key="KeyW">W Gas</kbd><kbd data-key="KeyE">E Gear+</kbd>
               <kbd data-key="KeyA">A Left</kbd><kbd data-key="KeyS">S Brake</kbd><kbd data-key="KeyD">D Right</kbd>
             </div>
             <div class="key-meta">
-              <span><kbd data-key="Space">Space</kbd> Handbrake</span>
-              <span><kbd data-key="BracketLeft">[</kbd><kbd data-key="BracketRight">]</kbd> Gear -/+</span>
+              <span><kbd data-key="Space">Space</kbd> Drift</span>
+              <span><kbd data-key="KeyT">T</kbd> Customs</span>
+              <span><kbd data-key="KeyR">R</kbd> Flip</span>
+              <span><kbd data-key="KeyC">C</kbd> Cruise</span>
               <span><kbd>Shift+R</kbd> Spawn</span>
-              <span><kbd>ESC</kbd> Menu</span>
             </div>
           </div>
-          <p class="tip">Click or touch the 3D cockpit buttons (FLIP UP / P / R / N / D / G- / G+) anytime.</p>
+          <p class="tip">Simultaneous W+A, A+W, W+S (opposing torques) &amp; W+D+Space work in any order. Click 3D buttons (FLIP / P·R·N·D) anytime.</p>
         </div>
       </section>
     </div>
   </aside>
+
+  <!-- Live Vehicle Customs & Tuning Garage Drawer (T Key or Customs Button) -->
+  <aside id="customs-drawer" class="customs-drawer hidden" aria-label="Vehicle Customs and Tuning Garage">
+    <div class="panel-header">
+      <span class="panel-title">Vehicle Customs &amp; Tuning Garage</span>
+      <span class="kbd-hint">T: Close</span>
+      <button id="btn-customs-close" class="icon-btn" title="Close Customs Garage (T)">×</button>
+    </div>
+
+    <div class="customs-body">
+      <!-- 8. Preset Profiles & Factory Reset -->
+      <div class="customs-section">
+        <div class="customs-sec-title">Preset Builds</div>
+        <div class="preset-grid">
+          <button class="preset-btn" data-preset="street">Street 4WD (3,300 lb)</button>
+          <button class="preset-btn" data-preset="featherweight">Featherweight (1,000 lb)</button>
+          <button class="preset-btn" data-preset="supergrip">Super-Grip 10.00 Spec</button>
+          <button class="preset-btn" data-preset="juggernaut">Juggernaut (10,000 lb)</button>
+        </div>
+        <button id="btn-customs-reset" class="secondary-btn full-width">Reset to Factory Default</button>
+      </div>
+
+      <!-- 1. Variable Vehicle Weight (1,000 - 10,000 lbs) -->
+      <div class="customs-section">
+        <div class="customs-sec-title">1. Vehicle Weight &amp; Newtonian Mass</div>
+        <div class="customs-weight-row">
+          <input id="cust-weight-range" type="range" min="1000" max="10000" step="50" value="3300" />
+          <input id="cust-weight-num" type="number" min="1000" max="10000" step="50" value="3300" />
+          <span class="unit-lbl">lbs</span>
+        </div>
+        <div class="customs-subnote">True Mass: <strong id="cust-mass-kg">1,497 kg</strong> · Auto-scales Inertia Tensor I, Springs k &amp; Dampers c</div>
+      </div>
+
+      <!-- 2. Tire Traction & Compound Multiplier (0.10x - 5.00x) -->
+      <div class="customs-section">
+        <div class="customs-sec-title">2. Tire Traction &amp; Compound (μ_total = μ_surf × μ_tire)</div>
+        <div class="compound-row">
+          <button class="mini-chip" data-compound="0.50">Low 0.5×</button>
+          <button class="mini-chip active" data-compound="1.00">Street 1.0×</button>
+          <button class="mini-chip" data-compound="1.50">Semi 1.5×</button>
+          <button class="mini-chip" data-compound="2.20">Slick 2.2×</button>
+          <button class="mini-chip" data-compound="5.00">Adhesive 5.0×</button>
+        </div>
+        <label class="cust-field">
+          <span>Tire Compound Multiplier <strong id="val-tire-grip">1.00×</strong></span>
+          <input id="cust-tire-grip" type="range" min="0.10" max="5.00" step="0.05" value="1.00" />
+        </label>
+        <div class="slider-grid">
+          <label class="cust-field">
+            <span>Front Grip <strong id="val-front-grip">1.00×</strong></span>
+            <input id="cust-front-grip" type="range" min="0.50" max="1.50" step="0.05" value="1.00" />
+          </label>
+          <label class="cust-field">
+            <span>Rear Grip <strong id="val-rear-grip">1.00×</strong></span>
+            <input id="cust-rear-grip" type="range" min="0.50" max="1.50" step="0.05" value="1.00" />
+          </label>
+        </div>
+      </div>
+
+      <!-- 3. Turbocharger, Power & Brakes -->
+      <div class="customs-section">
+        <div class="customs-sec-title">3. Turbocharger, Gearing &amp; Brakes</div>
+        <label class="cust-field">
+          <span>Turbo Boost Level <strong id="val-turbo">14 PSI (1.78×)</strong></span>
+          <input id="cust-turbo" type="range" min="0" max="45" step="1" value="14" />
+        </label>
+        <label class="cust-field">
+          <span>Final Drive Ratio (Tall ↔ Short) <strong id="val-final-drive">3.55</strong></span>
+          <input id="cust-final-drive" type="range" min="2.40" max="4.80" step="0.05" value="3.55" />
+        </label>
+        <div class="slider-grid">
+          <label class="cust-field">
+            <span>Brake Force <strong id="val-brake-force">100%</strong></span>
+            <input id="cust-brake-force" type="range" min="50" max="250" step="5" value="100" />
+          </label>
+          <label class="cust-field">
+            <span>Front Bias <strong id="val-brake-bias">62%</strong></span>
+            <input id="cust-brake-bias" type="range" min="30" max="85" step="1" value="62" />
+          </label>
+        </div>
+      </div>
+
+      <!-- 4. Drivetrain 4WD Torque Split -->
+      <div class="customs-section">
+        <div class="customs-sec-title">4. Drivetrain 4WD Torque Split</div>
+        <label class="cust-field">
+          <span>Front / Rear Bias <strong id="val-awd-split">50% F / 50% R (4WD)</strong></span>
+          <input id="cust-awd-split" type="range" min="0" max="100" step="5" value="50" />
+        </label>
+      </div>
+
+      <!-- 5. Steering Speed & Lock Angle -->
+      <div class="customs-section">
+        <div class="customs-sec-title">5. Steering Speed &amp; Max Lock (15:1 Rack)</div>
+        <div class="slider-grid">
+          <label class="cust-field">
+            <span>Wheel Speed <strong id="val-steer-speed">1440°/s</strong></span>
+            <input id="cust-steer-speed" type="range" min="480" max="2400" step="60" value="1440" />
+          </label>
+          <label class="cust-field">
+            <span>Max Tire Lock <strong id="val-steer-lock">30°</strong></span>
+            <input id="cust-steer-lock" type="range" min="20" max="45" step="1" value="30" />
+          </label>
+        </div>
+      </div>
+
+      <!-- 6. Suspension & Center of Mass -->
+      <div class="customs-section">
+        <div class="customs-sec-title">6. Suspension &amp; Center-of-Mass Geometry</div>
+        <div class="slider-grid">
+          <label class="cust-field">
+            <span>Ride Height <strong id="val-ride-h">+0.00 m</strong></span>
+            <input id="cust-ride-h" type="range" min="-0.15" max="0.35" step="0.01" value="0.00" />
+          </label>
+          <label class="cust-field">
+            <span>CoM Height <strong id="val-com-h">+0.00 m</strong></span>
+            <input id="cust-com-h" type="range" min="-0.25" max="0.30" step="0.01" value="0.00" />
+          </label>
+          <label class="cust-field">
+            <span>Springs <strong id="val-spring">1.00×</strong></span>
+            <input id="cust-spring" type="range" min="0.50" max="2.20" step="0.05" value="1.00" />
+          </label>
+          <label class="cust-field">
+            <span>Dampers <strong id="val-damper">1.00×</strong></span>
+            <input id="cust-damper" type="range" min="0.50" max="2.20" step="0.05" value="1.00" />
+          </label>
+        </div>
+      </div>
+
+      <!-- 7. Visual Paint & Exterior Styling -->
+      <div class="customs-section">
+        <div class="customs-sec-title">7. Exterior Paint, Rims, Calipers &amp; Neon</div>
+        <label class="field">
+          <span>Paint Finish</span>
+          <select id="cust-paint-finish">
+            <option value="gloss" selected>Gloss Metallic</option>
+            <option value="matte">Matte Stealth</option>
+            <option value="pearl">Pearlescent</option>
+            <option value="chrome">Chrome / Mirror</option>
+            <option value="carbon">Carbon Fiber Weave</option>
+          </select>
+        </label>
+        <div class="color-picker-grid">
+          <label class="color-chip"><span>Paint</span><input id="cust-paint-color" type="color" value="#1d4ed8" /></label>
+          <label class="color-chip"><span>Rims</span><input id="cust-rim-color" type="color" value="#94a3b8" /></label>
+          <label class="color-chip"><span>Calipers</span><input id="cust-caliper-color" type="color" value="#ef4444" /></label>
+          <label class="color-chip"><span>Neon</span><input id="cust-neon-color" type="color" value="#38bdf8" /></label>
+        </div>
+        <div class="slider-grid">
+          <label class="cust-field">
+            <span>Window Tint <strong id="val-tint">72%</strong></span>
+            <input id="cust-tint" type="range" min="25" max="96" step="1" value="72" />
+          </label>
+          <label class="toggle-row" style="align-self:end; padding-bottom:4px;">
+            <input id="cust-neon-on" type="checkbox" checked />
+            <span>Underglow ON</span>
+          </label>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Chase View Speedometer, Current Gear & Live Telemetry HUD (auto in Chase; toggleable in Cockpit) -->
+  <section id="chase-speedo-hud" class="chase-speedo-hud hidden" aria-label="Speedometer and Vehicle Telemetry">
+    <div class="speedo-main-row">
+      <div class="speedo-dial-wrap">
+        <canvas id="speedo-dial-canvas" width="184" height="156"></canvas>
+        <div class="speedo-digital-center">
+          <div id="hud-mph-val" class="speedo-mph">0</div>
+          <div class="speedo-unit">MPH</div>
+          <div id="hud-kmh-val" class="speedo-kmh">0 KM/H</div>
+        </div>
+      </div>
+
+      <div class="speedo-gear-col">
+        <div class="selector-strip" id="hud-selector-strip">
+          <span data-sel="P">P</span>
+          <span data-sel="R">R</span>
+          <span data-sel="N">N</span>
+          <span data-sel="D" class="active">D</span>
+        </div>
+        <div id="hud-gear-big" class="gear-big-badge">1</div>
+        <div class="gear-sub-hint">Q − / E +</div>
+
+        <div class="boost-box">
+          <div class="boost-head">
+            <span>BOOST</span>
+            <code id="hud-boost-val">0.0 PSI / 0.00 BAR</code>
+          </div>
+          <div class="boost-track"><div id="hud-boost-fill" class="boost-fill"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="speedo-telemetry-grid">
+      <div class="st-cell">
+        <span>WEIGHT</span>
+        <code id="hud-weight-val">3,300 lb / 1,497 kg</code>
+      </div>
+      <div class="st-cell">
+        <span>STEER (15:1)</span>
+        <code id="hud-steer-val">SW 0° · TIRE 0.0°</code>
+      </div>
+      <div class="st-cell full-span friction-cell">
+        <span id="hud-zone-badge">HIGH-GRIP HIGHWAY</span>
+        <code id="hud-mu-badge">μ 1.50 × 1.00 = 1.50</code>
+      </div>
+    </div>
+  </section>
 
   <!-- Bottom Telemetry HUD -->
   <footer class="bottom-bar">

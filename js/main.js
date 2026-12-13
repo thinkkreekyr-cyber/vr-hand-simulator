@@ -2,6 +2,7 @@ import { EnvironmentManager } from './envManager.js';
 import { CameraTracker } from './cameraTracker.js';
 import { SwitchController } from './switchController.js';
 import { KeyboardController } from './keyboardController.js';
+import { DEFAULT_CUSTOMS, CUSTOMS_PRESETS } from './drivingWorld.js';
 
 const MODES = ['camera', 'switch', 'keyboard'];
 
@@ -31,10 +32,57 @@ const actionsDriving = document.getElementById('actions-driving');
 const btnResetCube = document.getElementById('btn-reset-cube');
 const btnAddCube = document.getElementById('btn-add-cube');
 const btnRecenterView = document.getElementById('btn-recenter-view');
+const btnCustoms = document.getElementById('btn-customs');
+const btnHudToggle = document.getElementById('btn-hud-toggle');
 const btnFlipCar = document.getElementById('btn-flip-car');
 const btnCruise = document.getElementById('btn-cruise');
 const btnResetCar = document.getElementById('btn-reset-car');
 const btnDriveCam = document.getElementById('btn-drive-cam');
+
+// Live Vehicle Customs Drawer & Chase Speedometer HUD
+const customsDrawer = document.getElementById('customs-drawer');
+const btnCustomsClose = document.getElementById('btn-customs-close');
+const btnCustomsReset = document.getElementById('btn-customs-reset');
+const presetButtons = Array.from(document.querySelectorAll('[data-preset]'));
+const compoundButtons = Array.from(document.querySelectorAll('[data-compound]'));
+const custWeightRange = document.getElementById('cust-weight-range');
+const custWeightNum = document.getElementById('cust-weight-num');
+const custMassKg = document.getElementById('cust-mass-kg');
+const custTireGrip = document.getElementById('cust-tire-grip');
+const custFrontGrip = document.getElementById('cust-front-grip');
+const custRearGrip = document.getElementById('cust-rear-grip');
+const custTurbo = document.getElementById('cust-turbo');
+const custFinalDrive = document.getElementById('cust-final-drive');
+const custBrakeForce = document.getElementById('cust-brake-force');
+const custBrakeBias = document.getElementById('cust-brake-bias');
+const custAwdSplit = document.getElementById('cust-awd-split');
+const custSteerSpeed = document.getElementById('cust-steer-speed');
+const custSteerLock = document.getElementById('cust-steer-lock');
+const custRideH = document.getElementById('cust-ride-h');
+const custComH = document.getElementById('cust-com-h');
+const custSpring = document.getElementById('cust-spring');
+const custDamper = document.getElementById('cust-damper');
+const custPaintFinish = document.getElementById('cust-paint-finish');
+const custPaintColor = document.getElementById('cust-paint-color');
+const custRimColor = document.getElementById('cust-rim-color');
+const custCaliperColor = document.getElementById('cust-caliper-color');
+const custNeonColor = document.getElementById('cust-neon-color');
+const custTint = document.getElementById('cust-tint');
+const custNeonOn = document.getElementById('cust-neon-on');
+
+const chaseSpeedoHud = document.getElementById('chase-speedo-hud');
+const speedoDialCanvas = document.getElementById('speedo-dial-canvas');
+const speedoDialCtx = speedoDialCanvas.getContext('2d');
+const hudMphVal = document.getElementById('hud-mph-val');
+const hudKmhVal = document.getElementById('hud-kmh-val');
+const hudGearBig = document.getElementById('hud-gear-big');
+const hudSelectorSpans = Array.from(document.querySelectorAll('#hud-selector-strip span'));
+const hudBoostVal = document.getElementById('hud-boost-val');
+const hudBoostFill = document.getElementById('hud-boost-fill');
+const hudWeightVal = document.getElementById('hud-weight-val');
+const hudSteerVal = document.getElementById('hud-steer-val');
+const hudZoneBadge = document.getElementById('hud-zone-badge');
+const hudMuBadge = document.getElementById('hud-mu-badge');
 
 // Camera UI
 const btnCamToggle = document.getElementById('btn-cam-toggle');
@@ -89,6 +137,7 @@ const switchSensRange = document.getElementById('range-switch-sens');
 const gyroGainRange = document.getElementById('range-gyro-gain');
 const gripPostureSelect = document.getElementById('select-grip-posture');
 const chkInvertGyro = document.getElementById('chk-invert-gyro');
+const chkPitchPedals = document.getElementById('chk-pitch-pedals');
 const gyroRotL = document.getElementById('gyro-rot-l');
 const gyroRotR = document.getElementById('gyro-rot-r');
 const switchDotL = document.getElementById('stick-dot-l');
@@ -114,11 +163,177 @@ const hudFps = document.getElementById('hud-fps');
 let activeMode = 'camera';
 let camPedalMode = 'depth'; // 'depth' (default Z-Depth Push/Pull) | 'grip'
 let camSteerGain = 1.5;
-let camNeutralDepth = 0.48; // Calibrated neutral Z-depth driving plane
-const camHoldState = { left: false, right: false }; // Hysteresis (>45% grab, <25% release)
+let camNeutralDepth = 0.48;
+let cockpitSpeedoEnabled = false; // Auto-ON in Chase View; user-toggleable in Cockpit/Wide
+const camHoldState = { left: false, right: false };
 
 function setMenuVisible(visible) {
   envMenuOverlay.classList.toggle('hidden', !visible);
+}
+
+function setCustomsVisible(visible) {
+  customsDrawer.classList.toggle('hidden', !visible);
+  btnCustoms.classList.toggle('active-chip', visible);
+  chaseSpeedoHud.classList.toggle('shifted-left', visible);
+  if (!visible && document.activeElement && document.activeElement !== document.body) {
+    document.activeElement.blur();
+  }
+}
+
+function renderSpeedoDial(mph, rpm) {
+  const ctx = speedoDialCtx;
+  const w = speedoDialCanvas.width;
+  const h = speedoDialCanvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  const cx = w * 0.5;
+  const cy = h * 0.58;
+  const rOuter = 74;
+  const rInner = 60;
+  const startA = Math.PI * 0.78;
+  const endA = Math.PI * 2.22;
+  const span = endA - startA;
+
+  // Outer Speedometer Arc (0..220 MPH)
+  ctx.lineWidth = 8;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(30, 41, 59, 0.9)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, rOuter, startA, endA);
+  ctx.stroke();
+
+  const spdFrac = Math.min(1, mph / 220);
+  if (spdFrac > 0.005) {
+    const grad = ctx.createLinearGradient(cx - rOuter, cy, cx + rOuter, cy);
+    grad.addColorStop(0, '#38bdf8');
+    grad.addColorStop(0.65, '#34d399');
+    grad.addColorStop(1, '#fbbf24');
+    ctx.strokeStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rOuter, startA, startA + span * spdFrac);
+    ctx.stroke();
+  }
+
+  // Inner Tachometer RPM Arc (850..7600 RPM with redline > 6400)
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = 'rgba(30, 41, 59, 0.8)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, rInner, startA, endA);
+  ctx.stroke();
+
+  const redStart = startA + span * ((6400 - 850) / (7600 - 850));
+  ctx.strokeStyle = 'rgba(239, 68, 68, 0.45)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, rInner, redStart, endA);
+  ctx.stroke();
+
+  const rpmFrac = Math.max(0, Math.min(1, (rpm - 850) / (7600 - 850)));
+  if (rpmFrac > 0.01) {
+    ctx.strokeStyle = rpm > 6400 ? '#ef4444' : rpm > 5000 ? '#f59e0b' : '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(cx, cy, rInner, startA, startA + span * rpmFrac);
+    ctx.stroke();
+  }
+
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i <= 11; i++) {
+    const a = startA + (i / 11) * span;
+    const x1 = cx + Math.cos(a) * (rOuter - 8);
+    const y1 = cy + Math.sin(a) * (rOuter - 8);
+    const x2 = cx + Math.cos(a) * (rOuter + 3);
+    const y2 = cy + Math.sin(a) * (rOuter + 3);
+    ctx.strokeStyle = i >= 9 ? '#fbbf24' : 'rgba(226, 232, 240, 0.45)';
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+}
+
+function updateChaseSpeedoHud(d) {
+  const showHud = envManager.activeEnvId === 'driving' && (d.viewMode === 'chase' || cockpitSpeedoEnabled);
+  chaseSpeedoHud.classList.toggle('hidden', !showHud);
+  if (!showHud) return;
+
+  renderSpeedoDial(d.mph, d.rpm);
+  hudMphVal.textContent = String(d.mph);
+  hudKmhVal.textContent = `${d.kmh} KM/H`;
+
+  hudSelectorSpans.forEach((sp) => {
+    sp.classList.toggle('active', sp.dataset.sel === d.primarySelector);
+  });
+  hudGearBig.textContent = d.activeGearDigit;
+  hudGearBig.classList.toggle('redline', d.rpm > 6450);
+
+  hudBoostVal.textContent = `${d.boostPsi.toFixed(1)} PSI / ${d.boostBar.toFixed(2)} BAR`;
+  const boostPct = d.maxBoostPsi > 0 ? Math.min(100, (d.boostPsi / d.maxBoostPsi) * 100) : 0;
+  hudBoostFill.style.width = `${boostPct.toFixed(0)}%`;
+
+  hudWeightVal.textContent = `${d.weightLbs.toLocaleString()} lb / ${d.massKg.toLocaleString()} kg`;
+  hudSteerVal.textContent = `SW ${d.wheelDeg}° · TIRE ${d.centerTireDeg.toFixed(1)}°`;
+  hudZoneBadge.textContent = d.isFlipped ? 'FLIPPED! PRESS R / FLIP' : d.onLoop ? '360° LOOP (μ 1.50)' : d.zone;
+  hudMuBadge.textContent = `μ ${d.muSurface.toFixed(2)} × ${d.muTire.toFixed(2)} = ${d.muTotal.toFixed(2)}`;
+}
+
+function syncCustomsUiFromState(c) {
+  custWeightRange.value = c.weightLbs;
+  custWeightNum.value = c.weightLbs;
+  custMassKg.textContent = `${Math.round(c.weightLbs * 0.45359237).toLocaleString()} kg`;
+
+  custTireGrip.value = c.tireGripMult.toFixed(2);
+  document.getElementById('val-tire-grip').textContent = `${c.tireGripMult.toFixed(2)}×`;
+  compoundButtons.forEach((b) => b.classList.toggle('active', Math.abs(parseFloat(b.dataset.compound) - c.tireGripMult) < 0.03));
+
+  custFrontGrip.value = c.frontGripMult.toFixed(2);
+  document.getElementById('val-front-grip').textContent = `${c.frontGripMult.toFixed(2)}×`;
+  custRearGrip.value = c.rearGripMult.toFixed(2);
+  document.getElementById('val-rear-grip').textContent = `${c.rearGripMult.toFixed(2)}×`;
+
+  custTurbo.value = c.turboMaxPsi;
+  const mult = 1.0 + (c.turboMaxPsi / 45.0) * 2.5;
+  document.getElementById('val-turbo').textContent = c.turboMaxPsi === 0 ? '0 PSI (NA 1.00×)' : `${c.turboMaxPsi} PSI (${mult.toFixed(2)}×)`;
+
+  custFinalDrive.value = c.finalDrive.toFixed(2);
+  document.getElementById('val-final-drive').textContent = c.finalDrive.toFixed(2);
+  custBrakeForce.value = c.brakeForcePct;
+  document.getElementById('val-brake-force').textContent = `${c.brakeForcePct}%`;
+  const biasPct = Math.round(c.brakeBiasFront * 100);
+  custBrakeBias.value = biasPct;
+  document.getElementById('val-brake-bias').textContent = `${biasPct}%`;
+
+  const fPct = Math.round(c.frontDriveSplit * 100);
+  custAwdSplit.value = fPct;
+  const label = fPct === 100 ? '100% FWD' : fPct === 0 ? '100% RWD' : `${fPct}% F / ${100 - fPct}% R (4WD)`;
+  document.getElementById('val-awd-split').textContent = label;
+
+  custSteerSpeed.value = c.wheelTurnSpeedDeg;
+  document.getElementById('val-steer-speed').textContent = `${c.wheelTurnSpeedDeg}°/s`;
+  custSteerLock.value = c.maxFrontTireDeg;
+  document.getElementById('val-steer-lock').textContent = `${c.maxFrontTireDeg}°`;
+
+  custRideH.value = c.rideHeightOffset.toFixed(2);
+  document.getElementById('val-ride-h').textContent = `${c.rideHeightOffset >= 0 ? '+' : ''}${c.rideHeightOffset.toFixed(2)} m`;
+  custComH.value = c.comHeightOffset.toFixed(2);
+  document.getElementById('val-com-h').textContent = `${c.comHeightOffset >= 0 ? '+' : ''}${c.comHeightOffset.toFixed(2)} m`;
+  custSpring.value = c.springStiffnessMult.toFixed(2);
+  document.getElementById('val-spring').textContent = `${c.springStiffnessMult.toFixed(2)}×`;
+  custDamper.value = c.damperReboundMult.toFixed(2);
+  document.getElementById('val-damper').textContent = `${c.damperReboundMult.toFixed(2)}×`;
+
+  custPaintFinish.value = c.paintFinish;
+  custPaintColor.value = c.paintColor;
+  custRimColor.value = c.rimColor;
+  custCaliperColor.value = c.caliperColor;
+  custNeonColor.value = c.underglowColor;
+  const tintPct = Math.round(c.windowTint * 100);
+  custTint.value = tintPct;
+  document.getElementById('val-tint').textContent = `${tintPct}%`;
+  custNeonOn.checked = Boolean(c.underglowEnabled);
+}
+
+function applyCustomsUpdate(partial) {
+  envManager.driving.applyCustoms(partial);
+  syncCustomsUiFromState(envManager.driving.getCustoms());
 }
 
 function updateDepthPedalHud(throttle, brake, depthOffsetNorm = 0) {
@@ -244,13 +459,17 @@ function computeCameraDriving(tracked) {
 
 function updateCruiseButton() {
   const on = envManager.driving.autoCruise;
-  btnCruise.textContent = on ? 'Cruise: ON' : 'Cruise: OFF';
+  btnCruise.textContent = on ? 'Cruise: ON' : 'Cruise';
   btnCruise.classList.toggle('active-chip', on);
 }
 
 function handleGlobalAction(action) {
   if (action === 'toggleMenu') {
     setMenuVisible(envMenuOverlay.classList.contains('hidden'));
+  } else if (action === 'toggleCustoms') {
+    if (envManager.activeEnvId === 'driving') {
+      setCustomsVisible(customsDrawer.classList.contains('hidden'));
+    }
   } else if (action === 'flipOrReset') {
     if (envManager.activeEnvId === 'driving') envManager.driving.flipUpright();
     else envManager.workbench.resetCubes();
@@ -321,7 +540,10 @@ const switchCtrl = new SwitchController({
   },
 });
 
-const keyCtrl = new KeyboardController({ onAction: handleGlobalAction });
+const keyCtrl = new KeyboardController({
+  onAction: handleGlobalAction,
+  getEnvId: () => envManager.activeEnvId,
+});
 
 function syncManualControllersFromHands() {
   if (envManager.activeEnvId !== 'workbench') return;
@@ -376,6 +598,11 @@ function setEnvironment(envId) {
     ? 'Close hand (>45%) to grip wheel; push forward = Gas, pull back = Brake. Open hand (<25%) releases wheel to press 3D FLIP / P·R·N·D buttons.'
     : 'Move hands & all 5 fingers naturally with zero clamps. Twist forearm/wrist & reach forward/back using pinhole Z-depth.';
 
+  if (!isDriving) {
+    setCustomsVisible(false);
+    chaseSpeedoHud.classList.add('hidden');
+  }
+
   updateCruiseButton();
 }
 
@@ -403,16 +630,71 @@ btnResetCube.addEventListener('click', () => envManager.workbench.resetCubes());
 btnAddCube.addEventListener('click', () => envManager.workbench.spawnExtraCube());
 btnRecenterView.addEventListener('click', () => envManager.workbench.recenterCamera());
 
-btnFlipCar.addEventListener('click', () => envManager.driving.flipUpright());
+btnCustoms.addEventListener('click', () => {
+  setCustomsVisible(customsDrawer.classList.contains('hidden'));
+  btnCustoms.blur();
+});
+btnCustomsClose.addEventListener('click', () => setCustomsVisible(false));
+btnHudToggle.addEventListener('click', () => {
+  cockpitSpeedoEnabled = !cockpitSpeedoEnabled;
+  btnHudToggle.classList.toggle('active-chip', cockpitSpeedoEnabled);
+  btnHudToggle.blur();
+});
+btnFlipCar.addEventListener('click', () => { envManager.driving.flipUpright(); btnFlipCar.blur(); });
 btnCruise.addEventListener('click', () => {
   envManager.driving.toggleAutoCruise();
   updateCruiseButton();
+  btnCruise.blur();
 });
-btnResetCar.addEventListener('click', () => envManager.driving.resetCar());
+btnResetCar.addEventListener('click', () => { envManager.driving.resetCar(); btnResetCar.blur(); });
 btnDriveCam.addEventListener('click', () => {
   const label = envManager.driving.toggleCameraView();
   btnDriveCam.textContent = `View: ${label}`;
+  btnDriveCam.blur();
 });
+
+// Live Vehicle Customs Event Bindings (zero car reset, auto-syncs physics + 3D materials)
+presetButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const p = CUSTOMS_PRESETS[btn.dataset.preset];
+    if (p) applyCustomsUpdate(p);
+    btn.blur();
+  });
+});
+btnCustomsReset.addEventListener('click', () => {
+  applyCustomsUpdate(DEFAULT_CUSTOMS);
+  btnCustomsReset.blur();
+});
+compoundButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    applyCustomsUpdate({ tireGripMult: parseFloat(btn.dataset.compound) });
+    btn.blur();
+  });
+});
+custWeightRange.addEventListener('input', () => applyCustomsUpdate({ weightLbs: parseInt(custWeightRange.value, 10) }));
+custWeightNum.addEventListener('change', () => applyCustomsUpdate({ weightLbs: parseInt(custWeightNum.value, 10) || 3300 }));
+custTireGrip.addEventListener('input', () => applyCustomsUpdate({ tireGripMult: parseFloat(custTireGrip.value) }));
+custFrontGrip.addEventListener('input', () => applyCustomsUpdate({ frontGripMult: parseFloat(custFrontGrip.value) }));
+custRearGrip.addEventListener('input', () => applyCustomsUpdate({ rearGripMult: parseFloat(custRearGrip.value) }));
+custTurbo.addEventListener('input', () => applyCustomsUpdate({ turboMaxPsi: parseInt(custTurbo.value, 10) }));
+custFinalDrive.addEventListener('input', () => applyCustomsUpdate({ finalDrive: parseFloat(custFinalDrive.value) }));
+custBrakeForce.addEventListener('input', () => applyCustomsUpdate({ brakeForcePct: parseInt(custBrakeForce.value, 10) }));
+custBrakeBias.addEventListener('input', () => applyCustomsUpdate({ brakeBiasFront: parseInt(custBrakeBias.value, 10) / 100 }));
+custAwdSplit.addEventListener('input', () => applyCustomsUpdate({ frontDriveSplit: parseInt(custAwdSplit.value, 10) / 100 }));
+custSteerSpeed.addEventListener('input', () => applyCustomsUpdate({ wheelTurnSpeedDeg: parseInt(custSteerSpeed.value, 10) }));
+custSteerLock.addEventListener('input', () => applyCustomsUpdate({ maxFrontTireDeg: parseInt(custSteerLock.value, 10) }));
+custRideH.addEventListener('input', () => applyCustomsUpdate({ rideHeightOffset: parseFloat(custRideH.value) }));
+custComH.addEventListener('input', () => applyCustomsUpdate({ comHeightOffset: parseFloat(custComH.value) }));
+custSpring.addEventListener('input', () => applyCustomsUpdate({ springStiffnessMult: parseFloat(custSpring.value) }));
+custDamper.addEventListener('input', () => applyCustomsUpdate({ damperReboundMult: parseFloat(custDamper.value) }));
+custPaintFinish.addEventListener('change', () => applyCustomsUpdate({ paintFinish: custPaintFinish.value }));
+custPaintColor.addEventListener('input', () => applyCustomsUpdate({ paintColor: custPaintColor.value }));
+custRimColor.addEventListener('input', () => applyCustomsUpdate({ rimColor: custRimColor.value }));
+custCaliperColor.addEventListener('input', () => applyCustomsUpdate({ caliperColor: custCaliperColor.value }));
+custNeonColor.addEventListener('input', () => applyCustomsUpdate({ underglowColor: custNeonColor.value }));
+custTint.addEventListener('input', () => applyCustomsUpdate({ windowTint: parseInt(custTint.value, 10) / 100 }));
+custNeonOn.addEventListener('change', () => applyCustomsUpdate({ underglowEnabled: custNeonOn.checked }));
+syncCustomsUiFromState(envManager.driving.getCustoms());
 
 // Camera events
 btnCamToggle.addEventListener('click', async () => {
@@ -483,8 +765,9 @@ selectGyroMode.addEventListener('change', () => { switchCtrl.gyroMode = selectGy
 switchLayoutSelect.addEventListener('change', () => { switchCtrl.layoutMode = switchLayoutSelect.value; });
 switchSensRange.addEventListener('input', () => { switchCtrl.sensitivity = parseFloat(switchSensRange.value); });
 gyroGainRange.addEventListener('input', () => { switchCtrl.gyro.gyroGain = parseFloat(gyroGainRange.value); });
-gripPostureSelect.addEventListener('change', () => { switchCtrl.gyro.gripPosture = gripPostureSelect.value; });
+gripPostureSelect.addEventListener('change', () => { switchCtrl.gyro.gripPosture = gripPostureSelect.value; switchCtrl.zeroGyro(false); });
 chkInvertGyro.addEventListener('change', () => { switchCtrl.gyro.invertAxes = chkInvertGyro.checked; });
+chkPitchPedals.addEventListener('change', () => { switchCtrl.motionPedalAssist = chkPitchPedals.checked; });
 btnSwitchRecenter.addEventListener('click', () => switchCtrl.recenter());
 btnKeyRecenter.addEventListener('click', () => keyCtrl.recenter());
 
@@ -658,7 +941,8 @@ function tick(now) {
     hudLeftState.dataset.state = driveRes.leftState;
     hudRightState.textContent = formatHandState('RIGHT HAND', driveRes.rightState);
     hudRightState.dataset.state = driveRes.rightState;
-    hudDrivePill.textContent = `${driveRes.mph} MPH · ${driveRes.gear} · SW ${driveRes.wheelDeg}° (FL ${driveRes.flDeg}°/FR ${driveRes.frDeg}°) · μ=${driveRes.mu} · ${driveRes.isFlipped ? 'FLIPPED! PRESS FLIP UP' : driveRes.onLoop ? '360° LOOP!' : driveRes.airborne ? 'AIRBORNE!' : driveRes.zone}`;
+    hudDrivePill.textContent = `${driveRes.mph} MPH (${driveRes.kmh} KM/H) · ${driveRes.gear} · SW ${driveRes.wheelDeg}° · μ=${driveRes.muTotal.toFixed(2)} (${driveRes.muSurface.toFixed(2)}×${driveRes.muTire.toFixed(2)}) · ${driveRes.isFlipped ? 'FLIPPED! PRESS R' : driveRes.onLoop ? '360° LOOP!' : driveRes.airborne ? 'AIRBORNE!' : driveRes.zone}`;
+    updateChaseSpeedoHud(driveRes);
   }
 
   // Switch telemetry updates

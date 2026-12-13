@@ -1,7 +1,33 @@
 import * as THREE from 'three';
 import { TestFacility, FACILITY_HALF_SIZE } from './testFacility.js';
-import { VehiclePhysics } from './vehiclePhysics.js';
+import { VehiclePhysics, DEFAULT_CUSTOMS, CUSTOMS_PRESETS } from './vehiclePhysics.js';
 import { SteeringSystem } from './steeringSystem.js';
+
+export { DEFAULT_CUSTOMS, CUSTOMS_PRESETS };
+
+function createCarbonWeaveTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#111317';
+  ctx.fillRect(0, 0, 64, 64);
+  for (let y = 0; y < 64; y += 8) {
+    for (let x = 0; x < 64; x += 8) {
+      const alt = ((x + y) / 8) % 2 === 0;
+      ctx.fillStyle = alt ? '#232730' : '#151820';
+      ctx.fillRect(x, y, 7, 7);
+      ctx.fillStyle = alt ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.22)';
+      ctx.fillRect(x, y, 7, 2);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(16, 16);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 export const WHEEL_CENTER = new THREE.Vector3(0, 0.42, -0.34);
 export const WHEEL_TILT_X = -0.34;
@@ -58,10 +84,13 @@ export class DrivingWorld {
     this.cruiseTargetMps = 17.5;
     this._physAccumulator = 0;
 
-    // Loop-safe Chase Cam state
+    // Loop-safe Chase Cam + User-Relative Joy-Con Head-Look state
     this._chasePos = new THREE.Vector3(0, 2.8, 168);
     this._chaseLook = new THREE.Vector3(0, 0.8, 155);
     this._chaseUp = new THREE.Vector3(0, 1, 0);
+    this._lookYawSmooth = 0;
+    this._lookPitchSmooth = 0;
+    this._carbonTex = createCarbonWeaveTexture();
 
     // Interactive 3D In-Cockpit Console Buttons
     this.cockpitButtons = [];
@@ -155,6 +184,82 @@ export class DrivingWorld {
     this.physics.shiftGear(delta);
   }
 
+  /**
+   * Live Vehicle Customs Application: updates real Newtonian physics, steering actuator/lock,
+   * and 3D exterior paint/finish/rim/caliper/window/underglow materials in place without losing position!
+   */
+  applyCustoms(partial) {
+    this.physics.applyCustoms(partial);
+    const c = this.physics.customs;
+
+    this.steering.setTuning({
+      maxSlewDegPerSec: c.wheelTurnSpeedDeg,
+      maxFrontTireDeg: c.maxFrontTireDeg,
+    });
+
+    if (this.bodyPaintMat) {
+      this.bodyPaintMat.color.set(c.paintColor);
+      if (c.paintFinish === 'matte') {
+        this.bodyPaintMat.map = null;
+        this.bodyPaintMat.roughness = 0.88;
+        this.bodyPaintMat.metalness = 0.10;
+        this.bodyPaintMat.emissive.set('#000000');
+        this.bodyPaintMat.emissiveIntensity = 0;
+      } else if (c.paintFinish === 'pearl') {
+        this.bodyPaintMat.map = null;
+        this.bodyPaintMat.roughness = 0.14;
+        this.bodyPaintMat.metalness = 0.86;
+        this.bodyPaintMat.emissive.set(c.paintColor);
+        this.bodyPaintMat.emissiveIntensity = 0.16;
+      } else if (c.paintFinish === 'chrome') {
+        this.bodyPaintMat.map = null;
+        this.bodyPaintMat.roughness = 0.04;
+        this.bodyPaintMat.metalness = 0.98;
+        this.bodyPaintMat.emissive.set('#1e293b');
+        this.bodyPaintMat.emissiveIntensity = 0.08;
+      } else if (c.paintFinish === 'carbon') {
+        this.bodyPaintMat.map = this._carbonTex;
+        this.bodyPaintMat.roughness = 0.36;
+        this.bodyPaintMat.metalness = 0.42;
+        this.bodyPaintMat.emissive.set('#000000');
+        this.bodyPaintMat.emissiveIntensity = 0;
+      } else {
+        // Gloss Metallic (Default)
+        this.bodyPaintMat.map = null;
+        this.bodyPaintMat.roughness = 0.22;
+        this.bodyPaintMat.metalness = 0.72;
+        this.bodyPaintMat.emissive.set('#000000');
+        this.bodyPaintMat.emissiveIntensity = 0;
+      }
+      this.bodyPaintMat.needsUpdate = true;
+    }
+
+    if (this.rimMat) {
+      this.rimMat.color.set(c.rimColor);
+    }
+    if (this.caliperMat) {
+      this.caliperMat.color.set(c.caliperColor);
+      this.caliperMat.emissive.set(c.caliperColor);
+      this.caliperMat.emissiveIntensity = 0.25;
+    }
+    if (this.glassMat) {
+      this.glassMat.opacity = THREE.MathUtils.clamp(c.windowTint, 0.25, 0.96);
+    }
+    if (this.headMat) {
+      this.headMat.color.set(c.underglowColor);
+    }
+    if (this.underglowMat && this.underglowLight) {
+      this.underglowMat.color.set(c.underglowColor);
+      this.underglowMat.visible = Boolean(c.underglowEnabled);
+      this.underglowLight.color.set(c.underglowColor);
+      this.underglowLight.intensity = c.underglowEnabled ? 2.8 : 0;
+    }
+  }
+
+  getCustoms() {
+    return { ...this.physics.customs };
+  }
+
   resetCar() {
     this.physics.reset(0, 160, 0);
     this.steering.reset();
@@ -199,8 +304,8 @@ export class DrivingWorld {
     dashGlow.position.set(0, 0.50, -0.48);
     this.carRig.add(dashGlow);
 
-    // === INTACT RIGID EXTERIOR CHASSIS ===
-    const bodyPaintMat = new THREE.MeshStandardMaterial({ color: '#1d4ed8', roughness: 0.24, metalness: 0.72 });
+    // === INTACT RIGID EXTERIOR CHASSIS (LIVE CUSTOMS MATERIALS, ZERO DESTRUCTION / ZERO SMOKE) ===
+    const bodyPaintMat = new THREE.MeshStandardMaterial({ color: '#1d4ed8', roughness: 0.22, metalness: 0.72 });
     const trimMat = new THREE.MeshStandardMaterial({ color: '#181e2c', roughness: 0.65, metalness: 0.3 });
     const chromeMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.25, metalness: 0.85 });
     const glassMat = new THREE.MeshStandardMaterial({
@@ -210,6 +315,8 @@ export class DrivingWorld {
       transparent: true,
       opacity: 0.72,
     });
+    this.bodyPaintMat = bodyPaintMat;
+    this.glassMat = glassMat;
     this.brakeLightMat = new THREE.MeshStandardMaterial({
       color: '#ef4444',
       emissive: '#ef4444',
@@ -230,11 +337,26 @@ export class DrivingWorld {
     this.carRig.add(grille);
 
     const headMat = new THREE.MeshBasicMaterial({ color: '#e0f2fe' });
+    this.headMat = headMat;
     for (const sx of [-0.66, 0.66]) {
       const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.08), headMat);
       hl.position.set(sx, 0.18, -2.13);
       this.carRig.add(hl);
     }
+
+    // Clean Emissive Underglow Neon Strips + Point Light (Zero Smoke Particles!)
+    this.underglowMat = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
+    const ugL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.03, 3.2), this.underglowMat);
+    ugL.position.set(-0.84, -0.17, 0.05);
+    const ugR = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.03, 3.2), this.underglowMat);
+    ugR.position.set(0.84, -0.17, 0.05);
+    const ugF = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.03, 0.06), this.underglowMat);
+    ugF.position.set(0, -0.17, -1.96);
+    const ugB = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.03, 0.06), this.underglowMat);
+    ugB.position.set(0, -0.17, 2.08);
+    this.underglowLight = new THREE.PointLight('#38bdf8', 2.8, 6.5);
+    this.underglowLight.position.set(0, -0.22, 0.05);
+    this.carRig.add(ugL, ugR, ugF, ugB, this.underglowLight);
 
     const rearDeck = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.22, 0.95), bodyPaintMat);
     rearDeck.position.set(0, 0.36, 1.72);
@@ -257,16 +379,24 @@ export class DrivingWorld {
     this.exteriorRoofGroup.add(cabin, roofCap);
     this.carRig.add(this.exteriorRoofGroup);
 
-    // === 4 ARTICULATED SUSPENSION WHEELS ===
+    // === 4 ARTICULATED SUSPENSION WHEELS + VISIBLE BRAKE CALIPERS ===
     this.wheelVisuals = [];
     const tireMat = new THREE.MeshStandardMaterial({ color: '#11161f', roughness: 0.88, metalness: 0.08 });
     const rimMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.26, metalness: 0.84 });
+    const caliperMat = new THREE.MeshStandardMaterial({ color: '#ef4444', emissive: '#ef4444', emissiveIntensity: 0.25, roughness: 0.35, metalness: 0.5 });
     const spokeAccentMat = new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.35, metalness: 0.6 });
+    this.rimMat = rimMat;
+    this.caliperMat = caliperMat;
 
     for (let i = 0; i < 4; i++) {
       const wPhys = this.physics.wheels[i];
       const steerPivot = new THREE.Group();
       steerPivot.position.set(wPhys.localMount.x, wPhys.hubLocalY, wPhys.localMount.z);
+
+      // Non-spinning brake caliper mounted to knuckle (visible through wheel spokes!)
+      const caliper = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.15, 0.11), caliperMat);
+      caliper.position.set(wPhys.localMount.x < 0 ? -0.04 : 0.04, 0.02, wPhys.isFront ? 0.11 : -0.11);
+      steerPivot.add(caliper);
 
       const spinGroup = new THREE.Group();
       steerPivot.add(spinGroup);
@@ -579,6 +709,8 @@ export class DrivingWorld {
       mode = 'keyboard',
       rawStick = 0,
       gyroTiltDeg = 0,
+      lookYawDeg = 0,
+      lookPitchDeg = 0,
       gyroEnabled = false,
       keyboardSteer = 0,
       cameraSteerDeg = null,
@@ -592,7 +724,8 @@ export class DrivingWorld {
     } = driveInputs;
 
     const cameraHoldingAny = mode === 'camera' && (cameraHoldingLeft || cameraHoldingRight);
-    const cameraWheelDeg = cameraHoldingAny ? THREE.MathUtils.clamp(cameraSteerDeg ?? 0, -450, 450) : null;
+    const maxW = this.steering.maxWheelDeg;
+    const cameraWheelDeg = cameraHoldingAny ? THREE.MathUtils.clamp(cameraSteerDeg ?? 0, -maxW, maxW) : null;
 
     // === FIXED 120 Hz NEWTONIAN PHYSICS & STEERING ACCUMULATOR ===
     let effThrottle = throttle;
@@ -686,7 +819,14 @@ export class DrivingWorld {
     this._updateCockpitButtons(clampedDt, leftHand, rightHand, !lockLeft, !lockRight);
     this.facility.updateCones(clampedDt, this.physics.position, this.physics.velocity);
 
-    // Loop-safe Chase Cam
+    // Smooth User-Relative Joy-Con Head-Look Glance (Yaw ψ_user) & Camera Pitch (Pitch θ_user) — NEVER affects steering!
+    const targetLookYaw = mode === 'switch' && gyroEnabled ? THREE.MathUtils.degToRad(THREE.MathUtils.clamp(lookYawDeg, -52, 52)) : 0;
+    const targetLookPitch = mode === 'switch' && gyroEnabled ? THREE.MathUtils.degToRad(THREE.MathUtils.clamp(lookPitchDeg * 0.45, -20, 20)) : 0;
+    const lookAlpha = 1 - Math.exp(-10 * clampedDt);
+    this._lookYawSmooth = THREE.MathUtils.lerp(this._lookYawSmooth, targetLookYaw, lookAlpha);
+    this._lookPitchSmooth = THREE.MathUtils.lerp(this._lookPitchSmooth, targetLookPitch, lookAlpha);
+
+    // Loop-safe Chase Cam & Cockpit Head-Look
     if (this.getViewMode() === 'chase') {
       const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.physics.quaternion);
       const carUp = new THREE.Vector3(0, 1, 0).applyQuaternion(this.physics.quaternion);
@@ -697,13 +837,14 @@ export class DrivingWorld {
         else fwd.set(0, 0, -1);
       }
 
+      const lookFwd = fwd.clone().applyAxisAngle(targetUp, this._lookYawSmooth * 0.65);
       const desiredPos = this.physics.position
         .clone()
-        .addScaledVector(fwd, -6.5)
-        .addScaledVector(targetUp, 2.4);
+        .addScaledVector(lookFwd, -6.5)
+        .addScaledVector(targetUp, 2.45 + this._lookPitchSmooth * 1.4);
       const desiredLook = this.physics.position
         .clone()
-        .addScaledVector(fwd, 3.4)
+        .addScaledVector(lookFwd, 3.4)
         .addScaledVector(targetUp, 0.55);
       const a = 1 - Math.exp(-8.5 * clampedDt);
       this._chasePos.lerp(desiredPos, a);
@@ -714,9 +855,14 @@ export class DrivingWorld {
       this.camera.lookAt(this._chaseLook);
     } else {
       this.camera.up.set(0, 1, 0);
+      const basePitch = this.getViewMode() === 'wide' ? -0.14 : -0.10;
+      this.camera.rotation.set(basePitch + this._lookPitchSmooth, this._lookYawSmooth, 0, 'YXZ');
     }
 
-    const mph = Math.round(Math.abs(this.physics.forwardSpeedMps * 2.23694));
+    // True Ground Speed strictly from rigid-body linear velocity projected onto chassis forward axis!
+    const absFwdMps = Math.abs(this.physics.forwardSpeedMps);
+    const mph = Math.round(absFwdMps * 2.23694);
+    const kmh = Math.round(absFwdMps * 3.6);
     const gear = this.physics.getGearLabel();
     this._renderDashboard(steerOut, mph, gear, throttle, brake);
     this.renderer.render(this.scene, this.camera);
@@ -725,14 +871,29 @@ export class DrivingWorld {
       leftState,
       rightState,
       mph,
+      kmh,
+      forwardSpeedMps: this.physics.forwardSpeedMps,
       gear,
+      primarySelector: this.physics.getPrimarySelector(),
+      activeGearDigit: this.physics.getActiveGearDigit(),
       driveMode: this.physics.driveMode,
+      rpm: Math.round(this.physics.engineRpm),
+      boostPsi: Number(this.physics.boostPsi.toFixed(1)),
+      boostBar: Number((this.physics.boostPsi / 14.5038).toFixed(2)),
+      maxBoostPsi: this.physics.customs.turboMaxPsi,
+      weightLbs: Math.round(this.physics.weightLbs),
+      massKg: Math.round(this.physics.mass),
       wheelDeg: Math.round(steerOut.wheelAngleDeg),
+      centerTireDeg: Number(steerOut.centerTireDeg.toFixed(1)),
       flDeg: Number(steerOut.flDeg.toFixed(1)),
       frDeg: Number(steerOut.frDeg.toFixed(1)),
       activeSource: steerOut.activeSource,
       zone: this.physics.currentZone,
-      mu: Number(this.physics.currentMu.toFixed(2)),
+      muSurface: Number(this.physics.currentMuSurface.toFixed(2)),
+      muTire: Number(this.physics.customs.tireGripMult.toFixed(2)),
+      muTotal: Number(this.physics.currentMuTotal.toFixed(2)),
+      mu: Number(this.physics.currentMuTotal.toFixed(2)),
+      viewMode: this.getViewMode(),
       airborne: this.physics.airborneCount === 4,
       onLoop: this.physics.onLoop,
       isFlipped: this.physics.isFlipped,
@@ -817,15 +978,18 @@ export class DrivingWorld {
     const [ex0] = toMap(155, 0);
     ctx.beginPath(); ctx.moveTo(ex0, cy0); ctx.lineTo(ex0, cy1); ctx.stroke();
 
-    // Wet skidpad (cyan), banked bowl (amber), Twin Loops (glowing circles)
-    const [wpx, wpz] = toMap(this.facility.wetPad.cx, this.facility.wetPad.cz);
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
-    ctx.beginPath();
-    ctx.arc(wpx, wpz, (this.facility.wetPad.radius / FACILITY_HALF_SIZE) * mapR, 0, Math.PI * 2);
-    ctx.fill();
+    // Color-coded Deterministic Friction Spectrum Pads (0.01 .. 10.00) + 18° Polymer Bowl + Twin Loops
+    for (const pad of this.facility.frictionPads) {
+      const [px1, pz1] = toMap(pad.cx - pad.hx, pad.cz - pad.hz);
+      const [px2, pz2] = toMap(pad.cx + pad.hx, pad.cz + pad.hz);
+      ctx.fillStyle = pad.accent;
+      ctx.globalAlpha = 0.45;
+      ctx.fillRect(px1, pz1, Math.max(3, px2 - px1), Math.max(3, pz2 - pz1));
+      ctx.globalAlpha = 1.0;
+    }
 
     const [bbx, bbz] = toMap(this.facility.bankedBowl.cx, this.facility.bankedBowl.cz);
-    ctx.strokeStyle = 'rgba(245, 158, 11, 0.72)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.arc(bbx, bbz, ((this.facility.bankedBowl.rInner + this.facility.bankedBowl.rOuter) * 0.5 / FACILITY_HALF_SIZE) * mapR, 0, Math.PI * 2);

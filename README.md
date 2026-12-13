@@ -1,6 +1,6 @@
 # VR Hand Simulator & Proving Grounds Driving Simulator
 
-A standalone, zero-build client-side 3D WebGL application combining **single-camera 21-landmark 5-finger articulated hand tracking**, **pinhole inverse-size monocular Z-depth estimation**, **Nintendo Switch Joy-Con WebHID 6-axis IMU forearm steering**, and a **1.4 km × 1.4 km 120 Hz Newtonian Proving Grounds Driving Simulator** (Car Crushers 2 inspired — strictly zero destruction and zero smoke).
+A standalone, zero-build client-side 3D WebGL application combining **single-camera 21-landmark 5-finger articulated hand tracking**, **pinhole inverse-size monocular Z-depth estimation**, **user-relative Nintendo Switch Joy-Con WebHID 6-axis IMU steering**, and a **1.4 km × 1.4 km 120 Hz Newtonian 4WD Proving Grounds Driving Simulator** with **deterministic 0.01–10.00 multi-friction surfaces**, **Chase Speedometer & Current Gear HUD**, and a **Live Vehicle Customs & Tuning Garage (1,000–10,000 lbs)** (Car Crushers 2 inspired — strictly zero destruction and zero smoke).
 
 **Live Deployment (GitHub Pages):** [https://thinkkreekyr-cyber.github.io/vr-hand-simulator/](https://thinkkreekyr-cyber.github.io/vr-hand-simulator/)
 
@@ -13,10 +13,19 @@ A standalone, zero-build client-side 3D WebGL application combining **single-cam
    - Live telemetry HUD for **5-Finger Flex**, **Forearm Pronation/Supination Roll**, **Wrist Pitch/Yaw**, **5-Finger Abduction Splay (°)**, and **Pinhole Monocular Z-Depth (cm)**.
    - Interactive `cannon-es` rigid-body studio table & physics cubes.
 2. **Mode 2 — Proving Grounds Driving Simulator (`driving`)**
-   - **1400 m × 1400 m** automotive test facility (~4.8 km perimeter ring highway, 1.1 km central twin-loop expressway, 1.15 km east jump/washboard expressway, west 18° banked oval & high-contrast apex-curb S-curves, south-east wet/ice/gravel friction pad).
-   - **120 Hz 4-Wheel Rigid-Body Suspension Physics**: strictly intact chassis (zero destruction/deformation), zero tire/exhaust smoke, literal `0.0°` straight (zero road magnetism), Pacejka-style dry tarmac grip ($\mu_{\text{lat}} \approx 1.24\text{–}1.30$, $\mu_{\text{long}} \approx 1.10$), realistic roof/body kinetic friction ($\mu_{\text{body}} \approx 0.75$) so flipped vehicles scrape to a complete stop, and manual **Flip Upright** recovery.
-   - **Solid Clothoid 360° Loop-the-Loops**: active solid inner deck + outer shell + helical tangent guardrails ($R = 18.0\text{ m}$ and $R = 21.5\text{ m}$), relying strictly on real centripetal acceleration ($a_c = v^2 / r \ge g \cos\theta$) with zero artificial magnetic gravity.
-   - **900° Steering Wheel (`-450°` to `+450°`) & 15:1 Rack + Ackermann Geometry**: exact `±30.0°` centerline front tire lock split into $\delta_{\text{inner}}$ / $\delta_{\text{outer}}$ from wheelbase $L = 2.68\text{ m}$ and track width $W = 1.66\text{ m}$.
+   - **1400 m × 1400 m** automotive test facility with non-overlapping roadways (zero Z-fighting), consecutive solid clothoid 360° loops (**Mega Loop #1** & **Hyper Loop #2**), East Polymer Jump Expressway & Washboard, and West **18° Polymer Banked Bowl** with smooth 20 m ground-level North/South entry portals.
+   - **Deterministic Multi-Friction Surface Spectrum ($\mu = 0.01$ to $\mu = 10.00$)** — zero random slipperiness or hidden drift modes (`μ_total = μ_surface × μ_tire`):
+     1. `μ = 0.01` — **Cryo Black Ice Pad** (Pale Cyan)
+     2. `μ = 0.15` — **Wet Oil / Tile Skidpad** (Dark Reflective Slate)
+     3. `μ = 0.45` — **Loose Gravel / Dirt Rally** (Textured Tan Aggregate)
+     4. `μ = 1.00` — **Standard Public Asphalt** (Classic Gray Tarmac)
+     5. `μ = 1.50` — **High-Grip Performance Highway & 360° Loops** (Default obsidian asphalt + apex curbs)
+     6. `μ = 2.50` — **Track-Day Racing Slick** (Rubbered Dark Tarmac & West S-Curves)
+     7. `μ = 5.00` — **High-Traction Polymer** (Cobalt-Blue Grid: Polymer Pad, 18° Banked Bowl & Stunt Ramps)
+     8. `μ = 10.00` — **Super-Grip Zone** (Neon-Gold / Carbon-Hex Grid Test Arena)
+   - **Fast-Turn 4WD 120 Hz Rigid-Body Physics**: default **1,440°/s** steering wheel rate (`96°/s` front tires, `15:1` ratio → `±30°` Ackermann), **50/50 4WD** center differential split, 6-speed `P/R/N/D1–D6/M1–M6` transmission, dynamic turbocharger boost (`0–45 PSI`), strictly intact body (zero damage/smoke), literal `0.0°` straight (zero road magnetism), realistic roof kinetic friction (`μ_body = 0.75`), and manual **Flip Upright**.
+   - **Chase View Speedometer, Current Gear & Telemetry HUD**: analog speed + RPM dial, true chassis ground speed (`MPH` & `KM/H`), integrated `P/R/N/D` + oversized active gear (`1`–`6`/`R`/`N`/`P`), live Boost (`PSI`/`BAR`), Weight (`lbs`/`kg`), Steering (`SW°` / `TIRE°`), and combined friction (`μ_surf × μ_tire = μ_total`). Auto-shown in Chase View and toggleable in Cockpit View (`HUD` button).
+   - **Live Vehicle Customs & Tuning Garage (`T` Key / `Customs` Button)**: real-time 1,000–10,000 lb weight scaling (recalculates mass $m$, inertia tensor $I$, springs $k$, dampers $c$), `0.10×–5.00×` tire compounds + front/rear grip, `0–45 PSI` turbo, final drive, brake force & bias, `100% FWD ↔ 50/50 4WD ↔ 100% RWD` split, `480–2,400°/s` wheel speed, `20°–45°` lock angle, ride height & CoM offset, live 3D paint finishes (Gloss/Matte/Pearl/Chrome/Carbon), rim/caliper/window/neon styling, and 4 one-click presets + Factory Reset.
 
 ---
 
@@ -25,34 +34,8 @@ A standalone, zero-build client-side 3D WebGL application combining **single-cam
 | Control Mode | Mode 1: Hand Sandbox | Mode 2: Proving Grounds Driving Simulator |
 | :--- | :--- | :--- |
 | **Camera (Single Webcam)** | Full 5-finger articulated tracking, unclamped splay/rotation, pinhole Z-depth reach, pinch/power grab cubes | **Closed hand (`>45%` curl)** grabs steering wheel 1:1; **Open hand (`<25%` curl)** releases wheel & spreads fingers to touch 3D **`FLIP UP` / `P` / `R` / `N` / `D` / `G-` / `G+`** cockpit buttons; **Z-Depth Push/Pull** = progressive Gas / Neutral / Brake |
-| **Nintendo Switch (Bluetooth + WebHID IMU)** | L/R Sticks move X/Z · `ZL`/`ZR` grab · WebHID IMU drives forearm/wrist 3D rotation | **Forearm-Axis Gyro** (`±3°` dz, `±100°` → `±450°` wheel) + **Thumbstick Priority Override** (`0.08` dz, `0.7x³+0.3x`, `60 ms` blend, `720°/s` slew limit) · `ZR`/`R`/`SR` Gas · `ZL`/`L`/`SL` Brake · `X`/`Y` Drive/Reverse · `B`/`−`/`+` Flip Upright · `L3`/`R3` Zero Gyro · `A` Handbrake |
-| **Keyboard** | Left: `WASD`/`QE` + `Space`/`F` Grab (`G` Lock) + `Z`/`X` Roll · Right: `IJKL`/`UO` + `Enter`/`H` | `A`/`D` or `←`/`→` Steer · `W`/`↑` Gas · `S`/`↓` Brake · `Space` Handbrake · `[` / `]` Manual Gear −/+ · `R` Flip Upright · `Shift+R` Reset Spawn · `C` Cruise · `ESC` Environment Menu |
-
----
-
-## Project Structure
-
-```text
-vr-claw-lab/
-├── index.html               # App shell, ESM importmap, Launch/ESC Environment Menu, HUD & panels
-├── styles.css               # Glassmorphic HUD, single-row top bar, Z-depth pedal gauge, overlay styles
-├── package.json             # Project metadata & dev/preview scripts
-├── server.py                # Zero-dependency local HTTP server with proper ESM MIME headers
-├── README.md
-└── js/
-    ├── main.js              # Orchestrator, 60fps loop, hysteresis camera driving & telemetry HUD
-    ├── envManager.js        # Dual-environment renderer & per-world 5-finger hand rig manager
-    ├── handRig.js           # Unclamped 5-finger anatomical hand + forearm Swing-Twist 3D rig
-    ├── cameraTracker.js     # MediaPipe Tasks Vision 21-landmark solver, pinhole Z-depth & 1€ filter
-    ├── sceneWorld.js        # Mode 1: Free-Space Articulated Hand Sandbox (cannon-es physics)
-    ├── drivingWorld.js      # Mode 2: Intact 3D coupe, 900° wheel, 3D P/R/N/D+FLIP console & chase cam
-    ├── testFacility.js      # 1.4 km × 1.4 km proving grounds, clothoid 360° loops, ramps & multi-μ zones
-    ├── vehiclePhysics.js    # 120 Hz Newtonian 4-wheel suspension rigid-body, Pacejka grip & roof friction
-    ├── steeringSystem.js    # Dual-input Priority Override (60ms blend), 15:1 rack, 720°/s damper & Ackermann
-    ├── switchController.js  # Gamepad API + Joy-Con bindings & unified WebHID IMU consumer
-    ├── switchGyro.js        # 200 Hz WebHID 6-axis IMU packet parser, complementary filter & forearm roll
-    └── keyboardController.js# Keyboard bindings for Sandbox & Proving Grounds (R Flip, Shift+R Spawn, ESC Menu)
-```
+| **Nintendo Switch (Bluetooth + User-Relative WebHID IMU)** | L/R Sticks move X/Z · `ZL`/`ZR` grab · WebHID IMU drives forearm/wrist 3D rotation | **User-Relative Roll ($\phi$)** = exclusive motion steering (`±3°` dz, `±100°` → `±450°`, `1,440°/s`) · **User Pitch ($\theta$)** = camera pitch / optional pedal assist · **User Yaw ($\psi$)** = head-look glance · **Stick Override (`50 ms`)** · `ZR`/`R`/`SR` Gas · `ZL`/`L`/`SL` Brake · `X`/`Y` D/R · `B`/`−`/`+` Flip · `L3`/`R3` Zero |
+| **Keyboard (Order-Independent Zero-Drop)** | Left: `WASD`/`QE` + `Space`/`F` Grab (`G` Lock) + `Z`/`X` Roll · Right: `IJKL`/`UO` + `Enter`/`H` | `W`/`S` Gas/Brake (simultaneous opposing torques supported) · `A`/`D` or Arrows Steer · **`Q` Gear − / `E` Gear +** · `Space` Handbrake · **`T` Customs Garage** · `R` Flip Upright · `Shift+R` Reset Spawn · `C` Cruise · `ESC` Menu |
 
 ---
 

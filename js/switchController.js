@@ -23,6 +23,7 @@ export class SwitchController {
     this.onAction = onAction || (() => {});
     this.layoutMode = 'auto'; // 'auto' | 'dual' | 'single'
     this.gyroMode = 'rotate'; // 'rotate' | 'motion' | 'off'
+    this.motionPedalAssist = false; // Optional Joy-Con User-Relative Pitch -> subtle forward-tilt throttle / back-tilt brake
     this.activeSingleSide = 'right';
     this.sensitivity = 0.85;
     this.drivingSteerSensitivity = 0.65;
@@ -46,7 +47,9 @@ export class SwitchController {
 
     this.drivingInput = {
       rawStick: 0,       // Raw thumbstick s ∈ [-1, +1] (- left, + right) for SteeringSystem 0.08 dz & cubic curve
-      gyroTiltDeg: 0,    // Smoothed physical Joy-Con tilt deg (- CCW left, + CW right)
+      gyroTiltDeg: 0,    // User-Relative ROLL φ_user around -Z_user (EXCLUSIVE steering axis!)
+      lookYawDeg: 0,     // User-Relative YAW ψ_user around +Y_user (Driver head-look glance ONLY!)
+      lookPitchDeg: 0,   // User-Relative PITCH θ_user around +X_user (Camera pitch / optional pedal assist ONLY!)
       gyroEnabled: false,
       throttle: 0,
       brake: 0,
@@ -154,6 +157,8 @@ export class SwitchController {
     this.drivingInput = {
       rawStick: 0,
       gyroTiltDeg: 0,
+      lookYawDeg: 0,
+      lookPitchDeg: 0,
       gyroEnabled: false,
       throttle: 0,
       brake: 0,
@@ -354,14 +359,28 @@ export class SwitchController {
   }
 
   _applyGyro(dt, active, envId) {
-    // In Driving Simulator: pass filtered physical Joy-Con tilt (deg) cleanly to SteeringSystem
+    // In Driving Simulator: strictly separate User-Relative Roll (steering), Pitch (camera/optional pedal), Yaw (head-look)!
     if (active && envId === 'driving' && this.gyroMode !== 'off') {
       const imu =
         this.gyro.getBySide('right', this.activeSingleSide) ||
         this.gyro.getBySide('left', this.activeSingleSide);
       if (imu) {
         this.drivingInput.gyroEnabled = true;
-        this.drivingInput.gyroTiltDeg = imu.steerTiltDeg;
+        this.drivingInput.gyroTiltDeg = imu.userRollDeg;   // EXCLUSIVE Motion Steering Axis (φ_user)
+        this.drivingInput.lookPitchDeg = imu.userPitchDeg; // Vertical Camera Pitch (θ_user)
+        this.drivingInput.lookYawDeg = imu.userYawDeg;     // Horizontal Head-Look Glance (ψ_user)
+
+        // Optional Pitch Motion Pedal Assist (disabled by default; NEVER affects steering)
+        if (this.motionPedalAssist) {
+          const p = imu.userPitchDeg; // Forward tilt down = negative pitch, Back tilt up = positive pitch
+          if (p < -8.0) {
+            const pitchGas = THREE.MathUtils.clamp((-p - 8.0) / 32.0, 0, 1);
+            this.drivingInput.throttle = Math.max(this.drivingInput.throttle, pitchGas);
+          } else if (p > 8.0) {
+            const pitchBrk = THREE.MathUtils.clamp((p - 8.0) / 32.0, 0, 1);
+            this.drivingInput.brake = Math.max(this.drivingInput.brake, pitchBrk);
+          }
+        }
       }
     }
 
@@ -382,9 +401,9 @@ export class SwitchController {
           }
         }
         this.telemetry.gyroEulerDeg[side] = {
-          pitch: Math.round(THREE.MathUtils.radToDeg(imu.euler.x)),
-          yaw: Math.round(THREE.MathUtils.radToDeg(imu.euler.y)),
-          roll: Math.round(THREE.MathUtils.radToDeg(imu.euler.z)),
+          pitch: Math.round(imu.userPitchDeg),
+          yaw: Math.round(imu.userYawDeg),
+          roll: Math.round(imu.userRollDeg),
         };
       } else {
         hand.quaternion.setFromEuler(hand.euler);
