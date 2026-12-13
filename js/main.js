@@ -25,6 +25,7 @@ const actionsDriving = document.getElementById('actions-driving');
 const btnResetCube = document.getElementById('btn-reset-cube');
 const btnAddCube = document.getElementById('btn-add-cube');
 const btnRecenterView = document.getElementById('btn-recenter-view');
+const btnFlipCar = document.getElementById('btn-flip-car');
 const btnCruise = document.getElementById('btn-cruise');
 const btnResetCar = document.getElementById('btn-reset-car');
 const btnDriveCam = document.getElementById('btn-drive-cam');
@@ -107,50 +108,59 @@ function computeCameraDriving(tracked) {
   const hasL = L.detected;
   const hasR = R.detected;
   if (!hasL && !hasR) {
-    return { active: false, steerDeg: null, throttle: 0, brake: 0, handbrake: false };
+    return { active: false, holdingLeft: false, holdingRight: false, steerDeg: null, throttle: 0, brake: 0, handbrake: false };
   }
 
-  // 1. Reactive Virtual Steering Wheel:
-  //    Two hands: wheel tilt angle between L & R hands + direct forearm/wrist roll twist!
-  //    One hand: forearm/wrist roll twist + horizontal hand sweep!
-  let rawTurnDeg = 0;
-  if (hasL && hasR) {
-    const dy = L.position.y - R.position.y;
-    const dx = Math.max(0.10, R.position.x - L.position.x);
-    const twoHandDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
-    const wristRollDeg = -(L.eulerDeg.forearmRoll + R.eulerDeg.forearmRoll) * 0.5;
-    rawTurnDeg = twoHandDeg * 0.85 + wristRollDeg * 0.35;
-  } else {
-    const h = hasR ? R : L;
-    const rollDeg = -h.eulerDeg.forearmRoll;
-    const xDeg = h.position.x * 115;
-    rawTurnDeg = rollDeg * 0.72 + xDeg * 0.55;
+  // Open hand (grip <= 0.34) IMMEDIATELY lets go of the steering wheel so you can stretch fingers or press 3D cockpit buttons!
+  const holdingLeft = hasL && L.grip > 0.34;
+  const holdingRight = hasR && R.grip > 0.34;
+
+  // 1. Reactive Virtual Steering Wheel (only drives wheel while at least one hand is holding it!)
+  let steerDeg = null;
+  if (holdingLeft || holdingRight) {
+    let rawTurnDeg = 0;
+    if (holdingLeft && holdingRight) {
+      const dy = L.position.y - R.position.y;
+      const dx = Math.max(0.10, R.position.x - L.position.x);
+      const twoHandDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+      const wristRollDeg = -(L.eulerDeg.forearmRoll + R.eulerDeg.forearmRoll) * 0.5;
+      rawTurnDeg = twoHandDeg * 0.85 + wristRollDeg * 0.35;
+    } else {
+      const h = holdingRight ? R : L;
+      const rollDeg = -h.eulerDeg.forearmRoll;
+      const xDeg = h.position.x * 115;
+      rawTurnDeg = rollDeg * 0.72 + xDeg * 0.55;
+    }
+
+    const maxHandDeg = 48.0 / camSteerGain;
+    steerDeg = 0;
+    if (Math.abs(rawTurnDeg) > 2.5) {
+      const norm = Math.min(1, (Math.abs(rawTurnDeg) - 2.5) / Math.max(8, maxHandDeg - 2.5));
+      const x = Math.sign(rawTurnDeg) * norm;
+      steerDeg = 450.0 * (0.30 * x * x * x + 0.70 * x);
+    }
   }
 
-  // ±2.5° deadzone + reactive curve (0.30x³ + 0.70x) mapped onto ±450° steering wheel
-  const maxHandDeg = 48.0 / camSteerGain;
-  let steerDeg = 0;
-  if (Math.abs(rawTurnDeg) > 2.5) {
-    const norm = Math.min(1, (Math.abs(rawTurnDeg) - 2.5) / Math.max(8, maxHandDeg - 2.5));
-    const x = Math.sign(rawTurnDeg) * norm;
-    steerDeg = 450.0 * (0.30 * x * x * x + 0.70 * x);
-  }
-
-  // 2. Camera-Based Gas (Move), Brake/Reverse & Drift (Handbrake)!
+  // 2. Camera-Based Gas (Move), Brake / Reverse & Drift
   let throttle = 0;
   let brake = 0;
   let handbrake = false;
 
   if (camPedalMode === 'depth') {
-    const avgDepth = hasL && hasR ? (L.depthNorm + R.depthNorm) * 0.5 : (hasR ? R.depthNorm : L.depthNorm);
-    throttle = Math.max(0, Math.min(1, (avgDepth - 0.54) / 0.32));
-    brake = Math.max(0, Math.min(1, (0.42 - avgDepth) / 0.30));
-    handbrake = hasL && hasR && L.grip > 0.72 && R.grip > 0.72;
+    const activeHands = [];
+    if (holdingLeft) activeHands.push(L.depthNorm);
+    if (holdingRight) activeHands.push(R.depthNorm);
+    if (activeHands.length > 0) {
+      const avgDepth = activeHands.reduce((a, b) => a + b, 0) / activeHands.length;
+      throttle = Math.max(0, Math.min(1, (avgDepth - 0.54) / 0.32));
+      brake = Math.max(0, Math.min(1, (0.42 - avgDepth) / 0.30));
+    }
+    handbrake = holdingLeft && holdingRight && L.grip > 0.82 && R.grip > 0.82;
   } else {
-    // Hand Grip Pedals: Right Fist = Gas, Left Fist = Brake/Reverse, Both Fists = Handbrake/Drift
-    const rGrip = hasR ? Math.max(0, Math.min(1, (R.grip - 0.24) / 0.56)) : 0;
-    const lGrip = hasL ? Math.max(0, Math.min(1, (L.grip - 0.24) / 0.56)) : 0;
-    if (hasL && hasR && lGrip > 0.72 && rGrip > 0.72) {
+    // Hand Grip Pedals: Right squeeze = Gas, Left squeeze = Brake/Rev, Both tight = Drift; open hands = release & coast!
+    const rGrip = holdingRight ? Math.max(0, Math.min(1, (R.grip - 0.34) / 0.50)) : 0;
+    const lGrip = holdingLeft ? Math.max(0, Math.min(1, (L.grip - 0.34) / 0.50)) : 0;
+    if (holdingLeft && holdingRight && lGrip > 0.78 && rGrip > 0.78) {
       handbrake = true;
       throttle = 0.25;
       brake = 0;
@@ -160,7 +170,7 @@ function computeCameraDriving(tracked) {
     }
   }
 
-  return { active: true, steerDeg, throttle, brake, handbrake };
+  return { active: holdingLeft || holdingRight, holdingLeft, holdingRight, steerDeg, throttle, brake, handbrake };
 }
 
 function updateCruiseButton() {
@@ -173,6 +183,12 @@ function handleGlobalAction(action) {
   if (action === 'resetPrimary') {
     if (envManager.activeEnvId === 'driving') envManager.driving.resetCar();
     else envManager.workbench.resetCubes();
+  } else if (action === 'flipCar') {
+    if (envManager.activeEnvId === 'driving') envManager.driving.flipUpright();
+  } else if (action === 'gearUp') {
+    if (envManager.activeEnvId === 'driving') envManager.driving.shiftGear(1);
+  } else if (action === 'gearDown') {
+    if (envManager.activeEnvId === 'driving') envManager.driving.shiftGear(-1);
   } else if (action === 'toggleCruise') {
     if (envManager.activeEnvId === 'driving') {
       envManager.driving.toggleAutoCruise();
@@ -299,6 +315,7 @@ btnResetCube.addEventListener('click', () => envManager.workbench.resetCubes());
 btnAddCube.addEventListener('click', () => envManager.workbench.spawnExtraCube());
 btnRecenterView.addEventListener('click', () => envManager.workbench.recenterCamera());
 
+btnFlipCar.addEventListener('click', () => envManager.driving.flipUpright());
 btnCruise.addEventListener('click', () => {
   envManager.driving.toggleAutoCruise();
   updateCruiseButton();
@@ -472,20 +489,23 @@ function tick(now) {
       };
     }
 
-    // Camera-based Driving: reactive virtual steering wheel + Right/Left grip (or depth) Gas & Brake!
+    // Camera-based Driving: closed hand holds wheel; OPEN hand lets go so you can stretch fingers or press 3D cockpit buttons!
     const kbPedals = keyCtrl.getDrivingInputs();
     if (envId === 'driving' && cameraTracker.running) {
       const camDrive = computeCameraDriving(tracked);
-      driveInputs.cameraActive = camDrive.active;
+      driveInputs.cameraHoldingLeft = camDrive.holdingLeft;
+      driveInputs.cameraHoldingRight = camDrive.holdingRight;
       driveInputs.cameraSteerDeg = camDrive.steerDeg;
-      driveInputs.leftCurlPreview = tracked.left.detected ? tracked.left.grip : 0.4;
-      driveInputs.rightCurlPreview = tracked.right.detected ? tracked.right.grip : 0.4;
+      driveInputs.leftCurlPreview = tracked.left.detected ? tracked.left.grip : 0.0;
+      driveInputs.rightCurlPreview = tracked.right.detected ? tracked.right.grip : 0.0;
       driveInputs.throttle = Math.max(camDrive.throttle, kbPedals.throttle);
       driveInputs.brake = Math.max(camDrive.brake, kbPedals.brake);
       driveInputs.handbrake = camDrive.handbrake || kbPedals.handbrake;
       barCamGas.style.width = `${Math.round(driveInputs.throttle * 100)}%`;
       barCamBrk.style.width = `${Math.round(driveInputs.brake * 100)}%`;
     } else {
+      driveInputs.cameraHoldingLeft = false;
+      driveInputs.cameraHoldingRight = false;
       driveInputs.throttle = kbPedals.throttle;
       driveInputs.brake = kbPedals.brake;
       driveInputs.handbrake = kbPedals.handbrake;
@@ -524,21 +544,20 @@ function tick(now) {
     hudRightState.textContent = formatHandState('RIGHT HAND', rightRes.state, rightRes.grabbedCube?.id?.toUpperCase());
     hudRightState.dataset.state = rightRes.state;
   } else {
-    // Driving Simulator
+    // Driving Simulator: when Camera hands are open, handTargets drive them freely so they release the wheel & can press 3D buttons!
     if (activeMode === 'camera') {
-      leftHand.setTarget(handTargets.left);
-      rightHand.setTarget(handTargets.right);
-      leftHand.update(dt, 18);
-      rightHand.update(dt, 18);
+      if (!driveInputs.cameraHoldingLeft) leftHand.setTarget(handTargets.left);
+      if (!driveInputs.cameraHoldingRight) rightHand.setTarget(handTargets.right);
     }
 
     const driveRes = envManager.driving.stepDriving(dt, leftHand, rightHand, driveInputs);
 
+    btnFlipCar.classList.toggle('active-chip', driveRes.isFlipped);
     hudLeftState.textContent = formatHandState('LEFT HAND', driveRes.leftState);
     hudLeftState.dataset.state = driveRes.leftState;
     hudRightState.textContent = formatHandState('RIGHT HAND', driveRes.rightState);
     hudRightState.dataset.state = driveRes.rightState;
-    hudDrivePill.textContent = `${driveRes.mph} MPH · ${driveRes.gear} · SW ${driveRes.wheelDeg}° (FL ${driveRes.flDeg}°/FR ${driveRes.frDeg}°) · μ=${driveRes.mu} · ${driveRes.onLoop ? '360° LOOP!' : driveRes.airborne ? 'AIRBORNE!' : driveRes.zone}`;
+    hudDrivePill.textContent = `${driveRes.mph} MPH · ${driveRes.gear} · SW ${driveRes.wheelDeg}° (FL ${driveRes.flDeg}°/FR ${driveRes.frDeg}°) · μ=${driveRes.mu} · ${driveRes.isFlipped ? 'FLIPPED! PRESS FLIP UP' : driveRes.onLoop ? '360° LOOP!' : driveRes.airborne ? 'AIRBORNE!' : driveRes.zone}`;
   }
 
   // Switch telemetry updates

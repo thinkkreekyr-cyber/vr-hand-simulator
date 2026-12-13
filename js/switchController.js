@@ -268,6 +268,9 @@ export class SwitchController {
 
     if (this._justPressed(gp.index, 3, b(3))) this.zeroGyro(false);             // X = Gyro Recenter
     if (this._justPressed(gp.index, 2, b(2))) this.onAction('resetPrimary');   // Y = Reset Car
+    if (this._justPressed(gp.index, 10, b(10)) || this._justPressed(gp.index, 11, b(11))) this.onAction('flipCar'); // L3/R3 = Flip Upright
+    if (this._justPressed(gp.index, 12, b(12))) this.onAction('gearUp');       // D-Up = Gear +
+    if (this._justPressed(gp.index, 13, b(13))) this.onAction('gearDown');     // D-Down = Gear -
     if (this._justPressed(gp.index, 8, b(8))) this.onAction('toggleCruise');   // Minus = Cruise toggle
     if (this._justPressed(gp.index, 9, b(9))) this.onAction('cycleMode');      // Plus = Switch Mode
   }
@@ -289,7 +292,9 @@ export class SwitchController {
 
       if (this._justPressed(`hid-${dev.kind}`, 'x', b.x)) this.zeroGyro(false);
       if (this._justPressed(`hid-${dev.kind}`, 'y', b.y)) this.onAction('resetPrimary');
-      if (this._justPressed(`hid-${dev.kind}`, 'minus', b.minus)) this.onAction('toggleCruise');
+      if (this._justPressed(`hid-${dev.kind}`, 'dUp', b.dUp)) this.onAction('gearUp');
+      if (this._justPressed(`hid-${dev.kind}`, 'dDown', b.dDown)) this.onAction('gearDown');
+      if (this._justPressed(`hid-${dev.kind}`, 'minus', b.minus)) this.onAction('flipCar');
       if (this._justPressed(`hid-${dev.kind}`, 'plus', b.plus)) this.onAction('cycleMode');
     }
   }
@@ -470,10 +475,10 @@ export class SwitchController {
   }
 
   _clampHand(hand) {
-    hand.position.x = THREE.MathUtils.clamp(hand.position.x, WORKSPACE_BOUNDS.minX, WORKSPACE_BOUNDS.maxX);
-    hand.position.y = THREE.MathUtils.clamp(hand.position.y, WORKSPACE_BOUNDS.minY, WORKSPACE_BOUNDS.maxY);
-    hand.position.z = THREE.MathUtils.clamp(hand.position.z, WORKSPACE_BOUNDS.minZ, WORKSPACE_BOUNDS.maxZ);
-    hand.euler.z = THREE.MathUtils.clamp(hand.euler.z, -2.2, 2.2);
+    // Generous unclamped rotation & movement range (no artificial forearm/wrist limits!)
+    hand.position.x = THREE.MathUtils.clamp(hand.position.x, -1.6, 1.6);
+    hand.position.y = THREE.MathUtils.clamp(hand.position.y, 0.4, 2.2);
+    hand.position.z = THREE.MathUtils.clamp(hand.position.z, -1.2, 1.2);
   }
 
   _buildTargets() {

@@ -281,61 +281,58 @@ export class SwitchGyro {
       const ay = ayRaw * ACCEL_TO_G;
       const az = azRaw * ACCEL_TO_G;
 
-      // Map hardware IMU frame -> User-Facing VR frame (Pitch UP = +X, Yaw LEFT = +Y, Roll CCW/LEFT = +Z)
+      // Map hardware IMU frame -> User-Facing VR frame:
+      // Per spec: Joy-Con YAW (gz) drives rotation ALONG THE FOREARM (forearm roll = euler.z), unclamped 360°!
       const inv = this.invertAxes ? -1 : 1;
-      let dPitch, dYaw, dRoll, accPitch, accRoll;
+      let dPitch, dWristYaw, dForearmRoll, accPitch, accRoll;
       if (state.kind === 'joycon_r') {
-        // Joy-Con (R) held naturally facing user (+X toward user, +Y right, +Z up)
+        // Joy-Con (R): Yaw (gz) = forearm roll; Pitch (gy) = wrist pitch; gx = wrist yaw
         dPitch = gy * inv;
-        dYaw = gz * inv;
-        dRoll = gx * inv;
+        dForearmRoll = gz * inv;
+        dWristYaw = gx * inv;
         accPitch = Math.atan2(-ax, Math.hypot(ay, az)) * inv;
         accRoll = Math.atan2(ay, az) * inv;
-      } else {
-        // Joy-Con (L) & Switch Pro Controller (+X forward toward screen, +Y left, +Z up)
+      } else if (state.kind === 'joycon_l') {
+        // Joy-Con (L): Yaw (gz) = forearm roll; Pitch (-gy) = wrist pitch; -gx = wrist yaw
         dPitch = -gy * inv;
-        dYaw = gz * inv;
-        dRoll = -gx * inv;
+        dForearmRoll = gz * inv;
+        dWristYaw = -gx * inv;
+        accPitch = Math.atan2(ax, Math.hypot(ay, az)) * inv;
+        accRoll = Math.atan2(-ay, az) * inv;
+      } else {
+        // Switch Pro Controller
+        dPitch = -gy * inv;
+        dWristYaw = gz * inv;
+        dForearmRoll = -gx * inv;
         accPitch = Math.atan2(ax, Math.hypot(ay, az)) * inv;
         accRoll = Math.atan2(-ay, az) * inv;
       }
 
-      // Deadband tiny gyro noise (< 1.5 deg/s)
-      const noiseGate = 0.026;
+      const noiseGate = 0.024;
       if (Math.abs(dPitch) < noiseGate) dPitch = 0;
-      if (Math.abs(dYaw) < noiseGate) dYaw = 0;
-      if (Math.abs(dRoll) < noiseGate) dRoll = 0;
+      if (Math.abs(dWristYaw) < noiseGate) dWristYaw = 0;
+      if (Math.abs(dForearmRoll) < noiseGate) dForearmRoll = 0;
 
-      state.gyroVel.set(dPitch, dYaw, dRoll);
+      state.gyroVel.set(dPitch, dWristYaw, dForearmRoll);
       state.accel.set(ax, ay, az);
 
-      // Dynamic accelerometer gravity gating: ignore accel when linear hand shake |‖a‖ - 1g| > 0.20g
       const aMag = Math.hypot(ax, ay, az);
       const epsG = Math.abs(aMag - 1.0);
       const alpha = epsG <= 0.20 ? 0.985 : 0.998;
 
-      state.euler.x = THREE.MathUtils.clamp(
-        alpha * (state.euler.x + dPitch * SAMPLE_DT) + (1 - alpha) * (accPitch - 0.3),
-        -1.45,
-        1.25
-      );
-      state.euler.y = THREE.MathUtils.clamp(state.euler.y + dYaw * SAMPLE_DT, -1.55, 1.55);
-      state.euler.z = THREE.MathUtils.clamp(
-        alpha * (state.euler.z + dRoll * SAMPLE_DT) + (1 - alpha) * accRoll,
-        -2.2,
-        2.2
-      );
+      // Integrate full UNCLAMPED 3D orientation (no artificial angle stops!)
+      state.euler.x = alpha * (state.euler.x + dPitch * SAMPLE_DT) + (1 - alpha) * (accPitch - 0.3);
+      state.euler.y = state.euler.y + dWristYaw * SAMPLE_DT;
+      state.euler.z = state.euler.z + dForearmRoll * SAMPLE_DT;
 
       // Dedicated steering tilt angle (+CW Right, -CCW Left) with 25ms LPF for jitter-free driving
-      // Horizontal wheel grip uses roll (-dRoll since +dRoll is CCW left); vertical single Joy-Con uses roll/pitch
-      const omegaSteer =
-        this.gripPosture === 'vertical' && state.kind !== 'pro'
-          ? -dRoll
-          : -dRoll;
+      const omegaSteer = -dForearmRoll;
       const accSteer = -accRoll;
       state.steerFusedRad =
-        alpha * (state.steerFusedRad + omegaSteer * SAMPLE_DT) + (1 - alpha) * accSteer;
-      const betaLp = SAMPLE_DT / (0.025 + SAMPLE_DT); // τ = 25 ms
+        state.kind === 'pro'
+          ? alpha * (state.steerFusedRad + omegaSteer * SAMPLE_DT) + (1 - alpha) * accSteer
+          : state.steerFusedRad + omegaSteer * SAMPLE_DT;
+      const betaLp = SAMPLE_DT / (0.025 + SAMPLE_DT);
       state.steerSmoothRad += betaLp * (state.steerFusedRad - state.steerSmoothRad);
       state.steerTiltDeg = THREE.MathUtils.radToDeg(state.steerSmoothRad - state.steerZeroRad);
     }

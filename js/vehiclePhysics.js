@@ -2,61 +2,73 @@ import * as THREE from 'three';
 import { FACILITY_HALF_SIZE } from './testFacility.js';
 
 /**
- * Strictly Newtonian 6-DOF Four-Wheeled Rigid-Body Vehicle Physics Engine (Three.js Y-Up):
- *   - Fixed 120 Hz physics substep (Δt = 1/120 s) via Semi-Implicit (Symplectic) Euler
- *   - Zero spline/track/lane awareness: 0.0° steering = exact straight world tangent
- *   - 4 independent spring/damper/bumpstop/ARB suspension corners with emergent pitch/roll weight transfer
- *   - Pacejka Magic Formula tire forces + load sensitivity + combined-slip friction ellipse
- *   - Individual wheel rotational spin inertia, automatic 5-speed gearbox, LSD rear drive & 65/35 brakes
- *   - Rigid concrete barrier impulse collisions (strictly intact chassis — zero damage/deformation)
+ * Strictly Newtonian 6-DOF Four-Wheeled Rigid-Body Vehicle Physics Engine (120 Hz):
+ *   - Crisp, defined dry-road cornering (high lateral bite, AWD 35/65 traction — not slippery!)
+ *   - Real multi-point chassis roof/side-to-ground Coulomb sliding friction when flipped (slides to a stop!)
+ *   - Zero auto-flip: stays upside-down until player triggers Flip Upright button (`flipUpright()`)
+ *   - 100% solid 360° vertical Loop-de-Loop containment (inner deck + guardrails + exterior shell)
+ *   - Controllable Transmission: Drive (Auto 1–5), Reverse (R), Neutral (N), and Manual Shift (M1–M5)
  */
 export class VehiclePhysics {
   constructor(facility) {
     this.facility = facility;
 
-    // === RIGID BODY MASS & PRINCIPAL INERTIA (Three.js Y-Up: X=Pitch, Y=Yaw, Z=Roll) ===
-    this.mass = 1480.0; // kg
+    // Rigid body mass & principal inertia (Three.js Y-Up: X=Pitch, Y=Yaw, Z=Roll)
+    this.mass = 1480.0;
     this.invMass = 1.0 / this.mass;
-    this.inertiaLocal = new THREE.Vector3(2450.0, 2680.0, 560.0); // [Pitch I_x, Yaw I_y, Roll I_z]
+    this.inertiaLocal = new THREE.Vector3(2450.0, 2680.0, 560.0);
     this.invInertiaLocal = new THREE.Vector3(
       1.0 / this.inertiaLocal.x,
       1.0 / this.inertiaLocal.y,
       1.0 / this.inertiaLocal.z
     );
 
-    // === CHASSIS & SUSPENSION GEOMETRY ===
+    // Chassis & suspension geometry
     this.wheelbase = 2.72;
     this.trackWidth = 1.64;
-    this.Lf = 1.3056; // 52% front static load
-    this.Lr = 1.4144; // 48% rear static load
+    this.Lf = 1.3056;
+    this.Lr = 1.4144;
     this.halfW = this.trackWidth * 0.5;
-    this.mountY = 0.12;   // Shock tower mount local Y (above CoM)
-    this.restLen = 0.44;  // Uncompressed suspension length
+    this.mountY = 0.12;
+    this.restLen = 0.44;
     this.maxTravel = 0.24;
     this.wheelRadius = 0.34;
-    this.wheelInertia = 1.15; // kg·m²
+    this.wheelInertia = 1.15;
 
-    // Spring, asymmetric damper & anti-roll bar constants
-    this.kFront = 34500.0;
-    this.kRear = 31500.0;
-    this.bComp = 2950.0;
-    this.bReb = 3950.0;
-    this.kArbFront = 11500.0;
-    this.kArbRear = 9000.0;
-    this.kBumpstop = 420000.0;
+    // Suspension & anti-roll bars (crisp, planted cornering with readable weight transfer)
+    this.kFront = 36000.0;
+    this.kRear = 33000.0;
+    this.bComp = 3150.0;
+    this.bReb = 4200.0;
+    this.kArbFront = 14500.0;
+    this.kArbRear = 12000.0;
+    this.kBumpstop = 460000.0;
 
-    // Tire Magic Formula parameters (arcade-accessible yet physically genuine breakaway)
-    this.muBase = 1.16;
-    this.loadSens = 0.08;
+    // Crisp, defined tire cornering grip (NOT slippery on dry tarmac; wet/ice zones scale via w.muSurf!)
+    this.muBase = 1.32;
+    this.loadSens = 0.065;
     this.nominalLoad = (this.mass * 9.81) * 0.25;
-    this.Bx = 10.0; this.Cx = 1.55; this.Ex = 0.45;
-    this.By = 8.4;  this.Cy = 1.38; this.Ey = 0.32;
+    this.Bx = 11.5; this.Cx = 1.55; this.Ex = 0.32;
+    this.By = 12.8; this.Cy = 1.44; this.Ey = 0.14;
 
-    // Drivetrain (5-speed automatic RWD test coupe)
-    this.gearRatios = [-3.1, 0, 3.45, 2.25, 1.56, 1.14, 0.88]; // idx 0=R, 1=N, 2..6=1..5
+    // 5-speed transmission + selectable drive mode ('D' | 'R' | 'N' | 'M')
+    this.gearRatios = [-3.1, 0, 3.35, 2.22, 1.54, 1.12, 0.86];
     this.finalDrive = 3.55;
-    this.gearIndex = 2; // Start in 1st gear
+    this.driveMode = 'D'; // 'D' (Auto 1-5) | 'R' (Reverse) | 'N' (Neutral) | 'M' (Manual 1-5)
+    this.gearIndex = 2;
     this.engineRpm = 900;
+
+    // 8 rigid chassis body collision corners (4 roof corners + 4 bumper corners) for realistic flipped friction!
+    this.bodyCorners = [
+      new THREE.Vector3(-0.76,  0.94, -1.05), // Roof FL
+      new THREE.Vector3( 0.76,  0.94, -1.05), // Roof FR
+      new THREE.Vector3(-0.76,  0.94,  1.25), // Roof RL
+      new THREE.Vector3( 0.76,  0.94,  1.25), // Roof RR
+      new THREE.Vector3(-0.88, -0.14, -2.08), // Bumper FL
+      new THREE.Vector3( 0.88, -0.14, -2.08), // Bumper FR
+      new THREE.Vector3(-0.88, -0.14,  2.14), // Bumper RL
+      new THREE.Vector3( 0.88, -0.14,  2.14), // Bumper RR
+    ];
 
     // Rigid chassis state
     this.position = new THREE.Vector3();
@@ -64,38 +76,39 @@ export class VehiclePhysics {
     this.velocity = new THREE.Vector3();
     this.angularVelocity = new THREE.Vector3();
 
-    // Per-wheel runtime state [FL, FR, RL, RR]
+    // Per-wheel runtime state [FL, FR, RL, RR] — AWD 35% Front / 65% Rear sport split!
     this.wheels = [
-      { id: 'FL', isFront: true,  isDriven: false, localMount: new THREE.Vector3(-this.halfW, this.mountY, -this.Lf), k: this.kFront },
-      { id: 'FR', isFront: true,  isDriven: false, localMount: new THREE.Vector3( this.halfW, this.mountY, -this.Lf), k: this.kFront },
-      { id: 'RL', isFront: false, isDriven: true,  localMount: new THREE.Vector3(-this.halfW, this.mountY,  this.Lr), k: this.kRear },
-      { id: 'RR', isFront: false, isDriven: true,  localMount: new THREE.Vector3( this.halfW, this.mountY,  this.Lr), k: this.kRear },
+      { id: 'FL', isFront: true,  driveSplit: 0.175, localMount: new THREE.Vector3(-this.halfW, this.mountY, -this.Lf), k: this.kFront },
+      { id: 'FR', isFront: true,  driveSplit: 0.175, localMount: new THREE.Vector3( this.halfW, this.mountY, -this.Lf), k: this.kFront },
+      { id: 'RL', isFront: false, driveSplit: 0.325, localMount: new THREE.Vector3(-this.halfW, this.mountY,  this.Lr), k: this.kRear },
+      { id: 'RR', isFront: false, driveSplit: 0.325, localMount: new THREE.Vector3( this.halfW, this.mountY,  this.Lr), k: this.kRear },
     ].map((w) => ({
       ...w,
       steerRad: 0,
-      omega: 0,           // spin rad/s
-      spinAngle: 0,       // visual rotation rad
-      compression: 0.11,
-      prevCompression: 0.11,
+      omega: 0,
+      spinAngle: 0,
+      compression: 0.105,
+      prevCompression: 0.105,
       normalLoad: 0,
       grounded: true,
       slipRatio: 0,
       slipAngleDeg: 0,
       contactPoint: new THREE.Vector3(),
-      hubLocalY: this.mountY - (this.restLen - 0.11),
-      muSurf: 1.0,
+      hubLocalY: this.mountY - (this.restLen - 0.105),
+      muSurf: 1.38,
+      crr: 0.015,
     }));
 
     // Telemetry
     this.speedMps = 0;
     this.forwardSpeedMps = 0;
-    this.currentZone = 'DRY ASPHALT';
-    this.currentMu = 1.12;
+    this.currentZone = 'STUNT EXPRESSWAY';
+    this.currentMu = 1.52;
     this.onLoop = false;
+    this.isFlipped = false;
     this.airborneCount = 0;
     this.wallHitTimer = 0;
 
-    // Reusable math temporaries
     this._matRot = new THREE.Matrix3();
     this._matRotT = new THREE.Matrix3();
     this._invIWorld = new THREE.Matrix3();
@@ -106,70 +119,113 @@ export class VehiclePhysics {
     this.reset();
   }
 
-  reset(x = 0, z = 14, yawRad = 0) {
+  reset(x = 0, z = 160, yawRad = 0) {
     const surf = this.facility.sampleSurface(x, z);
-    // Exact static equilibrium CoM height = surfaceY + 0.55m
     this.position.set(x, surf.height + 0.55, z);
     this.quaternion.setFromEuler(new THREE.Euler(0, yawRad, 0, 'YXZ'));
     this.velocity.set(0, 0, 0);
     this.angularVelocity.set(0, 0, 0);
+    this.driveMode = 'D';
     this.gearIndex = 2;
     this.engineRpm = 900;
     this.speedMps = 0;
     this.forwardSpeedMps = 0;
+    this.onLoop = false;
+    this.isFlipped = false;
     this.wallHitTimer = 0;
 
     for (const w of this.wheels) {
       w.steerRad = 0;
       w.omega = 0;
-      w.compression = 0.11;
-      w.prevCompression = 0.11;
+      w.compression = 0.105;
+      w.prevCompression = 0.105;
       w.normalLoad = this.nominalLoad;
       w.grounded = true;
-      w.hubLocalY = this.mountY - (this.restLen - 0.11);
+      w.hubLocalY = this.mountY - (this.restLen - 0.105);
     }
   }
 
+  /** Rights the car upright right where it stopped (preserves location & heading yaw!). */
+  flipUpright() {
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.quaternion);
+    const yaw = Math.atan2(-fwd.x, -fwd.z);
+    const surf = this.facility.sampleSurface(this.position.x, this.position.z);
+    this.position.y = Math.max(this.position.y + 0.5, surf.height + 0.72);
+    this.quaternion.setFromEuler(new THREE.Euler(0, yaw, 0, 'YXZ'));
+    this.velocity.multiplyScalar(0.1);
+    this.angularVelocity.set(0, 0, 0);
+    this.isFlipped = false;
+  }
+
+  setDriveMode(mode) {
+    if (mode === 'R') {
+      this.driveMode = 'R';
+      this.gearIndex = 0;
+    } else if (mode === 'N') {
+      this.driveMode = 'N';
+      this.gearIndex = 1;
+    } else if (mode === 'D') {
+      this.driveMode = 'D';
+      if (this.gearIndex < 2) this.gearIndex = 2;
+    } else if (mode === 'M') {
+      this.driveMode = 'M';
+      if (this.gearIndex < 2) this.gearIndex = 2;
+    }
+  }
+
+  shiftGear(delta) {
+    this.driveMode = 'M';
+    this.gearIndex = THREE.MathUtils.clamp(this.gearIndex + delta, 0, 6);
+    if (this.gearIndex === 0) this.driveMode = 'R';
+    else if (this.gearIndex === 1) this.driveMode = 'N';
+  }
+
+  getGearLabel() {
+    if (this.driveMode === 'N' || this.gearIndex === 1) return 'N';
+    if (this.driveMode === 'R' || this.gearIndex === 0) return 'R';
+    return `${this.driveMode === 'M' ? 'M' : 'D'}${this.gearIndex - 1}`;
+  }
+
   _engineTorqueCurve(rpm) {
-    // Punchy V8 stunt-coupe torque curve (Nm): pulls hard up 360° loops & mega jumps (~135 MPH top speed)
     const r = THREE.MathUtils.clamp(rpm, 850, 7600);
     const norm = (r - 850) / (7600 - 850);
     const bell = Math.sin(norm * Math.PI * 0.85 + 0.30);
-    return 370 + 310 * Math.max(0, bell);
+    return 390 + 320 * Math.max(0, bell);
   }
 
-  _updateAutomaticGearbox(throttle, brake) {
+  _updateTransmission(throttle, brake) {
+    if (this.driveMode === 'N') {
+      this.gearIndex = 1;
+      return;
+    }
+    if (this.driveMode === 'R') {
+      this.gearIndex = 0;
+      return;
+    }
+    if (this.driveMode === 'M') {
+      return; // Stay in manually selected gear!
+    }
+    // Automatic Drive ('D'): shifts 1..5 cleanly; holding brake while stopped engages Reverse convenience
     const fwd = this.forwardSpeedMps;
-    if (brake > 0.15 && fwd < 0.6 && throttle < 0.05) {
-      this.gearIndex = 0; // Reverse
+    if (brake > 0.15 && fwd < 0.5 && throttle < 0.05) {
+      this.gearIndex = 0;
     } else if (throttle > 0.05 && this.gearIndex === 0 && fwd > -0.6) {
-      this.gearIndex = 2; // 1st Gear
+      this.gearIndex = 2;
     } else if (this.gearIndex >= 2) {
       const wheelAvgOmega = Math.abs((this.wheels[2].omega + this.wheels[3].omega) * 0.5);
       const ratio = this.gearRatios[this.gearIndex] * this.finalDrive;
       const estRpm = (wheelAvgOmega * ratio * 60) / (2 * Math.PI);
-      if (estRpm > 6250 && this.gearIndex < 6) this.gearIndex += 1;
+      if (estRpm > 6300 && this.gearIndex < 6) this.gearIndex += 1;
       else if (estRpm < 2100 && this.gearIndex > 2) this.gearIndex -= 1;
     }
   }
 
-  getGearLabel() {
-    if (this.gearIndex === 0) return 'R';
-    if (Math.abs(this.forwardSpeedMps) < 0.25 && this.engineRpm < 1100) return 'N';
-    return String(this.gearIndex - 1);
-  }
-
-  /**
-   * Executes ONE deterministic fixed physics substep (Δt = 1/120 s).
-   * Inputs: { flRad, frRad, throttle [0..1], brake [0..1], handbrake (bool) }
-   */
   stepSubstep(dt, { flRad = 0, frRad = 0, throttle = 0, brake = 0, handbrake = false }) {
     this.wheels[0].steerRad = flRad;
     this.wheels[1].steerRad = frRad;
     this.wheels[2].steerRad = 0;
     this.wheels[3].steerRad = 0;
 
-    // Rotation matrix R and world basis vectors
     const mat4 = new THREE.Matrix4().makeRotationFromQuaternion(this.quaternion);
     this._matRot.setFromMatrix4(mat4);
     const chassisUp = new THREE.Vector3(0, 1, 0).applyQuaternion(this.quaternion).normalize();
@@ -178,24 +234,29 @@ export class VehiclePhysics {
 
     this.forwardSpeedMps = this.velocity.dot(chassisFwd);
     this.speedMps = this.velocity.length();
-    this._updateAutomaticGearbox(throttle, brake);
+    this._updateTransmission(throttle, brake);
 
-    // Compute engine RPM & drive torque at rear axle
     const activeRatio = this.gearRatios[this.gearIndex] * this.finalDrive;
     const rearOmega = (this.wheels[2].omega + this.wheels[3].omega) * 0.5;
     const rawRpm = Math.abs((rearOmega * activeRatio * 60) / (2 * Math.PI));
-    const targetRpm = THREE.MathUtils.clamp(Math.max(900 + throttle * 1600, rawRpm), 850, 7200);
+    const targetRpm = THREE.MathUtils.clamp(Math.max(900 + throttle * 1900, rawRpm), 850, 7400);
     this.engineRpm = THREE.MathUtils.lerp(this.engineRpm, targetRpm, 1 - Math.exp(-16 * dt));
 
     let driveTorqueTotal = 0;
-    if (this.gearIndex === 0) {
-      const revPedal = brake > 0.1 && this.forwardSpeedMps <= 0.6 ? brake : 0;
-      driveTorqueTotal = -revPedal * 420 * Math.abs(activeRatio) * 0.62;
+    if (this.gearIndex === 1) {
+      driveTorqueTotal = 0; // Neutral!
+    } else if (this.gearIndex === 0) {
+      // In explicit Reverse ('R'), throttle accelerates backward; in Auto ('D') brake pedal also reverses from stop
+      const revPedal = this.driveMode === 'R' ? Math.max(throttle, brake * 0.6) : (brake > 0.1 && this.forwardSpeedMps <= 0.6 ? brake : 0);
+      driveTorqueTotal = -revPedal * 440 * Math.abs(activeRatio) * 0.65;
     } else {
-      driveTorqueTotal = throttle * this._engineTorqueCurve(this.engineRpm) * activeRatio * 0.82;
+      driveTorqueTotal = throttle * this._engineTorqueCurve(this.engineRpm) * activeRatio * 0.84;
     }
 
-    // === STAGE 5: 4-CORNER INDEPENDENT SUSPENSION (3D OVERHANGING LOOP + TERRAIN CONTACT) ===
+    // Damp bumpstop rebound gently when riding high-G loop transitions so car stays planted on deck!
+    const bumpDamp = this.onLoop ? 1.55 : 1.0;
+
+    // === 4-CORNER SUSPENSION (3D OVERHANGING LOOP + TERRAIN) ===
     const maxRay = this.restLen + this.wheelRadius;
     let groundedCount = 0;
     let loopCount = 0;
@@ -228,10 +289,9 @@ export class VehiclePhysics {
         w.contactPoint.copy(hit.contactPoint);
         w._surfaceNormal = hit.normal;
 
-        // Hooke spring + asymmetric bump/rebound damper + progressive bumpstop
-        const b = cDot >= 0 ? this.bComp : this.bReb;
+        const b = (cDot >= 0 ? this.bComp : this.bReb) * bumpDamp;
         const bumpEx = Math.max(0, c - this.maxTravel * 0.85);
-        const fBump = this.kBumpstop * bumpEx * bumpEx;
+        const fBump = (hit.isLoop ? 160000 : this.kBumpstop) * bumpEx * bumpEx;
         w._rawSuspForce = w.k * c + b * cDot + fBump;
       } else {
         w.grounded = false;
@@ -251,46 +311,40 @@ export class VehiclePhysics {
       this.currentZone = 'AIRBORNE';
     }
 
-    // Axle Anti-Roll Bars (left/right coupling)
     const arbF = this.kArbFront * (this.wheels[0].compression - this.wheels[1].compression);
     const arbR = this.kArbRear * (this.wheels[2].compression - this.wheels[3].compression);
     const arbForces = [arbF, -arbF, arbR, -arbR];
 
-    // === STAGE 6 & 7: TIRE SLIP, FRICTION ELLIPSE, FORCE & TORQUE ACCUMULATION ===
-    this._forceNet.set(0, -9.81 * this.mass, 0); // Gravity
+    // === FORCE & TORQUE ACCUMULATION ===
+    this._forceNet.set(0, -9.81 * this.mass, 0);
     this._torqueNet.set(0, 0, 0);
 
-    // Aerodynamic drag & downforce
     const speedSq = this.velocity.lengthSq();
     if (speedSq > 0.01) {
       const dragMag = 0.5 * 1.225 * 0.72 * speedSq;
       this._forceNet.addScaledVector(this.velocity, -dragMag / Math.sqrt(speedSq));
-      const downMag = 0.5 * 1.225 * 0.28 * this.forwardSpeedMps * this.forwardSpeedMps;
+      // Subtle aerodynamic downforce helps keep tires planted at high speed & on loops!
+      const downMag = 0.5 * 1.225 * 0.42 * this.forwardSpeedMps * this.forwardSpeedMps;
       this._forceNet.addScaledVector(chassisUp, -downMag);
     }
 
-    // Limited-slip differential torque bias between RL & RR
-    const lsdBias = THREE.MathUtils.clamp((this.wheels[3].omega - this.wheels[2].omega) * 18.0, -280, 280);
+    const lsdRear = THREE.MathUtils.clamp((this.wheels[3].omega - this.wheels[2].omega) * 20.0, -320, 320);
 
     for (let i = 0; i < 4; i++) {
       const w = this.wheels[i];
+      let tDrive = driveTorqueTotal * w.driveSplit;
+      if (i === 2) tDrive += lsdRear;
+      if (i === 3) tDrive -= lsdRear;
 
-      // Drive & brake torques on this wheel
-      let tDrive = 0;
-      if (w.isDriven) {
-        tDrive = driveTorqueTotal * 0.5 + (i === 2 ? lsdBias : -lsdBias);
-      }
-
-      const serviceBrake = this.gearIndex === 0 && this.forwardSpeedMps <= 0.4 ? 0 : brake;
+      const serviceBrake = (this.driveMode === 'D' && this.gearIndex === 0 && this.forwardSpeedMps <= 0.4) ? 0 : brake;
       const brakeBias = w.isFront ? 0.65 : 0.35;
-      let tBrake = serviceBrake * 3400.0 * brakeBias;
-      if (handbrake && !w.isFront) tBrake += 4200.0;
+      let tBrake = serviceBrake * 3800.0 * brakeBias;
+      if (handbrake && !w.isFront) tBrake += 4600.0;
 
       if (!w.grounded) {
         w.normalLoad = 0;
         w.slipRatio = 0;
         w.slipAngleDeg = 0;
-        // Free-spinning airborne wheel
         const tNet = tDrive - Math.sign(w.omega) * Math.min(tBrake, Math.abs(w.omega) * this.wheelInertia / dt);
         w.omega += (tNet / this.wheelInertia) * dt;
         w.omega *= Math.exp(-0.4 * dt);
@@ -302,35 +356,28 @@ export class VehiclePhysics {
       const fNormal = Math.max(0, (w._rawSuspForce + arbForces[i]) * Math.max(0, chassisUp.dot(n)));
       w.normalLoad = fNormal;
 
-      // Steered tire basis projected onto exact local surface tangent plane (works on ramps & 18° banks!)
       const localFwd = new THREE.Vector3(Math.sin(w.steerRad), 0, -Math.cos(w.steerRad));
       const worldFwd = localFwd.applyQuaternion(this.quaternion);
       const uT = worldFwd.clone().addScaledVector(n, -worldFwd.dot(n));
       if (uT.lengthSq() < 1e-6) uT.copy(chassisFwd);
       uT.normalize();
-      // Right vector on tangent plane: uT × n (check: (0,0,-1) × (0,1,0) = (+1,0,0) = RIGHT!)
       const wT = new THREE.Vector3().crossVectors(uT, n).normalize();
 
-      // Contact patch velocity & lever arm from CoM
       const rCp = w.contactPoint.clone().sub(this.position);
       const vCp = this.velocity.clone().add(new THREE.Vector3().crossVectors(this.angularVelocity, rCp));
       const vx = vCp.dot(uT);
-      const vr = vCp.dot(wT); // + = sliding RIGHT
+      const vr = vCp.dot(wT);
 
-      // Regularized slip ratio & slip angle (smooth at 0 m/s!)
-      const vEps = 0.65;
-      const vDenom = Math.max(Math.abs(vx), vEps);
+      const vDenom = Math.max(Math.abs(vx), 0.55);
       const kappa = THREE.MathUtils.clamp((w.omega * this.wheelRadius - vx) / vDenom, -1.5, 1.5);
-      const alpha = Math.atan2(vr, vDenom); // + when sliding right -> force must push LEFT (-wT)
+      const alpha = Math.atan2(vr, vDenom);
       w.slipRatio = kappa;
       w.slipAngleDeg = THREE.MathUtils.radToDeg(alpha);
 
-      // Load-sensitive friction coefficient
       const loadRatio = (fNormal - this.nominalLoad) / this.nominalLoad;
-      const muEff = w.muSurf * this.muBase * THREE.MathUtils.clamp(1.0 - this.loadSens * loadRatio, 0.72, 1.15);
+      const muEff = w.muSurf * this.muBase * THREE.MathUtils.clamp(1.0 - this.loadSens * loadRatio, 0.76, 1.15);
       const fMax = Math.max(1e-3, muEff * fNormal);
 
-      // Pacejka Magic Formula (pure longitudinal & pure lateral)
       const fx0 = fMax * Math.sin(
         this.Cx * Math.atan(this.Bx * kappa - this.Ex * (this.Bx * kappa - Math.atan(this.Bx * kappa)))
       );
@@ -338,23 +385,18 @@ export class VehiclePhysics {
         this.Cy * Math.atan(this.By * alpha - this.Ey * (this.By * alpha - Math.atan(this.By * alpha)))
       );
 
-      // Combined-slip Friction Ellipse coupling
       const rho = Math.hypot(fx0 / fMax, fy0 / fMax);
       const scale = rho > 1.0 ? 1.0 / rho : 1.0;
       let fx = fx0 * scale;
       let fy = fy0 * scale;
 
-      // Low-speed static rest damping so parked car stays dead still (zero micro-creep!)
       if (Math.abs(vx) < 0.35 && Math.abs(vr) < 0.35 && throttle < 0.02 && (brake > 0.05 || handbrake)) {
-        fx = THREE.MathUtils.clamp(-vx * 2200, -fMax, fMax);
-        fy = THREE.MathUtils.clamp(-vr * 2200, -fMax, fMax);
+        fx = THREE.MathUtils.clamp(-vx * 2400, -fMax, fMax);
+        fy = THREE.MathUtils.clamp(-vr * 2400, -fMax, fMax);
       }
 
-      // Surface-dependent rolling resistance friction (higher on gravel, lower on ice/runway!)
-      const crr = w.crr || 0.015;
-      const fRoll = -crr * fNormal * Math.tanh(vx / 0.55);
+      const fRoll = -(w.crr || 0.015) * fNormal * Math.tanh(vx / 0.55);
 
-      // Update individual wheel spin rate Ω_i
       const tTire = fx * this.wheelRadius;
       const brakeSign = Math.abs(w.omega) > 0.05 ? Math.sign(w.omega) : Math.sign(vx);
       const tNet = tDrive - brakeSign * tBrake - tTire;
@@ -362,11 +404,10 @@ export class VehiclePhysics {
       if (tBrake > 0 && Math.abs(tDrive) < 10 && Math.sign(nextOmega) !== Math.sign(w.omega) && Math.abs(w.omega) < 4) {
         w.omega = 0;
       } else {
-        w.omega = THREE.MathUtils.clamp(nextOmega, -120, 260);
+        w.omega = THREE.MathUtils.clamp(nextOmega, -120, 270);
       }
       w.spinAngle += w.omega * dt;
 
-      // Combine 3D wheel reaction force
       const fWheel = new THREE.Vector3()
         .addScaledVector(n, fNormal)
         .addScaledVector(uT, fx + fRoll)
@@ -391,21 +432,16 @@ export class VehiclePhysics {
     this._invIWorld.copy(this._matRot).multiply(diagInvI).multiply(this._matRotT);
     this._IWorld.copy(this._matRot).multiply(diagI).multiply(this._matRotT);
 
-    // Gyroscopic Euler torque term: τ_net - ω × (I_world · ω)
     const Iw = this.angularVelocity.clone().applyMatrix3(this._IWorld);
     const gyroTerm = new THREE.Vector3().crossVectors(this.angularVelocity, Iw);
-    const effTorque = this._torqueNet.clone().sub(gyroTerm);
-    const angAccel = effTorque.applyMatrix3(this._invIWorld);
+    const angAccel = this._torqueNet.clone().sub(gyroTerm).applyMatrix3(this._invIWorld);
 
-    // Symplectic Euler: update velocity first, then pose
     this.velocity.addScaledVector(this._forceNet, this.invMass * dt);
     this.angularVelocity.addScaledVector(angAccel, dt);
-    // Tiny aerodynamic angular damping (0.15/s) keeps airborne jumps clean & prevents numerical ringing
-    this.angularVelocity.multiplyScalar(Math.exp(-0.18 * dt));
+    this.angularVelocity.multiplyScalar(Math.exp(-0.22 * dt));
 
     this.position.addScaledVector(this.velocity, dt);
 
-    // Quaternion derivative: dq/dt = 0.5 * [0, ω] ⊗ q
     const wx = this.angularVelocity.x * 0.5 * dt;
     const wy = this.angularVelocity.y * 0.5 * dt;
     const wz = this.angularVelocity.z * 0.5 * dt;
@@ -416,43 +452,118 @@ export class VehiclePhysics {
       wz * q.w + wx * q.y - wy * q.x,
       -wx * q.x - wy * q.y - wz * q.z
     );
-    q.x += dq.x;
-    q.y += dq.y;
-    q.z += dq.z;
-    q.w += dq.w;
+    q.x += dq.x; q.y += dq.y; q.z += dq.z; q.w += dq.w;
     q.normalize();
 
-    // Prevent chassis belly from clipping into terrain on huge ramp landings (rigid floor contact)
-    const centerSurf = this.facility.sampleSurface(this.position.x, this.position.z);
-    if (this.position.y < centerSurf.height + 0.34) {
-      this.position.y = centerSurf.height + 0.34;
-      if (this.velocity.y < 0) this.velocity.y *= -0.18;
+    // === SOLID LOOP-DE-LOOP CONTAINMENT (NEVER PASSIVE / ZERO PASS-THROUGH!) ===
+    if (this.facility.resolveLoopSolidContainment(this.position, this.velocity, this.angularVelocity, this.quaternion)) {
+      this.wallHitTimer = 0.45;
     }
 
-    // === RIGID PERIMETER & CONCRETE BLOCK BARRIER IMPULSES (ZERO DAMAGE/DEFORMATION) ===
+    // === MULTI-POINT RIGID ROOF/SIDE BODY-TO-GROUND CONTACT & COULOMB FRICTION ===
+    this._resolveChassisBodyGroundContact(dt);
+
+    // === RIGID PERIMETER & BLOCK BARRIER IMPULSES ===
     this._resolveRigidBarriers();
+
+    // Update flipped state (upside-down or on side off the loop!)
+    const upNow = new THREE.Vector3(0, 1, 0).applyQuaternion(this.quaternion);
+    this.isFlipped = !this.onLoop && upNow.y < 0.35;
 
     if (this.wallHitTimer > 0) this.wallHitTimer = Math.max(0, this.wallHitTimer - dt);
   }
 
+  /**
+   * Resolves all 8 rigid chassis roof/bumper corners against ground terrain with REAL Coulomb sliding
+   * friction so a flipped car scrapes, decelerates, and comes to a complete stop (NEVER slides frictionlessly!).
+   */
+  _resolveChassisBodyGroundContact(dt) {
+    let contactCount = 0;
+
+    for (const localCorner of this.bodyCorners) {
+      const rWorld = localCorner.clone().applyQuaternion(this.quaternion);
+      const worldPt = this.position.clone().add(rWorld);
+      const surf = this.facility.sampleSurface(worldPt.x, worldPt.z);
+
+      const pen = surf.height - worldPt.y;
+      if (pen > 0) {
+        contactCount += 1;
+        const n = surf.normal;
+
+        // Positional projection along surface normal
+        this.position.addScaledVector(n, pen * 0.65);
+
+        const vPt = this.velocity.clone().add(new THREE.Vector3().crossVectors(this.angularVelocity, rWorld));
+        const vn = vPt.dot(n);
+
+        if (vn < 0) {
+          // Normal impulse (low restitution e = 0.12 for solid damped roof/metal contact)
+          const rCrossN = new THREE.Vector3().crossVectors(rWorld, n);
+          const angTerm = new THREE.Vector3()
+            .crossVectors(rCrossN.clone().applyMatrix3(this._invIWorld), rWorld)
+            .dot(n);
+          const denom = this.invMass + angTerm;
+          const jn = (-(1.12) * vn) / Math.max(denom, 1e-6);
+
+          const impulseN = n.clone().multiplyScalar(jn);
+          this.velocity.addScaledVector(impulseN, this.invMass);
+          this.angularVelocity.add(new THREE.Vector3().crossVectors(rWorld, impulseN).applyMatrix3(this._invIWorld));
+
+          // Strong Coulomb metal-on-asphalt sliding friction (μ_body = 0.72 * surf.mu)!
+          const vTan = vPt.clone().addScaledVector(n, -vn);
+          const vTanMag = vTan.length();
+          if (vTanMag > 1e-4) {
+            const tDir = vTan.divideScalar(vTanMag);
+            const rCrossT = new THREE.Vector3().crossVectors(rWorld, tDir);
+            const angTermT = new THREE.Vector3()
+              .crossVectors(rCrossT.clone().applyMatrix3(this._invIWorld), rWorld)
+              .dot(tDir);
+            const jtUncapped = -vTanMag / Math.max(this.invMass + angTermT, 1e-6);
+            const muBody = 0.72 * Math.max(0.35, surf.mu);
+            const jt = THREE.MathUtils.clamp(jtUncapped, -muBody * jn, muBody * jn);
+
+            const impulseT = tDir.multiplyScalar(jt);
+            this.velocity.addScaledVector(impulseT, this.invMass);
+            this.angularVelocity.add(new THREE.Vector3().crossVectors(rWorld, impulseT).applyMatrix3(this._invIWorld));
+          }
+        }
+      }
+    }
+
+    // Continuous sliding friction drag while resting/scraping on roof or side so car comes to a crisp dead stop!
+    if (contactCount > 0) {
+      const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
+      const surfHere = this.facility.sampleSurface(this.position.x, this.position.z);
+      const decel = 7.8 * Math.max(0.35, surfHere.mu); // ~0.8g roof-on-asphalt sliding deceleration!
+      if (horizSpeed > 0.08) {
+        const drop = Math.min(horizSpeed, decel * dt);
+        const factor = (horizSpeed - drop) / horizSpeed;
+        this.velocity.x *= factor;
+        this.velocity.z *= factor;
+      } else {
+        this.velocity.x = 0;
+        this.velocity.z = 0;
+      }
+      this.angularVelocity.multiplyScalar(Math.exp(-5.5 * dt));
+    }
+  }
+
   _resolveRigidBarriers() {
     const carRadius = 1.65;
-    const limit = FACILITY_HALF_SIZE - 1.2 - carRadius;
+    const limit = FACILITY_HALF_SIZE - 1.5 - carRadius;
 
     const applyWallBounce = (nx, nz, pen) => {
       this.position.x += nx * pen;
       this.position.z += nz * pen;
       const vn = this.velocity.x * nx + this.velocity.z * nz;
       if (vn < 0) {
-        const e = 0.22; // Rigid concrete restitution
-        const jn = -(1 + e) * vn;
+        const jn = -(1.22) * vn;
         this.velocity.x += nx * jn;
         this.velocity.z += nz * jn;
-        // Tangent wall slide friction (μ = 0.35)
         const tx = -nz;
         const tz = nx;
         const vt = this.velocity.x * tx + this.velocity.z * tz;
-        const jt = THREE.MathUtils.clamp(-vt, -0.35 * Math.abs(jn), 0.35 * Math.abs(jn));
+        const jt = THREE.MathUtils.clamp(-vt, -0.38 * Math.abs(jn), 0.38 * Math.abs(jn));
         this.velocity.x += tx * jt;
         this.velocity.z += tz * jt;
         this.angularVelocity.y *= 0.6;
@@ -460,13 +571,11 @@ export class VehiclePhysics {
       }
     };
 
-    // Perimeter concrete walls
     if (this.position.x > limit) applyWallBounce(-1, 0, this.position.x - limit);
     if (this.position.x < -limit) applyWallBounce(1, 0, -limit - this.position.x);
     if (this.position.z > limit) applyWallBounce(0, -1, this.position.z - limit);
     if (this.position.z < -limit) applyWallBounce(0, 1, -limit - this.position.z);
 
-    // Rigid concrete test blocks on open pad
     for (const b of this.facility.staticBlocks) {
       if (this.position.y > b.h + 0.8) continue;
       const dx = this.position.x - b.cx;

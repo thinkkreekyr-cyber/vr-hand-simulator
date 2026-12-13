@@ -49,6 +49,9 @@ export class KeyboardController {
       this.onAction('toggleCruise');
       return;
     }
+    if (code === 'KeyU' && !e.repeat) {
+      this.onAction('flipCar');
+    }
     if (code === 'Space' || code.startsWith('Arrow')) {
       e.preventDefault();
     }
@@ -56,6 +59,8 @@ export class KeyboardController {
     if (!e.repeat) {
       if (code === 'KeyG') this.leftGripToggle = !this.leftGripToggle;
       if (code === 'Semicolon') this.rightGripToggle = !this.rightGripToggle;
+      if (code === 'BracketRight' || code === 'Equal') this.onAction('gearUp');
+      if (code === 'BracketLeft' || code === 'Minus') this.onAction('gearDown');
     }
 
     this.keys.add(code);

@@ -96,14 +96,21 @@ function angleBetween(a, b) {
 }
 
 /**
- * Computes true 3D anatomical joint angles for ALL FIVE fingers from 21 MediaPipe worldLandmarks.
- * Returns { fingerJoints: [{splay, mcp, pip, dip} × 5], curls: [c0..c4], grip, pinch }
+ * Computes true, UNCLAMPED 3D anatomical joint angles for ALL FIVE fingers from 21 MediaPipe worldLandmarks:
+ *   - Exact 2-DOF Thumb CMC (radial spread wide out from palm + palmar lift/opposition) + MCP + IP!
+ *   - Full-range Finger Splay (wide stretched hand fan!) + signed flexion & natural hyperextension!
  */
 function solveFiveFingers(worldLm, imageLm, side) {
   const lm = worldLm && worldLm.length >= 21 ? worldLm : imageLm;
   if (!lm || lm.length < 21) {
     return {
-      fingerJoints: Array.from({ length: 5 }, () => ({ splay: 0, mcp: 0.1, pip: 0.1, dip: 0.08 })),
+      fingerJoints: [
+        { spread: 0.45, lift: 0.2, mcp: 0.1, ip: 0.1 },
+        { splay: 0.08, mcp: 0.1, pip: 0.1, dip: 0.08 },
+        { splay: 0.0,  mcp: 0.1, pip: 0.1, dip: 0.08 },
+        { splay: -0.06, mcp: 0.1, pip: 0.1, dip: 0.08 },
+        { splay: -0.14, mcp: 0.1, pip: 0.1, dip: 0.08 },
+      ],
       curls: [0, 0, 0, 0, 0],
       grip: 0,
       pinch: 0,
@@ -116,10 +123,18 @@ function solveFiveFingers(worldLm, imageLm, side) {
   const midMcp = pts[9];
   const pinkyMcp = pts[17];
 
-  // Palm reference plane for splay (abduction) measurement
+  // Orthonormal palm coordinate frame in MediaPipe world space:
+  //   palmFwd    = wrist -> middle MCP (along fingers)
+  //   medialAxis = pinky MCP -> index MCP (points toward THUMB side for BOTH left and right hands!)
+  //   dorsalAxis = perpendicular to palm pointing out of the back of the hand!
   const palmFwd = midMcp.clone().sub(wrist).normalize();
-  const palmAcross = indexMcp.clone().sub(pinkyMcp).normalize();
-  const palmNormal = new THREE.Vector3().crossVectors(palmFwd, palmAcross).normalize();
+  const rawMedial = indexMcp.clone().sub(pinkyMcp);
+  const medialAxis = rawMedial.clone().addScaledVector(palmFwd, -rawMedial.dot(palmFwd)).normalize();
+  const dorsalRaw = new THREE.Vector3().crossVectors(palmFwd, medialAxis).normalize();
+  // Keep dorsal sign consistent between left & right hands (in MP world: right hand F×M points dorsal; left is opposite)
+  const dorsalAxis = side === 'right' ? dorsalRaw.clone().negate() : dorsalRaw.clone();
+  const palmarAxis = dorsalAxis.clone().negate(); // Points out of the PALM face!
+
   const palmScale = Math.max(wrist.distanceTo(midMcp), 0.04);
 
   const fingerJoints = [];
@@ -127,51 +142,63 @@ function solveFiveFingers(worldLm, imageLm, side) {
 
   for (let f = 0; f < 5; f++) {
     const [i0, i1, i2, i3, i4] = FINGER_CHAINS[f];
-    const v0 = pts[i1].clone().sub(pts[i0]); // Palm -> base
-    const v1 = pts[i2].clone().sub(pts[i1]); // Proximal
-    const v2 = pts[i3].clone().sub(pts[i2]); // Middle
-    const v3 = pts[i4].clone().sub(pts[i3]); // Distal
+    const v0 = pts[i1].clone().sub(pts[i0]);
+    const v1 = pts[i2].clone().sub(pts[i1]);
+    const v2 = pts[i3].clone().sub(pts[i2]);
+    const v3 = pts[i4].clone().sub(pts[i3]);
 
     if (f === 0) {
-      // THUMB: CMC opposition/splay, MCP flexion, IP flexion
-      const thumbTipToPinkyBase = pts[4].distanceTo(pinkyMcp) / palmScale;
-      const thumbTipToIndexMcp = pts[4].distanceTo(indexMcp) / palmScale;
-      const opposition = THREE.MathUtils.clamp(1.15 - thumbTipToPinkyBase * 0.72, 0, 0.85);
-      const mcpFlex = THREE.MathUtils.clamp(angleBetween(v0, v1) * 0.95, 0, 1.05);
-      const pipFlex = THREE.MathUtils.clamp(angleBetween(v1, v2) * 1.1, 0, 1.15);
-      const dipFlex = THREE.MathUtils.clamp(angleBetween(v2, v3) * 1.2, 0, 1.25);
+      // === EXACT 3D THUMB KINEMATICS (matches stretching wide, thumbs-up, pinching & pinky touch!) ===
+      // Project thumb metacarpal direction (CMC 1 -> MCP 2) into the hand's orthonormal frame!
+      const thumbDir = v1.clone().normalize();
+      const fComp = thumbDir.dot(palmFwd);     // Forward along fingers
+      const mComp = thumbDir.dot(medialAxis);  // Outward/sideways away from index finger (+ = stretching wide!)
+      const pComp = thumbDir.dot(palmarAxis);  // Out of the palm face (+ = lifting/opposing across palm!)
 
+      // Exact radial abduction angle in palm plane (unclamped wide stretch up to ~100°!)
+      const spread = Math.atan2(mComp, Math.max(0.05, fComp));
+      // Exact palmar elevation / opposition angle out of the palm plane
+      const lift = Math.atan2(pComp, Math.hypot(fComp, mComp));
+
+      // Exact anatomical MCP (1->2 vs 2->3) and IP (2->3 vs 3->4) hinge flexion angles (no artificial cap!)
+      const mcpFlex = angleBetween(v1, v2) * 1.1;
+      const ipFlex = angleBetween(v2, v3) * 1.15;
+
+      const thumbTipToIndexMcp = pts[4].distanceTo(indexMcp) / palmScale;
       const curl = THREE.MathUtils.clamp(
-        Math.max((mcpFlex + pipFlex + dipFlex) / 2.2, 1 - (thumbTipToIndexMcp - 0.3) / 0.95),
+        Math.max((mcpFlex + ipFlex) / 1.9, 1 - (thumbTipToIndexMcp - 0.28) / 0.92),
         0,
         1
       );
-      fingerJoints.push({ splay: opposition, mcp: mcpFlex, pip: pipFlex, dip: dipFlex });
+      fingerJoints.push({ spread, lift, mcp: mcpFlex, ip: ipFlex });
       curls.push(curl);
     } else {
-      // INDEX, MIDDLE, RING, PINKY: MCP, PIP, DIP flexion + lateral splay
-      const mcpAngle = THREE.MathUtils.clamp(angleBetween(v0, v1) * 1.15 - 0.08, 0, 1.48);
-      const pipAngle = THREE.MathUtils.clamp(angleBetween(v1, v2) * 1.12, 0, 1.62);
-      const dipAngle = THREE.MathUtils.clamp(angleBetween(v2, v3) * 1.1, 0, 1.25);
+      // === UNCLAMPED FULL-RANGE INDEX, MIDDLE, RING, PINKY ===
+      // Compute signed MCP angle so stretching fingers slightly backward (hyperextension) is captured too!
+      const mcpMag = angleBetween(palmFwd, v1);
+      const mcpPalmarDot = v1.clone().normalize().dot(palmarAxis);
+      const mcpSigned = mcpPalmarDot >= 0 ? mcpMag * 1.08 : -mcpMag * 0.55;
 
-      // Project proximal phalanx onto palm plane to measure finger abduction/splay
-      const v1Proj = v1.clone().addScaledVector(palmNormal, -v1.dot(palmNormal));
+      const pipAngle = angleBetween(v1, v2) * 1.08;
+      const dipAngle = angleBetween(v2, v3) * 1.08;
+
+      // Exact full-range finger splay (abduction) in palm plane — NO narrow clamp so stretching wide matches 1:1!
+      const v1Plane = v1.clone().addScaledVector(dorsalAxis, -v1.dot(dorsalAxis));
       let splay = 0;
-      if (v1Proj.lengthSq() > 1e-6) {
-        v1Proj.normalize();
-        const lateralComponent = v1Proj.dot(palmAcross);
-        const neutralOffset = (2.2 - f) * 0.11; // natural gentle fan
-        const rawSplay = (lateralComponent - neutralOffset) * (side === 'right' ? -0.65 : 0.65);
-        splay = THREE.MathUtils.clamp(rawSplay, -0.35, 0.35);
+      if (v1Plane.lengthSq() > 1e-6) {
+        v1Plane.normalize();
+        // Angle of finger relative to palmFwd toward medialAxis (+ = toward thumb/index side, - = toward pinky side)
+        const latAngle = Math.atan2(v1Plane.dot(medialAxis), Math.max(0.05, v1Plane.dot(palmFwd)));
+        // Amplify slightly (1.18x) so maximum wide hand stretch visibly matches physical hand splay!
+        splay = latAngle * 1.18;
       }
 
-      const curl = THREE.MathUtils.clamp((mcpAngle * 0.42 + pipAngle * 0.42 + dipAngle * 0.16) / 1.28, 0, 1);
-      fingerJoints.push({ splay, mcp: mcpAngle, pip: pipAngle, dip: dipAngle });
+      const curl = THREE.MathUtils.clamp((Math.max(0, mcpSigned) * 0.42 + pipAngle * 0.42 + dipAngle * 0.16) / 1.28, 0, 1);
+      fingerJoints.push({ splay, mcp: mcpSigned, pip: pipAngle, dip: dipAngle });
       curls.push(curl);
     }
   }
 
-  // Pinch (thumb tip to index or middle tip) and full 5-finger power grip
   const pinchIdx = pts[4].distanceTo(pts[8]) / palmScale;
   const pinchMid = pts[4].distanceTo(pts[12]) / palmScale;
   const pinch = THREE.MathUtils.clamp(1 - (Math.min(pinchIdx, pinchMid) - 0.24) / 0.62, 0, 1);
@@ -741,12 +768,20 @@ export class CameraTracker {
         }
 
         const w1 = o1.confidence / Math.max(0.01, o1.confidence + o2.confidence);
-        fingerJoints = [0, 1, 2, 3, 4].map((i) => ({
-          splay: o1.fingerJoints[i].splay * w1 + o2.fingerJoints[i].splay * (1 - w1),
-          mcp: o1.fingerJoints[i].mcp * w1 + o2.fingerJoints[i].mcp * (1 - w1),
-          pip: o1.fingerJoints[i].pip * w1 + o2.fingerJoints[i].pip * (1 - w1),
-          dip: o1.fingerJoints[i].dip * w1 + o2.fingerJoints[i].dip * (1 - w1),
-        }));
+        fingerJoints = [
+          {
+            spread: (o1.fingerJoints[0].spread || 0) * w1 + (o2.fingerJoints[0].spread || 0) * (1 - w1),
+            lift: (o1.fingerJoints[0].lift || 0) * w1 + (o2.fingerJoints[0].lift || 0) * (1 - w1),
+            mcp: (o1.fingerJoints[0].mcp || 0) * w1 + (o2.fingerJoints[0].mcp || 0) * (1 - w1),
+            ip: (o1.fingerJoints[0].ip || 0) * w1 + (o2.fingerJoints[0].ip || 0) * (1 - w1),
+          },
+          ...[1, 2, 3, 4].map((i) => ({
+            splay: o1.fingerJoints[i].splay * w1 + o2.fingerJoints[i].splay * (1 - w1),
+            mcp: o1.fingerJoints[i].mcp * w1 + o2.fingerJoints[i].mcp * (1 - w1),
+            pip: o1.fingerJoints[i].pip * w1 + o2.fingerJoints[i].pip * (1 - w1),
+            dip: o1.fingerJoints[i].dip * w1 + o2.fingerJoints[i].dip * (1 - w1),
+          })),
+        ];
         curls = [0, 1, 2, 3, 4].map((i) => o1.curls[i] * w1 + o2.curls[i] * (1 - w1));
         grip = Math.max(o1.grip, o2.grip);
         pinch = Math.max(o1.pinch, o2.pinch);
@@ -766,11 +801,11 @@ export class CameraTracker {
         rawQuat = obs.quaternion.clone();
       }
 
-      // Apply adaptive One-Euro low-pass filtering for smooth, lag-free 3D motion & depth
+      // Apply adaptive One-Euro filtering (generous unclamped movement space!)
       const flt = this._filters[side];
-      const fx = THREE.MathUtils.clamp(flt.x.filter(x, tSec), bounds.minX, bounds.maxX);
-      const fy = THREE.MathUtils.clamp(flt.y.filter(y, tSec), bounds.minY, bounds.maxY);
-      const fz = THREE.MathUtils.clamp(flt.z.filter(z, tSec), bounds.minZ, bounds.maxZ);
+      const fx = flt.x.filter(x, tSec);
+      const fy = flt.y.filter(y, tSec);
+      const fz = flt.z.filter(z, tSec);
 
       slot.position.set(fx, fy, fz);
       slot.fingerJoints = fingerJoints;
@@ -780,30 +815,28 @@ export class CameraTracker {
       slot.depthNorm = depthNorm;
       slot.planes = Array.from(planes);
 
-      // True Forearm Roll + Wrist Pitch/Yaw Decomposition!
+      // UNLIMITED 360° Swing-Twist Quaternion Decomposition (Zero Euler Clamps, Zero Gimbal Lock!)
       this._rawQuat[side].copy(rawQuat);
       if (this.rotationEnabled) {
         const calQuat = this._rotTare[side].clone().multiply(rawQuat);
         slot.quaternion.copy(calQuat);
 
+        // Extract pure unclamped Forearm Twist around longitudinal Z axis
+        const twist = new THREE.Quaternion(0, 0, calQuat.z, calQuat.w);
+        if (twist.lengthSq() > 1e-6) twist.normalize();
+        else twist.identity();
+
+        // Remaining 3D Swing (wrist pitch + yaw orthogonal to forearm axis, unlimited 360°!)
+        const swing = twist.clone().invert().multiply(calQuat);
+        const id = new THREE.Quaternion();
+        slot.forearmQuat.copy(twist).multiply(id.clone().slerp(swing, 0.35));
+        slot.wristQuat.copy(id.clone().slerp(swing, 0.65));
+
         const e = new THREE.Euler().setFromQuaternion(calQuat, 'YXZ');
-        const forearmRoll = THREE.MathUtils.clamp(e.z, -2.4, 2.4);
-        const wristPitch = THREE.MathUtils.clamp(e.x, -1.35, 1.35);
-        const wristYaw = THREE.MathUtils.clamp(e.y, -1.25, 1.25);
-
-        // Forearm carries pronation/supination roll (100%) + natural arm heading follow-through (35-42%)
-        slot.forearmQuat.setFromEuler(
-          new THREE.Euler(wristPitch * 0.35, wristYaw * 0.42, forearmRoll, 'YXZ')
-        );
-        // Wrist carries flexion/extension pitch (65%) + radial/ulnar deviation yaw (58%)
-        slot.wristQuat.setFromEuler(
-          new THREE.Euler(wristPitch * 0.65, wristYaw * 0.58, 0, 'YXZ')
-        );
-
         slot.eulerDeg = {
-          wristPitch: Math.round(THREE.MathUtils.radToDeg(wristPitch)),
-          wristYaw: Math.round(THREE.MathUtils.radToDeg(wristYaw)),
-          forearmRoll: Math.round(THREE.MathUtils.radToDeg(forearmRoll)),
+          wristPitch: Math.round(THREE.MathUtils.radToDeg(e.x)),
+          wristYaw: Math.round(THREE.MathUtils.radToDeg(e.y)),
+          forearmRoll: Math.round(THREE.MathUtils.radToDeg(e.z)),
         };
       } else {
         slot.forearmQuat.setFromEuler(new THREE.Euler(-0.18, 0, 0, 'YXZ'));

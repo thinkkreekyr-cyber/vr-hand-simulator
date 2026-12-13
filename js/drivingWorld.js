@@ -3,35 +3,48 @@ import { TestFacility, FACILITY_HALF_SIZE } from './testFacility.js';
 import { VehiclePhysics } from './vehiclePhysics.js';
 import { SteeringSystem } from './steeringSystem.js';
 
-export const WHEEL_CENTER = new THREE.Vector3(0, 0.42, -0.34); // Relative to car CoM (CoM is ~0.55m above ground)
+export const WHEEL_CENTER = new THREE.Vector3(0, 0.42, -0.34);
 export const WHEEL_TILT_X = -0.34;
 export const WHEEL_RADIUS = 0.195;
 
 export const DRIVING_WORKSPACE_BOUNDS = {
-  minX: -0.42,
-  maxX: 0.42,
-  minY: 0.16,
-  maxY: 0.78,
-  minZ: -0.54,
-  maxZ: 0.02,
+  minX: -0.48,
+  maxX: 0.56, // Extended right slightly so open right hand easily reaches the 3D center console buttons!
+  minY: 0.12,
+  maxY: 0.80,
+  minZ: -0.58,
+  maxZ: 0.04,
 };
 
-const PHYS_DT = 1 / 120; // Fixed 120 Hz Newtonian physics substep
+const PHYS_DT = 1 / 120;
 const VIEW_MODES = ['cockpit', 'wide', 'chase'];
 
-function wrapAngleDelta(a) {
-  let d = a;
-  while (d > Math.PI) d -= Math.PI * 2;
-  while (d < -Math.PI) d += Math.PI * 2;
-  return d;
+function createButtonLabelTexture(text, bgHex, fgHex = '#f8fafc') {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = bgHex;
+  ctx.fillRect(0, 0, 128, 64);
+  ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(3, 3, 122, 58);
+  ctx.fillStyle = fgHex;
+  ctx.font = '800 28px "SF Mono", Menlo, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 64, 34);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 /**
- * Open Test-Facility Rigid-Body Driving Simulator:
- *   - 100% Newtonian 4-wheeled rigid body (`VehiclePhysics`, 120 Hz fixed substep, zero spline/road magnetism)
- *   - Exact 15:1 steering rack + Ackermann geometry + Joy-Con Gyro/Thumbstick Priority Override (`SteeringSystem`)
- *   - Intact 3D test-facility coupe with 4 independently suspending/steering/spinning wheels
- *   - 3 camera views: Cockpit (with 5-finger hands & live telemetry cluster), Wide Cockpit, and Chase Cam
+ * Expanded 900m × 900m Rigid-Body Driving Simulator (Zero Smoke, Solid 360° Loops):
+ *   - 120 Hz Newtonian VehiclePhysics with crisp dry-road grip, solid loops & realistic roof flip friction
+ *   - Open-hand release in Camera mode: opening your hands lets go of the steering wheel with full 5-finger tracking
+ *   - Interactive 3D In-Cockpit Console Buttons (D / N / R / G+ / G- / FLIP UP) pressable by hand touch OR mouse click!
+ *   - 3 Camera Views: Cockpit, Wide Cockpit, and Loop-Safe Chase Cam
  */
 export class DrivingWorld {
   constructor(renderer, canvas) {
@@ -39,28 +52,21 @@ export class DrivingWorld {
     this.renderer = renderer;
     this.canvas = canvas;
     this.active = false;
-    this.viewIndex = 0; // 0=cockpit, 1=wide, 2=chase
+    this.viewIndex = 0;
 
     this.autoCruise = false;
-    this.cruiseTargetMps = 16.5; // ~37 MPH test cruise
+    this.cruiseTargetMps = 17.5;
     this._physAccumulator = 0;
-    this._cameraWheelTargetDeg = 0;
 
-    // Chase cam smoothed world position & up vector (loop-safe 360° tracking!)
-    this._chasePos = new THREE.Vector3(0, 2.8, 21.5);
-    this._chaseLook = new THREE.Vector3(0, 0.8, 12);
+    // Loop-safe Chase Cam state
+    this._chasePos = new THREE.Vector3(0, 2.8, 168);
+    this._chaseLook = new THREE.Vector3(0, 0.8, 155);
     this._chaseUp = new THREE.Vector3(0, 1, 0);
 
-    // 3D Tire Friction / Skid Smoke Particle Pool
-    this._smokePool = [];
-    this._smokeCursor = 0;
-    this._smokeEmitAccum = 0;
-
-    // Per-hand steering wheel rim grab state (Camera mode)
-    this.wheelGrabs = {
-      left: { grabbed: false, rimAngle: Math.PI, lastHandAngle: Math.PI },
-      right: { grabbed: false, rimAngle: 0, lastHandAngle: 0 },
-    };
+    // Interactive 3D In-Cockpit Console Buttons
+    this.cockpitButtons = [];
+    this._raycaster = new THREE.Raycaster();
+    this._lastTouchAt = 0;
 
     this._initScene();
     this.facility = new TestFacility(this.scene);
@@ -71,75 +77,8 @@ export class DrivingWorld {
     });
 
     this._buildCarRig();
-    this._initSmokeParticles();
     this._syncVisualsFromPhysics();
-  }
-
-  _initSmokeParticles() {
-    const geo = new THREE.SphereGeometry(0.24, 7, 6);
-    for (let i = 0; i < 64; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        color: '#cbd5e1',
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.visible = false;
-      this.scene.add(mesh);
-      this._smokePool.push({
-        mesh,
-        mat,
-        life: 0,
-        maxLife: 0.65,
-        vel: new THREE.Vector3(),
-      });
-    }
-  }
-
-  _updateTireSmoke(dt) {
-    this._smokeEmitAccum += dt;
-    const emitNow = this._smokeEmitAccum >= 0.025;
-    if (emitNow) this._smokeEmitAccum = 0;
-
-    if (emitNow) {
-      for (let i = 0; i < 4; i++) {
-        const w = this.physics.wheels[i];
-        if (!w.grounded) continue;
-        const slipping = Math.abs(w.slipRatio) > 0.22 || Math.abs(w.slipAngleDeg) > 10.5;
-        if (!slipping || this.physics.speedMps < 2.2) continue;
-
-        const p = this._smokePool[this._smokeCursor];
-        this._smokeCursor = (this._smokeCursor + 1) % this._smokePool.length;
-        p.life = 0.001;
-        p.maxLife = 0.55 + Math.random() * 0.25;
-        p.mesh.visible = true;
-        p.mesh.position.copy(w.contactPoint).add(new THREE.Vector3(0, 0.14, 0));
-        p.mesh.scale.setScalar(0.65);
-
-        // Surface-dependent friction smoke / spray / dust color!
-        if (w.muSurf <= 0.36) p.mat.color.set('#bae6fd');       // Wet spray / Ice mist
-        else if (w.muSurf <= 0.62) p.mat.color.set('#b08d69');  // Gravel dust cloud
-        else p.mat.color.set('#d1d5db');                        // Asphalt tire smoke
-
-        p.mat.opacity = 0.48;
-        p.vel.set((Math.random() - 0.5) * 1.4, 1.1 + Math.random() * 0.8, (Math.random() - 0.5) * 1.4);
-      }
-    }
-
-    for (const p of this._smokePool) {
-      if (p.life <= 0) continue;
-      p.life += dt;
-      if (p.life >= p.maxLife) {
-        p.life = 0;
-        p.mesh.visible = false;
-        continue;
-      }
-      const t = p.life / p.maxLife;
-      p.mesh.position.addScaledVector(p.vel, dt);
-      p.mesh.scale.setScalar(0.65 + t * 2.4);
-      p.mat.opacity = (1 - t) * 0.45;
-    }
+    this._bindCanvasClick();
   }
 
   getWorkspaceBounds() {
@@ -148,8 +87,8 @@ export class DrivingWorld {
 
   getRestPositions() {
     return {
-      left: new THREE.Vector3(-0.22, 0.40, -0.24),
-      right: new THREE.Vector3(0.22, 0.40, -0.24),
+      left: new THREE.Vector3(-0.22, 0.40, -0.22),
+      right: new THREE.Vector3(0.22, 0.40, -0.22),
     };
   }
 
@@ -176,17 +115,18 @@ export class DrivingWorld {
   _applyCameraMode() {
     const mode = this.getViewMode();
     if (mode === 'chase') {
-      // Detach camera to world scene for smooth spring-damped third-person chase tracking
       if (this.camera.parent !== this.scene) this.scene.add(this.camera);
       this.exteriorRoofGroup.visible = true;
       this.cockpitOnlyGroup.visible = false;
       const back = new THREE.Vector3(0, 2.4, 6.4).applyQuaternion(this.physics.quaternion);
       this._chasePos.copy(this.physics.position).add(back);
       this._chaseLook.copy(this.physics.position).add(new THREE.Vector3(0, 0.5, 0));
+      this._chaseUp.set(0, 1, 0);
     } else {
       if (this.camera.parent !== this.carRig) this.carRig.add(this.camera);
       this.exteriorRoofGroup.visible = false;
       this.cockpitOnlyGroup.visible = true;
+      this.camera.up.set(0, 1, 0);
       if (mode === 'wide') {
         this.camera.position.set(0, 0.78, 0.34);
         this.camera.rotation.set(-0.14, 0, 0, 'YXZ');
@@ -202,13 +142,23 @@ export class DrivingWorld {
     return this.autoCruise;
   }
 
+  flipUpright() {
+    this.physics.flipUpright();
+    this._syncVisualsFromPhysics();
+  }
+
+  setDriveMode(mode) {
+    this.physics.setDriveMode(mode);
+  }
+
+  shiftGear(delta) {
+    this.physics.shiftGear(delta);
+  }
+
   resetCar() {
-    this.physics.reset(0, 14, 0);
+    this.physics.reset(0, 160, 0);
     this.steering.reset();
-    this._cameraWheelTargetDeg = 0;
     this.facility.resetCones();
-    this.wheelGrabs.left.grabbed = false;
-    this.wheelGrabs.right.grabbed = false;
     this._syncVisualsFromPhysics();
     this._applyCameraMode();
   }
@@ -216,24 +166,24 @@ export class DrivingWorld {
   _initScene() {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#0f1a2e');
-    this.scene.fog = new THREE.FogExp2('#152238', 0.0028);
+    this.scene.fog = new THREE.FogExp2('#152238', 0.0014);
 
     this.camera = new THREE.PerspectiveCamera(
       62,
       window.innerWidth / window.innerHeight,
       0.04,
-      620
+      1100
     );
 
-    const hemi = new THREE.HemisphereLight('#c7e2ff', '#1e293b', 1.05);
+    const hemi = new THREE.HemisphereLight('#c7e2ff', '#1e293b', 1.08);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight('#fff3e0', 2.0);
-    sun.position.set(-90, 130, -110);
+    const sun = new THREE.DirectionalLight('#fff3e0', 2.05);
+    sun.position.set(-140, 180, -160);
     this.scene.add(sun);
 
     const fill = new THREE.DirectionalLight('#60a5fa', 0.55);
-    fill.position.set(110, 75, 95);
+    fill.position.set(160, 95, 140);
     this.scene.add(fill);
   }
 
@@ -241,7 +191,6 @@ export class DrivingWorld {
     this.carRig = new THREE.Group();
     this.scene.add(this.carRig);
 
-    // Cockpit lights
     const cockpitFill = new THREE.PointLight('#e2e8f0', 1.35, 3.2);
     cockpitFill.position.set(0, 0.88, 0.05);
     this.carRig.add(cockpitFill);
@@ -250,7 +199,7 @@ export class DrivingWorld {
     dashGlow.position.set(0, 0.50, -0.48);
     this.carRig.add(dashGlow);
 
-    // === INTACT RIGID EXTERIOR CHASSIS (VISIBLE IN CHASE CAM + HOOD/MIRRORS IN COCKPIT) ===
+    // === INTACT RIGID EXTERIOR CHASSIS ===
     const bodyPaintMat = new THREE.MeshStandardMaterial({ color: '#1d4ed8', roughness: 0.24, metalness: 0.72 });
     const trimMat = new THREE.MeshStandardMaterial({ color: '#181e2c', roughness: 0.65, metalness: 0.3 });
     const chromeMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.25, metalness: 0.85 });
@@ -267,18 +216,15 @@ export class DrivingWorld {
       emissiveIntensity: 0.45,
     });
 
-    // Lower rigid tub & front/rear fenders (always visible)
     const lowerTub = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.44, 4.35), bodyPaintMat);
     lowerTub.position.set(0, 0.05, 0.05);
     this.carRig.add(lowerTub);
 
-    // Hood visible through cockpit windshield
     const hood = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.14, 1.45), bodyPaintMat);
     hood.position.set(0, 0.34, -1.40);
     hood.rotation.x = 0.05;
     this.carRig.add(hood);
 
-    // Front grille & headlights
     const grille = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.22, 0.08), trimMat);
     grille.position.set(0, 0.04, -2.14);
     this.carRig.add(grille);
@@ -290,7 +236,6 @@ export class DrivingWorld {
       this.carRig.add(hl);
     }
 
-    // Rear spoiler & brake lights (brighten under braking!)
     const rearDeck = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.22, 0.95), bodyPaintMat);
     rearDeck.position.set(0, 0.36, 1.72);
     const spoilerWing = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.06, 0.26), trimMat);
@@ -304,7 +249,6 @@ export class DrivingWorld {
     }
     this.carRig.add(rearDeck, spoilerWing);
 
-    // Exterior roof & greenhouse (shown in Chase Cam, hidden in Cockpit so it doesn't clip camera!)
     this.exteriorRoofGroup = new THREE.Group();
     const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.56, 1.95), glassMat);
     cabin.position.set(0, 0.62, 0.22);
@@ -313,7 +257,7 @@ export class DrivingWorld {
     this.exteriorRoofGroup.add(cabin, roofCap);
     this.carRig.add(this.exteriorRoofGroup);
 
-    // === 4 ARTICULATED SUSPENSION WHEELS (VISIBLE STEERING, ACKERMANN, COMPRESSION & SPIN!) ===
+    // === 4 ARTICULATED SUSPENSION WHEELS ===
     this.wheelVisuals = [];
     const tireMat = new THREE.MeshStandardMaterial({ color: '#11161f', roughness: 0.88, metalness: 0.08 });
     const rimMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.26, metalness: 0.84 });
@@ -327,7 +271,6 @@ export class DrivingWorld {
       const spinGroup = new THREE.Group();
       steerPivot.add(spinGroup);
 
-      // Tire cylinder (axis along X)
       const tire = new THREE.Mesh(
         new THREE.CylinderGeometry(this.physics.wheelRadius, this.physics.wheelRadius, 0.27, 22),
         tireMat
@@ -335,7 +278,6 @@ export class DrivingWorld {
       tire.rotation.z = Math.PI / 2;
       spinGroup.add(tire);
 
-      // Alloy rim + 5-spoke bar so wheel spin & lockup are super visible!
       const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.28, 16), rimMat);
       rim.rotation.z = Math.PI / 2;
       spinGroup.add(rim);
@@ -348,7 +290,7 @@ export class DrivingWorld {
       this.wheelVisuals.push({ steerPivot, spinGroup });
     }
 
-    // === COCKPIT INTERIOR (SHOWN IN COCKPIT & WIDE VIEWS) ===
+    // === COCKPIT INTERIOR + INTERACTIVE 3D CONSOLE BUTTONS ===
     this.cockpitOnlyGroup = new THREE.Group();
     this.carRig.add(this.cockpitOnlyGroup);
 
@@ -361,7 +303,6 @@ export class DrivingWorld {
     bezel.rotation.x = -0.14;
     this.cockpitOnlyGroup.add(bezel);
 
-    // Live Digital Instrument Cluster (MPH + RPM + Ackermann + 4-Corner Suspension + Radar Map)
     this.dashCanvas = document.createElement('canvas');
     this.dashCanvas.width = 512;
     this.dashCanvas.height = 192;
@@ -389,17 +330,126 @@ export class DrivingWorld {
     roofHeader.position.set(0, 1.10, -0.32);
     this.cockpitOnlyGroup.add(leftPillar, rightPillar, roofHeader);
 
-    // Side mirrors
     for (const sx of [-0.90, 0.90]) {
       const housing = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.095, 0.07), bodyPaintMat);
       housing.position.set(sx, 0.52, -0.68);
       this.carRig.add(housing);
     }
 
-    // 900° Interactive Steering Wheel
+    this._buildCockpitConsoleButtons(trimMat);
     this._buildSteeringWheel();
     this._applyCameraMode();
     this._renderDashboard({ wheelAngleDeg: 0, flDeg: 0, frDeg: 0, activeSource: 'CENTER' });
+  }
+
+  /**
+   * Builds real interactive 3D Gear & Flip-Upright buttons on the inside center console
+   * (directly pressable by reaching with your open hand in Camera mode OR clicking with mouse!).
+   */
+  _buildCockpitConsoleButtons(trimMat) {
+    this.consoleGroup = new THREE.Group();
+    // Mounted clearly visible & fully uncropped right beside the steering wheel, angled toward the driver!
+    this.consoleGroup.position.set(0.32, 0.49, -0.50);
+    this.consoleGroup.rotation.set(-0.20, -0.26, 0, 'YXZ');
+    this.cockpitOnlyGroup.add(this.consoleGroup);
+
+    const backing = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.03), trimMat);
+    backing.position.set(0, 0, -0.015);
+    this.consoleGroup.add(backing);
+
+    const specs = [
+      { id: 'gear-D',    label: 'D',    x: -0.072, y:  0.062, w: 0.062, h: 0.044, color: '#059669', action: () => this.setDriveMode('D') },
+      { id: 'gear-N',    label: 'N',    x:  0.000, y:  0.062, w: 0.062, h: 0.044, color: '#475569', action: () => this.setDriveMode('N') },
+      { id: 'gear-R',    label: 'R',    x:  0.072, y:  0.062, w: 0.062, h: 0.044, color: '#d97706', action: () => this.setDriveMode('R') },
+      { id: 'gear-down', label: 'G-',   x: -0.048, y:  0.004, w: 0.088, h: 0.044, color: '#0284c7', action: () => this.shiftGear(-1) },
+      { id: 'gear-up',   label: 'G+',   x:  0.048, y:  0.004, w: 0.088, h: 0.044, color: '#0284c7', action: () => this.shiftGear(1) },
+      { id: 'flip-up',   label: 'FLIP', x:  0.000, y: -0.064, w: 0.195, h: 0.054, color: '#dc2626', action: () => this.flipUpright() },
+    ];
+
+    for (const s of specs) {
+      const tex = createButtonLabelTexture(s.label, s.color);
+      const mat = new THREE.MeshStandardMaterial({
+        map: tex,
+        emissive: new THREE.Color(s.color),
+        emissiveIntensity: 0.35,
+        roughness: 0.35,
+        metalness: 0.2,
+      });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(s.w, s.h, 0.022), mat);
+      mesh.position.set(s.x, s.y, 0.011);
+      mesh.userData.cockpitBtnId = s.id;
+      this.consoleGroup.add(mesh);
+
+      this.cockpitButtons.push({
+        ...s,
+        mesh,
+        mat,
+        baseZ: 0.011,
+        pressAnim: 0,
+      });
+    }
+  }
+
+  _bindCanvasClick() {
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (!this.active || this.getViewMode() === 'chase') return;
+      const rect = this.canvas.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1
+      );
+      this._raycaster.setFromCamera(ndc, this.camera);
+      const hits = this._raycaster.intersectObjects(this.cockpitButtons.map((b) => b.mesh), false);
+      if (hits.length > 0) {
+        const btn = this.cockpitButtons.find((b) => b.mesh === hits[0].object);
+        if (btn) this._triggerCockpitButton(btn);
+      }
+    });
+  }
+
+  _triggerCockpitButton(btn) {
+    btn.pressAnim = 1.0;
+    btn.action();
+  }
+
+  _updateCockpitButtons(dt, leftHand, rightHand, leftFree, rightFree) {
+    const now = performance.now();
+    const probePts = [];
+    if (leftFree && leftHand.visible) {
+      probePts.push(leftHand.getIndexTipWorldPosition());
+    }
+    if (rightFree && rightHand.visible) {
+      probePts.push(rightHand.getIndexTipWorldPosition());
+    }
+
+    const pulse = 0.55 + 0.45 * Math.sin(now * 0.012);
+    const activeMode = this.physics.driveMode;
+
+    for (const btn of this.cockpitButtons) {
+      // Animate press depression & glow
+      if (btn.pressAnim > 0) btn.pressAnim = Math.max(0, btn.pressAnim - dt * 5.0);
+      btn.mesh.position.z = btn.baseZ - btn.pressAnim * 0.01;
+
+      // Highlight currently engaged gear button & pulse FLIP UP button when flipped!
+      let targetEmissive = 0.28;
+      if (btn.id === `gear-${activeMode}`) targetEmissive = 1.05;
+      if (btn.id === 'flip-up' && this.physics.isFlipped) targetEmissive = 0.45 + pulse * 1.4;
+      if (btn.pressAnim > 0.1) targetEmissive = 1.6;
+      btn.mat.emissiveIntensity = targetEmissive;
+
+      // Open-hand fingertip touch trigger!
+      if (probePts.length > 0 && now - this._lastTouchAt > 360) {
+        const btnWorld = new THREE.Vector3();
+        btn.mesh.getWorldPosition(btnWorld);
+        for (const pt of probePts) {
+          if (pt.distanceTo(btnWorld) < 0.068) {
+            this._lastTouchAt = now;
+            this._triggerCockpitButton(btn);
+            break;
+          }
+        }
+      }
+    }
   }
 
   _buildSteeringWheel() {
@@ -460,12 +510,11 @@ export class DrivingWorld {
   }
 
   registerHand(handId, handRig) {
-    // Attach hands inside cockpitOnlyGroup so they disappear cleanly in Chase Cam and stay local in Cockpit!
     this.cockpitOnlyGroup.add(handRig.root);
     handRig.guideGroup.visible = false;
   }
 
-  _poseHandOnWheelRim(handRig, side, rimAngle, visualWheelRotZ) {
+  _poseHandOnWheelRim(handRig, side, rimAngle, visualWheelRotZ, curlLevel = 0.88) {
     const localRimPos = new THREE.Vector3(
       Math.cos(rimAngle) * WHEEL_RADIUS,
       Math.sin(rimAngle) * WHEEL_RADIUS,
@@ -498,12 +547,13 @@ export class DrivingWorld {
     );
     const rigQuat = wheelRot.clone().multiply(new THREE.Quaternion().setFromEuler(localHandEuler));
 
+    const c = THREE.MathUtils.clamp(curlLevel, 0.45, 1.0);
     handRig.setTarget({
       visible: true,
       position: rigPos,
       quaternion: rigQuat,
-      curls: [0.72, 0.88, 0.9, 0.88, 0.84],
-      grip: 0.9,
+      curls: [c * 0.85, c, c, c, c * 0.95],
+      grip: c,
       pinch: 0.5,
     });
   }
@@ -513,14 +563,11 @@ export class DrivingWorld {
     this.carRig.quaternion.copy(this.physics.quaternion);
     this.carRig.updateMatrixWorld(true);
 
-    // Sync all 4 independent wheel visuals (compression height, Ackermann steer angle, spin!)
     for (let i = 0; i < 4; i++) {
       const w = this.physics.wheels[i];
       const vis = this.wheelVisuals[i];
       vis.steerPivot.position.set(w.localMount.x, w.hubLocalY, w.localMount.z);
-      // Steering sign: +steerRad = CW right turn -> negative Three.js Y rotation!
       vis.steerPivot.rotation.y = -w.steerRad;
-      // Forward spin (+omega) rolls wheel forward (-X rotation in Three.js!)
       vis.spinGroup.rotation.x = -w.spinAngle;
     }
   }
@@ -534,7 +581,8 @@ export class DrivingWorld {
       gyroEnabled = false,
       keyboardSteer = 0,
       cameraSteerDeg = null,
-      cameraActive = false,
+      cameraHoldingLeft = false,
+      cameraHoldingRight = false,
       leftCurlPreview = 0.85,
       rightCurlPreview = 0.85,
       throttle = 0,
@@ -542,26 +590,12 @@ export class DrivingWorld {
       handbrake = false,
     } = driveInputs;
 
-    let leftState = 'open';
-    let rightState = 'open';
-    let anyGrabbing = false;
-    let anyHovering = false;
-    let cameraWheelDeg = null;
+    const cameraHoldingAny = mode === 'camera' && (cameraHoldingLeft || cameraHoldingRight);
+    const cameraWheelDeg = cameraHoldingAny ? THREE.MathUtils.clamp(cameraSteerDeg ?? 0, -450, 450) : null;
 
-    // Visual Three.js rotation around +Z: negative wheelAngleDeg (CCW left) -> positive rotation.z!
-    let visualWheelRotZ = -THREE.MathUtils.degToRad(this.steering.wheelAngleDeg);
-
-    // === REACTIVE CAMERA-BASED VIRTUAL STEERING WHEEL ===
-    if (mode === 'camera' && cameraActive && cameraSteerDeg !== null) {
-      cameraWheelDeg = THREE.MathUtils.clamp(cameraSteerDeg, -450, 450);
-      anyGrabbing = true;
-      leftState = brake > 0.1 ? 'grabbing' : 'steering';
-      rightState = throttle > 0.1 ? 'grabbing' : 'steering';
-    }
-
-    // === FIXED 120 Hz NEWTONIAN RIGID-BODY & STEERING ACCUMULATOR ===
+    // === FIXED 120 Hz NEWTONIAN PHYSICS & STEERING ACCUMULATOR ===
     let effThrottle = throttle;
-    if (this.autoCruise && throttle < 0.05 && brake < 0.05 && !handbrake) {
+    if (this.autoCruise && throttle < 0.05 && brake < 0.05 && !handbrake && !this.physics.isFlipped) {
       if (this.physics.forwardSpeedMps < this.cruiseTargetMps) {
         effThrottle = THREE.MathUtils.clamp((this.cruiseTargetMps - this.physics.forwardSpeedMps) * 0.22, 0, 0.65);
       }
@@ -582,7 +616,7 @@ export class DrivingWorld {
 
     while (this._physAccumulator >= PHYS_DT) {
       steerOut = this.steering.step(PHYS_DT, {
-        mode: mode === 'camera' && cameraWheelDeg === null ? 'free' : mode,
+        mode: mode === 'camera' && !cameraHoldingAny ? 'free' : mode,
         gyroTiltDeg,
         gyroEnabled,
         rawStick,
@@ -602,50 +636,56 @@ export class DrivingWorld {
       this._physAccumulator -= PHYS_DT;
     }
 
-    // Update wheel mesh & brake lights
-    visualWheelRotZ = -steerOut.wheelAngleRad;
+    const visualWheelRotZ = -steerOut.wheelAngleRad;
     this.wheelGroup.rotation.z = visualWheelRotZ;
     this.brakeLightMat.emissiveIntensity = brake > 0.05 || handbrake ? 2.6 : 0.45;
 
-    // Pose 5-finger hands ergonomically on the 900° steering wheel (reflects live grip curl in Camera mode too!)
-    const lockHandsOnWheel = mode !== 'camera' || cameraActive;
-    if (lockHandsOnWheel) {
-      anyGrabbing = true;
-      this._poseHandOnWheelRim(leftHand, 'left', Math.PI - 0.12, visualWheelRotZ);
-      this._poseHandOnWheelRim(rightHand, 'right', 0.12, visualWheelRotZ);
-      if (mode === 'camera') {
-        const lc = THREE.MathUtils.clamp(0.35 + leftCurlPreview * 0.65, 0.3, 1.0);
-        const rc = THREE.MathUtils.clamp(0.35 + rightCurlPreview * 0.65, 0.3, 1.0);
-        leftHand.setTarget({ curls: [lc * 0.85, lc, lc, lc, lc * 0.95], grip: leftCurlPreview });
-        rightHand.setTarget({ curls: [rc * 0.85, rc, rc, rc, rc * 0.95], grip: rightCurlPreview });
-      }
-      leftHand.update(clampedDt, 32);
-      rightHand.update(clampedDt, 32);
-      leftHand.setInteractionState(leftState === 'open' ? 'steering' : leftState, null);
-      rightHand.setInteractionState(rightState === 'open' ? 'steering' : rightState, null);
+    // === PER-HAND WHEEL ATTACHMENT vs OPEN-HAND RELEASE ===
+    let leftState = 'open';
+    let rightState = 'open';
 
+    const lockLeft = mode !== 'camera' || cameraHoldingLeft;
+    const lockRight = mode !== 'camera' || cameraHoldingRight;
+
+    if (lockLeft) {
+      this._poseHandOnWheelRim(leftHand, 'left', Math.PI - 0.12, visualWheelRotZ, mode === 'camera' ? 0.55 + leftCurlPreview * 0.45 : 0.88);
+      leftHand.update(clampedDt, 32);
+      leftState = brake > 0.12 && mode === 'camera' ? 'grabbing' : 'steering';
       this.gripMarkers.left.position.set(Math.cos(Math.PI - 0.12) * WHEEL_RADIUS, Math.sin(Math.PI - 0.12) * WHEEL_RADIUS, 0.015);
-      this.gripMarkers.right.position.set(Math.cos(0.12) * WHEEL_RADIUS, Math.sin(0.12) * WHEEL_RADIUS, 0.015);
-      this.gripMarkers.left.material.opacity = brake > 0.1 ? 0.95 : 0.6;
-      this.gripMarkers.right.material.opacity = throttle > 0.1 ? 0.95 : 0.6;
-      if (mode !== 'camera') {
-        leftState = 'steering';
-        rightState = 'steering';
-      }
+      this.gripMarkers.left.material.opacity = 0.72;
     } else {
+      // OPEN HAND: released from steering wheel! Follows real 5-finger open pose freely in cockpit!
+      leftHand.update(clampedDt, 20);
+      leftState = 'open';
       this.gripMarkers.left.material.opacity = 0;
+    }
+
+    if (lockRight) {
+      this._poseHandOnWheelRim(rightHand, 'right', 0.12, visualWheelRotZ, mode === 'camera' ? 0.55 + rightCurlPreview * 0.45 : 0.88);
+      rightHand.update(clampedDt, 32);
+      rightState = throttle > 0.12 && mode === 'camera' ? 'grabbing' : 'steering';
+      this.gripMarkers.right.position.set(Math.cos(0.12) * WHEEL_RADIUS, Math.sin(0.12) * WHEEL_RADIUS, 0.015);
+      this.gripMarkers.right.material.opacity = 0.72;
+    } else {
+      // OPEN HAND: released from steering wheel! Can stretch all 5 fingers OR press 3D console buttons!
+      rightHand.update(clampedDt, 20);
+      rightState = 'open';
       this.gripMarkers.right.material.opacity = 0;
     }
 
-    this.rimGlowMat.color.set(anyGrabbing ? '#34d399' : anyHovering ? '#e0f2fe' : '#38bdf8');
-    this.rimGlowMat.opacity = anyGrabbing ? 0.72 : anyHovering ? 0.55 : 0.24;
+    leftHand.setInteractionState(leftState, null);
+    rightHand.setInteractionState(rightState, null);
 
-    // Sync intact 3D vehicle body, 4 suspension wheels, tire smoke & knockable cones
+    const anyHolding = lockLeft || lockRight;
+    this.rimGlowMat.color.set(anyHolding ? '#34d399' : '#38bdf8');
+    this.rimGlowMat.opacity = anyHolding ? 0.72 : 0.24;
+
+    // Sync intact 3D vehicle body, 4 suspension wheels, 3D cockpit console buttons & cones (ZERO smoke!)
     this._syncVisualsFromPhysics();
-    this._updateTireSmoke(clampedDt);
+    this._updateCockpitButtons(clampedDt, leftHand, rightHand, !lockLeft, !lockRight);
     this.facility.updateCones(clampedDt, this.physics.position, this.physics.velocity);
 
-    // Loop-safe Chase Cam: follows upright on ground, smoothly follows chassisUp through 360° vertical loops!
+    // Loop-safe Chase Cam
     if (this.getViewMode() === 'chase') {
       const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.physics.quaternion);
       const carUp = new THREE.Vector3(0, 1, 0).applyQuaternion(this.physics.quaternion);
@@ -658,8 +698,8 @@ export class DrivingWorld {
 
       const desiredPos = this.physics.position
         .clone()
-        .addScaledVector(fwd, -6.4)
-        .addScaledVector(targetUp, 2.35);
+        .addScaledVector(fwd, -6.5)
+        .addScaledVector(targetUp, 2.4);
       const desiredLook = this.physics.position
         .clone()
         .addScaledVector(fwd, 3.4)
@@ -685,6 +725,7 @@ export class DrivingWorld {
       rightState,
       mph,
       gear,
+      driveMode: this.physics.driveMode,
       wheelDeg: Math.round(steerOut.wheelAngleDeg),
       flDeg: Number(steerOut.flDeg.toFixed(1)),
       frDeg: Number(steerOut.frDeg.toFixed(1)),
@@ -693,23 +734,25 @@ export class DrivingWorld {
       mu: Number(this.physics.currentMu.toFixed(2)),
       airborne: this.physics.airborneCount === 4,
       onLoop: this.physics.onLoop,
+      isFlipped: this.physics.isFlipped,
     };
   }
 
-  _renderDashboard(steerOut, mph = 0, gear = 'N', throttle = 0, brake = 0) {
+  _renderDashboard(steerOut, mph = 0, gear = 'D1', throttle = 0, brake = 0) {
     const ctx = this.dashCtx;
     const w = this.dashCanvas.width;
     const h = this.dashCanvas.height;
 
-    ctx.fillStyle = this.physics.wallHitTimer > 0 ? '#2b1218' : '#090f1d';
+    const alertBg = this.physics.isFlipped || this.physics.wallHitTimer > 0;
+    ctx.fillStyle = alertBg ? '#2b1218' : '#090f1d';
     ctx.fillRect(0, 0, w, h);
 
-    ctx.strokeStyle = this.physics.wallHitTimer > 0 ? '#f59e0b' : '#1e3a5f';
+    ctx.strokeStyle = this.physics.isFlipped ? '#ef4444' : this.physics.wallHitTimer > 0 ? '#f59e0b' : '#1e3a5f';
     ctx.lineWidth = 4;
     ctx.strokeRect(4, 4, w - 8, h - 8);
 
-    // RPM Bar across top
-    const rpmFrac = THREE.MathUtils.clamp((this.physics.engineRpm - 850) / 6350, 0, 1);
+    // RPM bar across top
+    const rpmFrac = THREE.MathUtils.clamp((this.physics.engineRpm - 850) / 6550, 0, 1);
     for (let i = 0; i < 24; i++) {
       const on = i / 24 < rpmFrac;
       const col = i > 19 ? '#ef4444' : i > 14 ? '#f59e0b' : '#38bdf8';
@@ -717,22 +760,26 @@ export class DrivingWorld {
       ctx.fillRect(28 + i * 19, 14, 14, 18);
     }
 
-    // Center Digital Speedometer + Ackermann Readout
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '800 66px "SF Mono", Menlo, monospace';
+    // Center Digital Speedometer + Flip Alert
+    ctx.fillStyle = this.physics.isFlipped ? '#fca5a5' : '#f8fafc';
+    ctx.font = '800 64px "SF Mono", Menlo, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(mph).padStart(2, '0'), w / 2, 88);
+    ctx.fillText(this.physics.isFlipped ? 'FLIP' : String(mph).padStart(2, '0'), w / 2, 86);
 
     ctx.fillStyle = '#38bdf8';
     ctx.font = '700 15px "SF Mono", Menlo, monospace';
-    ctx.fillText(`MPH · GEAR ${gear} · ${Math.round(steerOut.wheelAngleDeg)}°`, w / 2, 134);
+    ctx.fillText(
+      this.physics.isFlipped ? 'PRESS FLIP UP BUTTON' : `MPH · ${gear} · SW ${Math.round(steerOut.wheelAngleDeg)}°`,
+      w / 2,
+      134
+    );
 
     ctx.fillStyle = '#94a3b8';
     ctx.font = '600 12px "SF Mono", Menlo, monospace';
     ctx.fillText(`FL ${steerOut.flDeg.toFixed(1)}° / FR ${steerOut.frDeg.toFixed(1)}° · μ ${this.physics.currentMu.toFixed(2)}`, w / 2, 160);
 
-    // Tiny live GAS (green) & BRAKE (red) bars flanking center speedo
+    // Live GAS (green) & BRAKE (red) bars
     const pedH = 66;
     ctx.fillStyle = 'rgba(30, 41, 59, 0.85)';
     ctx.fillRect(156, 62, 10, pedH);
@@ -742,7 +789,7 @@ export class DrivingWorld {
     ctx.fillStyle = '#34d399';
     ctx.fillRect(w - 166, 62 + pedH * (1 - throttle), 10, pedH * throttle);
 
-    // Left: Open Proving Ground Facility Radar Map
+    // Left: 900m Organized Proving-Ground Radar Map
     const mapCx = 82;
     const mapCy = 110;
     const mapR = 54;
@@ -757,31 +804,42 @@ export class DrivingWorld {
       mapCy + (wz / FACILITY_HALF_SIZE) * (mapR - 4),
     ];
 
-    // Wet skidpad circle (cyan), banked bowl (amber), ramps (slate)
+    // Draw organized highway grid lines on radar
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+    ctx.lineWidth = 2;
+    const [rl, rt] = toMap(-375, -370);
+    const [rr, rb] = toMap(375, 370);
+    ctx.strokeRect(rl, rt, rr - rl, rb - rt);
+    const [cx0, cy0] = toMap(0, -370);
+    const [, cy1] = toMap(0, 370);
+    ctx.beginPath(); ctx.moveTo(cx0, cy0); ctx.lineTo(cx0, cy1); ctx.stroke();
+    const [ex0] = toMap(155, 0);
+    ctx.beginPath(); ctx.moveTo(ex0, cy0); ctx.lineTo(ex0, cy1); ctx.stroke();
+
+    // Wet skidpad (cyan), banked bowl (amber), Twin Loops (glowing circles)
     const [wpx, wpz] = toMap(this.facility.wetPad.cx, this.facility.wetPad.cz);
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.32)';
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
     ctx.beginPath();
     ctx.arc(wpx, wpz, (this.facility.wetPad.radius / FACILITY_HALF_SIZE) * mapR, 0, Math.PI * 2);
     ctx.fill();
 
     const [bbx, bbz] = toMap(this.facility.bankedBowl.cx, this.facility.bankedBowl.cz);
-    ctx.strokeStyle = 'rgba(245, 158, 11, 0.7)';
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.72)';
+    ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.arc(bbx, bbz, ((this.facility.bankedBowl.rInner + this.facility.bankedBowl.rOuter) * 0.5 / FACILITY_HALF_SIZE) * mapR, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Loop-de-Loop markers on proving-ground radar (bright cyan & amber rings)
     for (const lp of this.facility.loops) {
       const [lx, lz] = toMap(lp.entryX + lp.shiftX * 0.5, lp.centerZ);
       ctx.strokeStyle = lp.accent;
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.arc(lx, lz, 4.5, 0, Math.PI * 2);
+      ctx.arc(lx, lz, 4, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    // Live Car Position & Heading Arrow
+    // Live Player Car Heading Arrow
     const [cx, cz] = toMap(this.physics.position.x, this.physics.position.z);
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.physics.quaternion);
     const ang = Math.atan2(fwd.z, fwd.x);
@@ -790,14 +848,12 @@ export class DrivingWorld {
     ctx.rotate(ang);
     ctx.fillStyle = '#34d399';
     ctx.beginPath();
-    ctx.moveTo(7, 0);
-    ctx.lineTo(-5, -4);
-    ctx.lineTo(-5, 4);
+    ctx.moveTo(7, 0); ctx.lineTo(-5, -4); ctx.lineTo(-5, 4);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
 
-    // Right: 4-Corner Suspension Load & Weight-Transfer Telemetry Bars (FL, FR, RL, RR)
+    // Right: 4-Corner Suspension Load Bars
     const boxX = w - 134;
     ctx.fillStyle = '#94a3b8';
     ctx.font = '700 11px "SF Mono", Menlo, monospace';

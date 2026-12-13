@@ -65,8 +65,9 @@
     </div>
 
     <div id="actions-driving" class="top-actions hidden">
+      <button id="btn-flip-car" class="action-btn" title="Flip car upright where it stopped (U / Cockpit FLIP btn)">Flip Up</button>
       <button id="btn-cruise" class="action-btn" title="Toggle Auto-Cruise (C)">Cruise: OFF</button>
-      <button id="btn-reset-car" class="action-btn" title="Reset car to proving ground pad (R)">Reset Car</button>
+      <button id="btn-reset-car" class="action-btn" title="Reset car to main highway spawn (R)">Reset Car</button>
       <button id="btn-drive-cam" class="action-btn" title="Cycle Cockpit / Wide / Chase Cam">View: Cockpit</button>
     </div>
   </header>
@@ -138,8 +139,8 @@
           <label class="field">
             <span>Camera Gas / Brake Gesture</span>
             <select id="select-cam-pedals">
-              <option value="grip" selected>Hand Grip (R Fist=Gas · L Fist=Brake · Both=Drift)</option>
-              <option value="depth">Depth Push/Pull (Forward=Gas · Back=Brake)</option>
+              <option value="grip" selected>Hand Grip (Close Hand=Hold Wheel · R=Gas · L=Brake)</option>
+              <option value="depth">Depth Push/Pull (Close Hand=Hold Wheel · Fwd=Gas · Back=Brake)</option>
             </select>
           </label>
           <label class="field">
@@ -378,10 +379,11 @@
             </div>
             <div class="key-meta">
               <span><kbd data-key="Space">Space</kbd> Handbrake</span>
-              <span>Arrow Keys also steer &amp; drive</span>
+              <span><kbd data-key="KeyU">U</kbd> Flip Up</span>
+              <span><kbd data-key="BracketLeft">[</kbd><kbd data-key="BracketRight">]</kbd> Gear -/+</span>
             </div>
           </div>
-          <p class="tip">Both 5-finger hands grip and rotate the steering wheel in sync as you drive.</p>
+          <p class="tip">Click or touch the inside 3D cockpit console buttons (D / N / R / G- / G+ / FLIP) anytime.</p>
         </div>
       </section>
     </div>
