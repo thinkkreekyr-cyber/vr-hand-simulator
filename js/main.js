@@ -18,6 +18,7 @@ const envCardButtons = Array.from(document.querySelectorAll('[data-select-env]')
 // Top-bar environment & mode switchers
 const envButtons = Array.from(document.querySelectorAll('.env-btn'));
 const modeButtons = Array.from(document.querySelectorAll('.mode-btn'));
+const btnCamMode = document.getElementById('btn-cam-mode');
 const modePanels = {
   camera: document.getElementById('panel-camera'),
   switch: document.getElementById('panel-switch'),
@@ -25,6 +26,22 @@ const modePanels = {
 };
 const panelBody = document.getElementById('panel-body');
 const collapseBtn = document.getElementById('btn-collapse');
+
+// Driving District & Mystical Reassembly UI
+const drivingDistrictBox = document.getElementById('driving-district-box');
+const selectDistrict = document.getElementById('select-district');
+const btnReassemble = document.getElementById('btn-reassemble');
+const btnHeadlights = document.getElementById('btn-headlights');
+const partsStatusBadge = document.getElementById('parts-status-badge');
+const worldEventToast = document.getElementById('world-event-toast');
+
+// Sandbox Sandwich Kitchen UI
+const sandwichOrderCard = document.getElementById('sandwich-order-card');
+const sandwichOrderTitle = document.getElementById('sandwich-order-title');
+const sandwichServedCount = document.getElementById('sandwich-served-count');
+const sandwichLayerList = document.getElementById('sandwich-layer-list');
+const btnServeSandwich = document.getElementById('btn-serve-sandwich');
+const btnResetSandwich = document.getElementById('btn-reset-sandwich');
 
 // Context-aware top actions
 const actionsWorkbench = document.getElementById('actions-workbench');
@@ -94,6 +111,7 @@ const selectMount2 = document.getElementById('select-mount2');
 const chkDualCam = document.getElementById('chk-dual-cam');
 const chkHandRot = document.getElementById('chk-hand-rot');
 const chkMirror = document.getElementById('chk-mirror');
+const chkPinchOrbit = document.getElementById('chk-pinch-orbit');
 const chkInvertDepth = document.getElementById('chk-invert-depth');
 const chkSwapHands = document.getElementById('chk-swap-hands');
 const chkInvertZ = document.getElementById('chk-invert-z');
@@ -113,16 +131,6 @@ const camRotR = document.getElementById('cam-rot-r');
 const camSplayL = document.getElementById('cam-splay-l');
 const camSplayR = document.getElementById('cam-splay-r');
 const camEnvTip = document.getElementById('cam-env-tip');
-const camDrivingBox = document.getElementById('cam-driving-box');
-const selectCamPedals = document.getElementById('select-cam-pedals');
-const btnCalDepth = document.getElementById('btn-cal-depth');
-const rangeCamSteer = document.getElementById('range-cam-steer');
-const camBrkPct = document.getElementById('cam-brk-pct');
-const camGasPct = document.getElementById('cam-gas-pct');
-const depthPedalZone = document.getElementById('depth-pedal-zone');
-const depthPedalNeedle = document.getElementById('depth-pedal-needle');
-const barCamGas = document.getElementById('bar-cam-gas');
-const barCamBrk = document.getElementById('bar-cam-brk');
 const barsL = Array.from(document.querySelectorAll('#bars-l span'));
 const barsR = Array.from(document.querySelectorAll('#bars-r span'));
 
@@ -161,11 +169,32 @@ const hudViewHint = document.getElementById('hud-view-hint');
 const hudFps = document.getElementById('hud-fps');
 
 let activeMode = 'camera';
-let camPedalMode = 'depth'; // 'depth' (default Z-Depth Push/Pull) | 'grip'
-let camSteerGain = 1.5;
-let camNeutralDepth = 0.48;
-let cockpitSpeedoEnabled = false; // Auto-ON in Chase View; user-toggleable in Cockpit/Wide
-const camHoldState = { left: false, right: false };
+let cockpitSpeedoEnabled = false;
+let toastTimer = null;
+let lastSandwichSig = '';
+
+function showWorldToast(text, borderHex = '#fbbf24') {
+  worldEventToast.textContent = text;
+  worldEventToast.style.borderColor = borderHex;
+  worldEventToast.classList.remove('hidden');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => worldEventToast.classList.add('hidden'), 4200);
+}
+
+function updateSandwichHud() {
+  if (envManager.activeEnvId !== 'workbench') return;
+  const st = envManager.workbench.getSandwichStatus();
+  const sig = `${st.orderName}:${st.ordersServed}:${st.complete}:${st.layers.map((l) => l.done ? '1' : '0').join('')}`;
+  if (sig === lastSandwichSig) return;
+  lastSandwichSig = sig;
+
+  sandwichOrderTitle.textContent = st.complete ? `READY! ${st.orderName}` : `Order: ${st.orderName}`;
+  sandwichServedCount.textContent = `Served: ${st.ordersServed}`;
+  btnServeSandwich.disabled = !st.complete;
+  sandwichLayerList.innerHTML = st.layers
+    .map((l, idx) => `<li class="${l.done ? 'done' : ''}"><span>${idx + 1}. ${l.label}</span><span>${l.done ? '✓' : '○'}</span></li>`)
+    .join('');
+}
 
 function setMenuVisible(visible) {
   envMenuOverlay.classList.toggle('hidden', !visible);
@@ -271,7 +300,7 @@ function updateChaseSpeedoHud(d) {
 
   hudWeightVal.textContent = `${d.weightLbs.toLocaleString()} lb / ${d.massKg.toLocaleString()} kg`;
   hudSteerVal.textContent = `SW ${d.wheelDeg}° · TIRE ${d.centerTireDeg.toFixed(1)}°`;
-  hudZoneBadge.textContent = d.isFlipped ? 'FLIPPED! PRESS R / FLIP' : d.onLoop ? '360° LOOP (μ 1.50)' : d.zone;
+  hudZoneBadge.textContent = d.isFlipped ? 'FLIPPED! PRESS R / FLIP' : d.onLoop ? `${d.zone} (μ ${d.muSurface.toFixed(2)})` : d.zone;
   hudMuBadge.textContent = `μ ${d.muSurface.toFixed(2)} × ${d.muTire.toFixed(2)} = ${d.muTotal.toFixed(2)}`;
 }
 
@@ -329,132 +358,21 @@ function syncCustomsUiFromState(c) {
   custTint.value = tintPct;
   document.getElementById('val-tint').textContent = `${tintPct}%`;
   custNeonOn.checked = Boolean(c.underglowEnabled);
+
+  // Live Build Dynamics Summary (Power-to-Weight, Rollover Static Stability Factor, Peak Super-Grip μ)
+  const peakHp = 480 * (1.0 + (c.turboMaxPsi / 45.0) * 2.5);
+  const tons = (c.weightLbs * 0.45359237) / 1000;
+  const hpPerTon = Math.round(peakHp / Math.max(0.2, tons));
+  const effCom = Math.max(0.22, 0.54 + envManager.driving.physics.effectiveComY);
+  const ssf = (envManager.driving.physics.trackWidth / (2 * effCom)).toFixed(2);
+  document.getElementById('cust-hp-ton').textContent = `${hpPerTon} HP/t`;
+  document.getElementById('cust-ssf-g').textContent = `${ssf} G`;
+  document.getElementById('cust-peak-mu').textContent = `${(10.0 * c.tireGripMult).toFixed(1)} μ`;
 }
 
 function applyCustomsUpdate(partial) {
   envManager.driving.applyCustoms(partial);
   syncCustomsUiFromState(envManager.driving.getCustoms());
-}
-
-function updateDepthPedalHud(throttle, brake, depthOffsetNorm = 0) {
-  const gPct = Math.round(throttle * 100);
-  const bPct = Math.round(brake * 100);
-  camGasPct.textContent = `${gPct}%`;
-  camBrkPct.textContent = `${bPct}%`;
-  barCamGas.style.width = `${gPct}%`;
-  barCamBrk.style.width = `${bPct}%`;
-
-  // Map [-1 (full brake), +1 (full throttle)] onto [4%, 96%] needle position
-  const signed = gPct > 0 ? throttle : bPct > 0 ? -brake : Math.max(-0.2, Math.min(0.2, depthOffsetNorm * 2.5));
-  const needleLeft = 50 + signed * 46;
-  depthPedalNeedle.style.left = `${needleLeft.toFixed(1)}%`;
-
-  if (gPct > 2) {
-    depthPedalZone.textContent = `THROTTLE ${gPct}%`;
-    depthPedalZone.style.color = '#6ee7b7';
-  } else if (bPct > 2) {
-    depthPedalZone.textContent = `BRAKE ${bPct}%`;
-    depthPedalZone.style.color = '#fca5a5';
-  } else {
-    depthPedalZone.textContent = 'NEUTRAL';
-    depthPedalZone.style.color = '#94a3b8';
-  }
-}
-
-function computeCameraDriving(tracked) {
-  const L = tracked.left;
-  const R = tracked.right;
-  const hasL = L.detected;
-  const hasR = R.detected;
-
-  // Hysteresis grasp & release per hand:
-  //   - Closed Grip (> 45% mean 5-finger curl): snaps onto steering wheel rim
-  //   - Open Hand (< 25% mean 5-finger curl): immediately releases wheel, fingers spread open freely
-  if (!hasL) {
-    camHoldState.left = false;
-  } else {
-    const flexL = typeof L.meanFlex === 'number' ? L.meanFlex : L.grip;
-    if (!camHoldState.left && flexL > 0.45) camHoldState.left = true;
-    else if (camHoldState.left && flexL < 0.25) camHoldState.left = false;
-  }
-
-  if (!hasR) {
-    camHoldState.right = false;
-  } else {
-    const flexR = typeof R.meanFlex === 'number' ? R.meanFlex : R.grip;
-    if (!camHoldState.right && flexR > 0.45) camHoldState.right = true;
-    else if (camHoldState.right && flexR < 0.25) camHoldState.right = false;
-  }
-
-  if (!hasL && !hasR) {
-    return { active: false, holdingLeft: false, holdingRight: false, steerDeg: null, throttle: 0, brake: 0, handbrake: false, depthOffsetNorm: 0 };
-  }
-
-  const holdingLeft = camHoldState.left;
-  const holdingRight = camHoldState.right;
-
-  // 1. Immediate 1:1 Reactive Virtual Steering Wheel (only drives wheel while at least one hand grips rim)
-  let steerDeg = null;
-  if (holdingLeft || holdingRight) {
-    let rawTurnDeg = 0;
-    if (holdingLeft && holdingRight) {
-      const dy = L.position.y - R.position.y;
-      const dx = Math.max(0.10, R.position.x - L.position.x);
-      const twoHandDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
-      const wristRollDeg = -(L.eulerDeg.forearmRoll + R.eulerDeg.forearmRoll) * 0.5;
-      rawTurnDeg = twoHandDeg * 0.85 + wristRollDeg * 0.35;
-    } else {
-      const h = holdingRight ? R : L;
-      const rollDeg = -h.eulerDeg.forearmRoll;
-      const xDeg = h.position.x * 115;
-      rawTurnDeg = rollDeg * 0.72 + xDeg * 0.55;
-    }
-
-    const maxHandDeg = 48.0 / camSteerGain;
-    steerDeg = 0;
-    if (Math.abs(rawTurnDeg) > 2.0) {
-      const norm = Math.min(1, (Math.abs(rawTurnDeg) - 2.0) / Math.max(8, maxHandDeg - 2.0));
-      const x = Math.sign(rawTurnDeg) * norm;
-      steerDeg = 450.0 * (0.30 * x * x * x + 0.70 * x);
-    }
-  }
-
-  // 2. Camera-Based Throttle & Brake Control (Hands-Only Driving)
-  let throttle = 0;
-  let brake = 0;
-  let handbrake = false;
-  let depthOffsetNorm = 0;
-
-  if (camPedalMode === 'depth') {
-    const activeHands = [];
-    if (holdingLeft) activeHands.push(L.depthNorm);
-    if (holdingRight) activeHands.push(R.depthNorm);
-    if (activeHands.length > 0) {
-      const avgDepth = activeHands.reduce((a, b) => a + b, 0) / activeHands.length;
-      const dz = 0.065; // Neutral coasting deadzone around calibrated plane
-      depthOffsetNorm = avgDepth - camNeutralDepth;
-      if (depthOffsetNorm > dz) {
-        throttle = Math.max(0, Math.min(1, (depthOffsetNorm - dz) / 0.28));
-      } else if (depthOffsetNorm < -dz) {
-        brake = Math.max(0, Math.min(1, (-depthOffsetNorm - dz) / 0.26));
-      }
-    }
-    handbrake = holdingLeft && holdingRight && L.grip > 0.86 && R.grip > 0.86;
-  } else {
-    // Alternate Hand-Grip Pedal mode: Right squeeze = Gas, Left squeeze = Brake, Both tight = Drift
-    const rGrip = holdingRight ? Math.max(0, Math.min(1, (R.grip - 0.45) / 0.45)) : 0;
-    const lGrip = holdingLeft ? Math.max(0, Math.min(1, (L.grip - 0.45) / 0.45)) : 0;
-    if (holdingLeft && holdingRight && lGrip > 0.78 && rGrip > 0.78) {
-      handbrake = true;
-      throttle = 0.25;
-      brake = 0;
-    } else {
-      throttle = rGrip;
-      brake = lGrip;
-    }
-  }
-
-  return { active: holdingLeft || holdingRight, holdingLeft, holdingRight, steerDeg, throttle, brake, handbrake, depthOffsetNorm };
 }
 
 function updateCruiseButton() {
@@ -470,12 +388,30 @@ function handleGlobalAction(action) {
     if (envManager.activeEnvId === 'driving') {
       setCustomsVisible(customsDrawer.classList.contains('hidden'));
     }
+  } else if (action === 'reassembleCar') {
+    if (envManager.activeEnvId === 'driving') {
+      const n = envManager.driving.triggerReassembly();
+      if (n > 0) showWorldToast(`MYSTICAL REASSEMBLY · ${n} PARTS HOMING`, '#38bdf8');
+    }
+  } else if (action === 'toggleHeadlights') {
+    if (envManager.activeEnvId === 'driving') {
+      const m = envManager.driving.toggleHeadlights();
+      btnHeadlights.textContent = `Lights: ${m.toUpperCase()}`;
+    }
+  } else if (action === 'signalLeft') {
+    if (envManager.activeEnvId === 'driving') envManager.driving.toggleTurnSignal('left');
+  } else if (action === 'signalRight') {
+    if (envManager.activeEnvId === 'driving') envManager.driving.toggleTurnSignal('right');
   } else if (action === 'flipOrReset') {
     if (envManager.activeEnvId === 'driving') envManager.driving.flipUpright();
     else envManager.workbench.resetCubes();
   } else if (action === 'resetSpawn' || action === 'resetPrimary') {
-    if (envManager.activeEnvId === 'driving') envManager.driving.resetCar();
-    else envManager.workbench.resetCubes();
+    if (envManager.activeEnvId === 'driving') {
+      envManager.driving.resetCar();
+      selectDistrict.value = 'hub';
+    } else {
+      envManager.workbench.resetCubes();
+    }
   } else if (action === 'flipCar') {
     if (envManager.activeEnvId === 'driving') envManager.driving.flipUpright();
   } else if (action === 'gearDrive') {
@@ -492,8 +428,9 @@ function handleGlobalAction(action) {
       updateCruiseButton();
     }
   } else if (action === 'cycleMode') {
-    const nextIdx = (MODES.indexOf(activeMode) + 1) % MODES.length;
-    setControlMode(MODES[nextIdx]);
+    const allowed = envManager.activeEnvId === 'driving' ? ['switch', 'keyboard'] : MODES;
+    const cur = allowed.indexOf(activeMode);
+    setControlMode(allowed[(cur + 1) % allowed.length]);
   }
 }
 
@@ -555,6 +492,10 @@ function syncManualControllersFromHands() {
 }
 
 function setControlMode(mode) {
+  // Enforce Section 1: Driving Sim uses Joy-Con ('switch') + 'keyboard' ONLY!
+  if (envManager.activeEnvId === 'driving' && mode === 'camera') {
+    mode = 'keyboard';
+  }
   if (!MODES.includes(mode)) return;
   syncManualControllersFromHands();
   activeMode = mode;
@@ -581,26 +522,34 @@ function setEnvironment(envId) {
     btn.setAttribute('aria-pressed', String(selected));
   });
 
+  // Hide Camera control option in Driving Sim & auto-switch to Keyboard for zero webcam overhead!
+  btnCamMode.classList.toggle('hidden', isDriving);
+  if (isDriving && activeMode === 'camera') {
+    setControlMode('keyboard');
+  }
+
   actionsWorkbench.classList.toggle('hidden', isDriving);
   actionsDriving.classList.toggle('hidden', !isDriving);
   hudDrivePill.classList.toggle('hidden', !isDriving);
-  camDrivingBox.classList.toggle('hidden', !isDriving);
+  drivingDistrictBox.classList.toggle('hidden', !isDriving);
+  sandwichOrderCard.classList.toggle('hidden', isDriving);
   switchMapWorkbench.classList.toggle('hidden', isDriving);
   switchMapDriving.classList.toggle('hidden', !isDriving);
   keyMapWorkbench.classList.toggle('hidden', isDriving);
   keyMapDriving.classList.toggle('hidden', !isDriving);
 
   hudViewHint.textContent = isDriving
-    ? '1.4 km × 1.4 km Proving Grounds · Zero Destruction · Zero Smoke · ESC: Menu'
-    : 'Free-Space 5-Finger Sandbox · Drag to orbit · Scroll to zoom · ESC: Menu';
+    ? '5.6 km Proving Grounds · μ=1.00 Default · Joy-Con/Keyboard Only · H: Reassemble · T: Customs'
+    : '5-Finger Sandwich Kitchen · Pinch Air to Orbit · Drag to Orbit · ESC: Menu';
 
-  camEnvTip.textContent = isDriving
-    ? 'Close hand (>45%) to grip wheel; push forward = Gas, pull back = Brake. Open hand (<25%) releases wheel to press 3D FLIP / P·R·N·D buttons.'
-    : 'Move hands & all 5 fingers naturally with zero clamps. Twist forearm/wrist & reach forward/back using pinhole Z-depth.';
+  camEnvTip.textContent =
+    'Move hands & all 5 fingers naturally with zero clamps. Grab sandwich ingredients or pinch open air to orbit the 3D camera!';
 
   if (!isDriving) {
     setCustomsVisible(false);
     chaseSpeedoHud.classList.add('hidden');
+    lastSandwichSig = '';
+    updateSandwichHud();
   }
 
   updateCruiseButton();
@@ -646,7 +595,11 @@ btnCruise.addEventListener('click', () => {
   updateCruiseButton();
   btnCruise.blur();
 });
-btnResetCar.addEventListener('click', () => { envManager.driving.resetCar(); btnResetCar.blur(); });
+btnResetCar.addEventListener('click', () => {
+  envManager.driving.resetCar();
+  selectDistrict.value = 'hub';
+  btnResetCar.blur();
+});
 btnDriveCam.addEventListener('click', () => {
   const label = envManager.driving.toggleCameraView();
   btnDriveCam.textContent = `View: ${label}`;
@@ -696,6 +649,36 @@ custTint.addEventListener('input', () => applyCustomsUpdate({ windowTint: parseI
 custNeonOn.addEventListener('change', () => applyCustomsUpdate({ underglowEnabled: custNeonOn.checked }));
 syncCustomsUiFromState(envManager.driving.getCustoms());
 
+// District Teleport, Reassembly, Headlights & Sandwich Kitchen Events
+selectDistrict.addEventListener('change', () => {
+  const label = envManager.driving.warpToDistrict(selectDistrict.value);
+  showWorldToast(`WARPED TO · ${label.toUpperCase()}`, '#38bdf8');
+  selectDistrict.blur();
+});
+btnReassemble.addEventListener('click', () => {
+  const n = envManager.driving.triggerReassembly();
+  if (n > 0) showWorldToast(`MYSTICAL REASSEMBLY · ${n} PARTS HOMING`, '#38bdf8');
+  btnReassemble.blur();
+});
+btnHeadlights.addEventListener('click', () => {
+  const m = envManager.driving.toggleHeadlights();
+  btnHeadlights.textContent = `Lights: ${m.toUpperCase()}`;
+  btnHeadlights.blur();
+});
+btnServeSandwich.addEventListener('click', () => {
+  envManager.workbench.serveAndNextOrder();
+  lastSandwichSig = '';
+  updateSandwichHud();
+  showWorldToast('SANDWICH SERVED! NEXT ORDER READY', '#34d399');
+  btnServeSandwich.blur();
+});
+btnResetSandwich.addEventListener('click', () => {
+  envManager.workbench.resetSandwich();
+  lastSandwichSig = '';
+  updateSandwichHud();
+  btnResetSandwich.blur();
+});
+
 // Camera events
 btnCamToggle.addEventListener('click', async () => {
   if (cameraTracker.running) {
@@ -736,6 +719,7 @@ chkDualCam.addEventListener('change', async () => {
 
 chkHandRot.addEventListener('change', () => { cameraTracker.rotationEnabled = chkHandRot.checked; });
 chkMirror.addEventListener('change', () => { cameraTracker.mirror = chkMirror.checked; });
+chkPinchOrbit.addEventListener('change', () => { envManager.workbench.pinchOrbitEnabled = chkPinchOrbit.checked; });
 chkInvertDepth.addEventListener('change', () => { cameraTracker.invertDepth = chkInvertDepth.checked; });
 chkSwapHands.addEventListener('change', () => { cameraTracker.swapHands = chkSwapHands.checked; });
 chkInvertZ.addEventListener('change', () => { cameraTracker.invertBottomZ = chkInvertZ.checked; });
@@ -744,19 +728,6 @@ btnCalRot.addEventListener('click', () => cameraTracker.calibrateNeutralRotation
 rangeDepth.addEventListener('input', () => { cameraTracker.depthGain = parseFloat(rangeDepth.value); });
 rangeDepthOff.addEventListener('input', () => { cameraTracker.depthOffset = parseFloat(rangeDepthOff.value); });
 rangeReach.addEventListener('input', () => { cameraTracker.reachScale = parseFloat(rangeReach.value); });
-selectCamPedals.addEventListener('change', () => { camPedalMode = selectCamPedals.value; });
-btnCalDepth.addEventListener('click', () => {
-  const vals = [];
-  if (cameraTracker.latest.left.detected) vals.push(cameraTracker.latest.left.depthNorm);
-  if (cameraTracker.latest.right.detected) vals.push(cameraTracker.latest.right.depthNorm);
-  if (vals.length > 0) {
-    const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-    camNeutralDepth = Math.max(0.25, Math.min(0.75, avg));
-  } else {
-    camNeutralDepth = 0.48;
-  }
-});
-rangeCamSteer.addEventListener('input', () => { camSteerGain = parseFloat(rangeCamSteer.value); });
 
 // Switch + Gyro events
 btnGyroConnect.addEventListener('click', async () => switchCtrl.connectGyro());
@@ -820,41 +791,42 @@ function tick(now) {
   const restPos = activeWorld.getRestPositions();
 
   let handTargets = null;
+  let trackedCam = null;
   let driveInputs = { mode: activeMode, steerInput: 0, throttle: 0, brake: 0, handbrake: false, directWheelAngle: null };
 
-  if (activeMode === 'camera') {
-    const tracked = cameraTracker.update(now, bounds);
+  if (activeMode === 'camera' && envId === 'workbench') {
+    trackedCam = cameraTracker.update(now, bounds);
     if (cameraTracker.running) {
       handTargets = {
         left: {
           visible: true,
-          position: tracked.left.detected ? tracked.left.position : restPos.left,
-          forearmQuat: tracked.left.forearmQuat,
-          wristQuat: tracked.left.wristQuat,
-          fingerJoints: tracked.left.detected ? tracked.left.fingerJoints : null,
-          curls: tracked.left.detected ? tracked.left.curls : [0.08, 0.08, 0.08, 0.08, 0.08],
-          grip: tracked.left.detected ? tracked.left.grip : 0,
-          pinch: tracked.left.detected ? tracked.left.pinch : 0,
+          position: trackedCam.left.detected ? trackedCam.left.position : restPos.left,
+          forearmQuat: trackedCam.left.forearmQuat,
+          wristQuat: trackedCam.left.wristQuat,
+          fingerJoints: trackedCam.left.detected ? trackedCam.left.fingerJoints : null,
+          curls: trackedCam.left.detected ? trackedCam.left.curls : [0.08, 0.08, 0.08, 0.08, 0.08],
+          grip: trackedCam.left.detected ? trackedCam.left.grip : 0,
+          pinch: trackedCam.left.detected ? trackedCam.left.pinch : 0,
         },
         right: {
           visible: true,
-          position: tracked.right.detected ? tracked.right.position : restPos.right,
-          forearmQuat: tracked.right.forearmQuat,
-          wristQuat: tracked.right.wristQuat,
-          fingerJoints: tracked.right.detected ? tracked.right.fingerJoints : null,
-          curls: tracked.right.detected ? tracked.right.curls : [0.08, 0.08, 0.08, 0.08, 0.08],
-          grip: tracked.right.detected ? tracked.right.grip : 0,
-          pinch: tracked.right.detected ? tracked.right.pinch : 0,
+          position: trackedCam.right.detected ? trackedCam.right.position : restPos.right,
+          forearmQuat: trackedCam.right.forearmQuat,
+          wristQuat: trackedCam.right.wristQuat,
+          fingerJoints: trackedCam.right.detected ? trackedCam.right.fingerJoints : null,
+          curls: trackedCam.right.detected ? trackedCam.right.curls : [0.08, 0.08, 0.08, 0.08, 0.08],
+          grip: trackedCam.right.detected ? trackedCam.right.grip : 0,
+          pinch: trackedCam.right.detected ? trackedCam.right.pinch : 0,
         },
       };
-      updateFingerBars(barsL, tracked.left.curls);
-      updateFingerBars(barsR, tracked.right.curls);
-      camRotL.textContent = `${tracked.left.eulerDeg.forearmRoll}° / ${tracked.left.eulerDeg.wristPitch}°·${tracked.left.eulerDeg.wristYaw}°`;
-      camRotR.textContent = `${tracked.right.eulerDeg.forearmRoll}° / ${tracked.right.eulerDeg.wristPitch}°·${tracked.right.eulerDeg.wristYaw}°`;
-      const sL = tracked.left.splayDeg || [0, 0, 0, 0, 0];
-      const sR = tracked.right.splayDeg || [0, 0, 0, 0, 0];
-      camSplayL.textContent = `${sL[0]}·${sL[1]}·${sL[2]}·${sL[3]}·${sL[4]}° · ${tracked.left.depthCm ?? 55}cm`;
-      camSplayR.textContent = `${sR[0]}·${sR[1]}·${sR[2]}·${sR[3]}·${sR[4]}° · ${tracked.right.depthCm ?? 55}cm`;
+      updateFingerBars(barsL, trackedCam.left.curls);
+      updateFingerBars(barsR, trackedCam.right.curls);
+      camRotL.textContent = `${trackedCam.left.eulerDeg.forearmRoll}° / ${trackedCam.left.eulerDeg.wristPitch}°·${trackedCam.left.eulerDeg.wristYaw}°`;
+      camRotR.textContent = `${trackedCam.right.eulerDeg.forearmRoll}° / ${trackedCam.right.eulerDeg.wristPitch}°·${trackedCam.right.eulerDeg.wristYaw}°`;
+      const sL = trackedCam.left.splayDeg || [0, 0, 0, 0, 0];
+      const sR = trackedCam.right.splayDeg || [0, 0, 0, 0, 0];
+      camSplayL.textContent = `${sL[0]}·${sL[1]}·${sL[2]}·${sL[3]}·${sL[4]}° · ${trackedCam.left.depthCm ?? 55}cm`;
+      camSplayR.textContent = `${sR[0]}·${sR[1]}·${sR[2]}·${sR[3]}·${sR[4]}° · ${trackedCam.right.depthCm ?? 55}cm`;
     } else {
       const bob = Math.sin(now * 0.0022) * 0.012;
       handTargets = {
@@ -873,28 +845,6 @@ function tick(now) {
           pinch: 0,
         },
       };
-    }
-
-    // Camera-based Driving: closed hand holds wheel; OPEN hand lets go so you can stretch fingers or press 3D cockpit buttons!
-    const kbPedals = keyCtrl.getDrivingInputs();
-    if (envId === 'driving' && cameraTracker.running) {
-      const camDrive = computeCameraDriving(tracked);
-      driveInputs.cameraHoldingLeft = camDrive.holdingLeft;
-      driveInputs.cameraHoldingRight = camDrive.holdingRight;
-      driveInputs.cameraSteerDeg = camDrive.steerDeg;
-      driveInputs.leftCurlPreview = tracked.left.detected ? tracked.left.grip : 0.0;
-      driveInputs.rightCurlPreview = tracked.right.detected ? tracked.right.grip : 0.0;
-      driveInputs.throttle = Math.max(camDrive.throttle, kbPedals.throttle);
-      driveInputs.brake = Math.max(camDrive.brake, kbPedals.brake);
-      driveInputs.handbrake = camDrive.handbrake || kbPedals.handbrake;
-      updateDepthPedalHud(driveInputs.throttle, driveInputs.brake, camDrive.depthOffsetNorm);
-    } else {
-      driveInputs.cameraHoldingLeft = false;
-      driveInputs.cameraHoldingRight = false;
-      driveInputs.throttle = kbPedals.throttle;
-      driveInputs.brake = kbPedals.brake;
-      driveInputs.handbrake = kbPedals.handbrake;
-      updateDepthPedalHud(driveInputs.throttle, driveInputs.brake, 0);
     }
     switchCtrl.update(dt, false, envId);
   } else if (activeMode === 'switch') {
@@ -917,32 +867,45 @@ function tick(now) {
     const leftRes = envManager.workbench.syncHandInteraction('left', leftHand, dt);
     const rightRes = envManager.workbench.syncHandInteraction('right', rightHand, dt);
 
+    // Pinch-to-Orbit Camera when open-air pinching (not holding an ingredient/cube!)
+    if (trackedCam && cameraTracker.running) {
+      envManager.workbench.updatePinchOrbit(trackedCam, Boolean(leftRes.grabbedCube), Boolean(rightRes.grabbedCube));
+    }
+
     const hoveredIds = new Set();
     if (leftRes.hoveredCube) hoveredIds.add(leftRes.hoveredCube.id);
     if (rightRes.hoveredCube) hoveredIds.add(rightRes.hoveredCube.id);
 
     envManager.workbench.step(dt, hoveredIds);
+    updateSandwichHud();
 
-    hudLeftState.textContent = formatHandState('LEFT HAND', leftRes.state, leftRes.grabbedCube?.id?.toUpperCase());
+    hudLeftState.textContent = formatHandState('LEFT HAND', leftRes.state, (leftRes.grabbedCube?.label || leftRes.grabbedCube?.id)?.toUpperCase());
     hudLeftState.dataset.state = leftRes.state;
-    hudRightState.textContent = formatHandState('RIGHT HAND', rightRes.state, rightRes.grabbedCube?.id?.toUpperCase());
+    hudRightState.textContent = formatHandState('RIGHT HAND', rightRes.state, (rightRes.grabbedCube?.label || rightRes.grabbedCube?.id)?.toUpperCase());
     hudRightState.dataset.state = rightRes.state;
   } else {
-    // Driving Simulator: when Camera hands are open, handTargets drive them freely so they release the wheel & can press 3D buttons!
-    if (activeMode === 'camera') {
-      if (!driveInputs.cameraHoldingLeft) leftHand.setTarget(handTargets.left);
-      if (!driveInputs.cameraHoldingRight) rightHand.setTarget(handTargets.right);
-    }
-
     const driveRes = envManager.driving.stepDriving(dt, leftHand, rightHand, driveInputs);
 
     btnFlipCar.classList.toggle('active-chip', driveRes.isFlipped);
+    partsStatusBadge.textContent = driveRes.partsStatus;
     hudLeftState.textContent = formatHandState('LEFT HAND', driveRes.leftState);
     hudLeftState.dataset.state = driveRes.leftState;
     hudRightState.textContent = formatHandState('RIGHT HAND', driveRes.rightState);
     hudRightState.dataset.state = driveRes.rightState;
     hudDrivePill.textContent = `${driveRes.mph} MPH (${driveRes.kmh} KM/H) · ${driveRes.gear} · SW ${driveRes.wheelDeg}° · μ=${driveRes.muTotal.toFixed(2)} (${driveRes.muSurface.toFixed(2)}×${driveRes.muTire.toFixed(2)}) · ${driveRes.isFlipped ? 'FLIPPED! PRESS R' : driveRes.onLoop ? '360° LOOP!' : driveRes.airborne ? 'AIRBORNE!' : driveRes.zone}`;
     updateChaseSpeedoHud(driveRes);
+
+    // Instant World Event Popups (Mega-Jump Distance/Height/Airtime, Speed-Trap Radar, Speedway Lap Timer)
+    if (driveRes.newJump) {
+      const j = driveRes.newJump;
+      showWorldToast(`MEGA JUMP · ${j.distFt} FT (${j.distM} M) · PEAK ${j.peakFt} FT · ${j.airtimeSec}s AIRTIME`, '#34d399');
+    } else if (driveRes.triggeredTrap) {
+      const t = driveRes.triggeredTrap;
+      showWorldToast(`SPEED TRAP (${t.name}) · ${t.mph} MPH (${t.kmh} KM/H)`, '#fbbf24');
+    } else if (driveRes.lapEvent) {
+      const lp = driveRes.lapEvent;
+      showWorldToast(`SPEEDWAY LAP ${lp.lap}: ${lp.lapSec}s · BEST ${lp.bestLapSec}s · TOP ${lp.topMph} MPH`, '#38bdf8');
+    }
   }
 
   // Switch telemetry updates
@@ -964,5 +927,8 @@ function tick(now) {
     }
   }
 }
+
+// Expose clean runtime API for automated telemetry & 3-pass physics/geometry verification
+window.__simApp = { envManager, keyCtrl, switchCtrl, applyCustomsUpdate, setEnvironment, setControlMode };
 
 requestAnimationFrame(tick);

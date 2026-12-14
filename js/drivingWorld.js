@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { TestFacility, FACILITY_HALF_SIZE } from './testFacility.js';
+import { TestFacility, FACILITY_HALF_SIZE, DISTRICT_SPAWNS } from './testFacility.js';
 import { VehiclePhysics, DEFAULT_CUSTOMS, CUSTOMS_PRESETS } from './vehiclePhysics.js';
 import { SteeringSystem } from './steeringSystem.js';
+import { DetachablePartsSystem } from './partReassembly.js';
 
-export { DEFAULT_CUSTOMS, CUSTOMS_PRESETS };
+export { DEFAULT_CUSTOMS, CUSTOMS_PRESETS, DISTRICT_SPAWNS };
 
 function createCarbonWeaveTexture() {
   const c = document.createElement('canvas');
@@ -100,10 +101,16 @@ export class DrivingWorld {
     this._initScene();
     this.facility = new TestFacility(this.scene);
     this.physics = new VehiclePhysics(this.facility);
+    this.partsSystem = new DetachablePartsSystem(this.scene, this.facility);
     this.steering = new SteeringSystem({
       wheelbase: this.physics.wheelbase,
       trackWidth: this.physics.trackWidth,
     });
+
+    // Functional Automotive Lighting state
+    this.headlightMode = 'low'; // 'low' | 'high' | 'off'
+    this.turnSignal = 'off';    // 'off' | 'left' | 'right'
+    this._lastJumpIdSeen = 0;
 
     this._buildCarRig();
     this._syncVisualsFromPhysics();
@@ -261,23 +268,67 @@ export class DrivingWorld {
   }
 
   resetCar() {
-    this.physics.reset(0, 160, 0);
+    this.partsSystem.resetAllAttached();
+    this.physics.reset(0, 135, 0);
     this.steering.reset();
     this.facility.resetCones();
     this._syncVisualsFromPhysics();
     this._applyCameraMode();
   }
 
+  warpToDistrict(districtId) {
+    const d = DISTRICT_SPAWNS[districtId] || DISTRICT_SPAWNS.hub;
+    this.partsSystem.resetAllAttached();
+    this.physics.reset(d.x, d.z, d.yaw);
+    this.steering.reset();
+    this._syncVisualsFromPhysics();
+    this._applyCameraMode();
+    return d.label;
+  }
+
+  triggerReassembly() {
+    return this.partsSystem.triggerReassemblyNow();
+  }
+
+  toggleHeadlights() {
+    this.headlightMode = this.headlightMode === 'low' ? 'high' : this.headlightMode === 'high' ? 'off' : 'low';
+    this._syncLighting();
+    return this.headlightMode;
+  }
+
+  toggleTurnSignal(side) {
+    this.turnSignal = this.turnSignal === side ? 'off' : side;
+    return this.turnSignal;
+  }
+
+  _syncLighting() {
+    if (!this.headSpotL) return;
+    const isHigh = this.headlightMode === 'high';
+    const isOff = this.headlightMode === 'off';
+    const intensity = isOff ? 0 : isHigh ? 24 : 11;
+    const dist = isHigh ? 140 : 65;
+    const angle = isHigh ? 0.56 : 0.44;
+    this.headSpotL.intensity = intensity;
+    this.headSpotR.intensity = intensity;
+    this.headSpotL.distance = dist;
+    this.headSpotR.distance = dist;
+    this.headSpotL.angle = angle;
+    this.headSpotR.angle = angle;
+    if (this.headMat) {
+      this.headMat.color.set(isOff ? '#334155' : isHigh ? '#ffffff' : this.physics.customs.underglowColor || '#e0f2fe');
+    }
+  }
+
   _initScene() {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#0f1a2e');
-    this.scene.fog = new THREE.FogExp2('#152238', 0.00085);
+    this.scene.fog = new THREE.FogExp2('#152238', 0.00028);
 
     this.camera = new THREE.PerspectiveCamera(
       62,
       window.innerWidth / window.innerHeight,
       0.04,
-      1650
+      3600
     );
 
     const hemi = new THREE.HemisphereLight('#c7e2ff', '#1e293b', 1.08);
@@ -323,26 +374,70 @@ export class DrivingWorld {
       emissiveIntensity: 0.45,
     });
 
-    const lowerTub = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.44, 4.35), bodyPaintMat);
+    const lowerTub = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.44, 4.18), bodyPaintMat);
     lowerTub.position.set(0, 0.05, 0.05);
     this.carRig.add(lowerTub);
 
+    // === 11 MYSTICAL DETACHABLE EXTERIOR PARTS (Hood, Front/Rear Bumpers, L/R Doors, Trunk, Spoiler, 4 Hubcaps) ===
     const hood = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.14, 1.45), bodyPaintMat);
     hood.position.set(0, 0.34, -1.40);
     hood.rotation.x = 0.05;
     this.carRig.add(hood);
+    this.partsSystem.registerPart('hood', hood, this.carRig);
 
-    const grille = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.22, 0.08), trimMat);
-    grille.position.set(0, 0.04, -2.14);
-    this.carRig.add(grille);
+    const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.30, 0.24), trimMat);
+    frontBumper.position.set(0, 0.02, -2.14);
+    this.carRig.add(frontBumper);
+    this.partsSystem.registerPart('frontBumper', frontBumper, this.carRig);
+
+    const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.30, 0.24), trimMat);
+    rearBumper.position.set(0, 0.02, 2.22);
+    this.carRig.add(rearBumper);
+    this.partsSystem.registerPart('rearBumper', rearBumper, this.carRig);
+
+    const leftDoor = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.46, 1.56), bodyPaintMat);
+    leftDoor.position.set(-0.90, 0.14, 0.08);
+    this.carRig.add(leftDoor);
+    this.partsSystem.registerPart('leftDoor', leftDoor, this.carRig);
+
+    const rightDoor = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.46, 1.56), bodyPaintMat);
+    rightDoor.position.set(0.90, 0.14, 0.08);
+    this.carRig.add(rightDoor);
+    this.partsSystem.registerPart('rightDoor', rightDoor, this.carRig);
 
     const headMat = new THREE.MeshBasicMaterial({ color: '#e0f2fe' });
     this.headMat = headMat;
+    this.reverseLightMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', emissive: '#ffffff', emissiveIntensity: 0.0 });
+    this.signalLeftMat = new THREE.MeshStandardMaterial({ color: '#f59e0b', emissive: '#f59e0b', emissiveIntensity: 0.08 });
+    this.signalRightMat = new THREE.MeshStandardMaterial({ color: '#f59e0b', emissive: '#f59e0b', emissiveIntensity: 0.08 });
+
     for (const sx of [-0.66, 0.66]) {
       const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.08), headMat);
-      hl.position.set(sx, 0.18, -2.13);
+      hl.position.set(sx, 0.18, -2.11);
       this.carRig.add(hl);
+      // Front & rear amber turn signals
+      const sigMat = sx < 0 ? this.signalLeftMat : this.signalRightMat;
+      const fSig = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.08), sigMat);
+      fSig.position.set(sx * 1.24, 0.18, -2.11);
+      const rSig = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.08), sigMat);
+      rSig.position.set(sx * 1.24, 0.24, 2.21);
+      const revL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.08), this.reverseLightMat);
+      revL.position.set(sx * 0.48, 0.24, 2.21);
+      this.carRig.add(fSig, rSig, revL);
     }
+
+    // Functional High-Beam / Low-Beam Headlight SpotLights!
+    const headTargetL = new THREE.Object3D();
+    headTargetL.position.set(-0.66, -0.4, -22);
+    const headTargetR = new THREE.Object3D();
+    headTargetR.position.set(0.66, -0.4, -22);
+    this.headSpotL = new THREE.SpotLight('#e0f2fe', 11, 65, 0.44, 0.45, 1.2);
+    this.headSpotL.position.set(-0.66, 0.22, -2.12);
+    this.headSpotL.target = headTargetL;
+    this.headSpotR = new THREE.SpotLight('#e0f2fe', 11, 65, 0.44, 0.45, 1.2);
+    this.headSpotR.position.set(0.66, 0.22, -2.12);
+    this.headSpotR.target = headTargetR;
+    this.carRig.add(this.headSpotL, headTargetL, this.headSpotR, headTargetR);
 
     // Clean Emissive Underglow Neon Strips + Point Light (Zero Smoke Particles!)
     this.underglowMat = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
@@ -358,18 +453,25 @@ export class DrivingWorld {
     this.underglowLight.position.set(0, -0.22, 0.05);
     this.carRig.add(ugL, ugR, ugF, ugB, this.underglowLight);
 
-    const rearDeck = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.22, 0.95), bodyPaintMat);
-    rearDeck.position.set(0, 0.36, 1.72);
+    const trunkLid = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.22, 0.95), bodyPaintMat);
+    trunkLid.position.set(0, 0.36, 1.72);
+    this.carRig.add(trunkLid);
+    this.partsSystem.registerPart('trunkLid', trunkLid, this.carRig);
+
+    const spoilerGroup = new THREE.Group();
+    spoilerGroup.position.set(0, 0.62, 2.08);
     const spoilerWing = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.06, 0.26), trimMat);
-    spoilerWing.position.set(0, 0.62, 2.08);
+    spoilerGroup.add(spoilerWing);
     for (const sx of [-0.6, 0.6]) {
       const strut = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.2, 0.14), trimMat);
-      strut.position.set(sx, 0.52, 2.05);
-      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.12, 0.08), this.brakeLightMat);
-      tail.position.set(sx, 0.24, 2.23);
-      this.carRig.add(strut, tail);
+      strut.position.set(sx, -0.10, -0.03);
+      spoilerGroup.add(strut);
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.08), this.brakeLightMat);
+      tail.position.set(sx * 1.05, 0.24, 2.21);
+      this.carRig.add(tail);
     }
-    this.carRig.add(rearDeck, spoilerWing);
+    this.carRig.add(spoilerGroup);
+    this.partsSystem.registerPart('spoiler', spoilerGroup, this.carRig);
 
     this.exteriorRoofGroup = new THREE.Group();
     const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.56, 1.95), glassMat);
@@ -415,6 +517,13 @@ export class DrivingWorld {
       const spoke1 = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.36, 0.05), spokeAccentMat);
       const spoke2 = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.05, 0.36), chromeMat);
       spinGroup.add(spoke1, spoke2);
+
+      // Detachable Hubcap on outer face of each wheel!
+      const hubcap = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.04, 14), chromeMat);
+      hubcap.rotation.z = Math.PI / 2;
+      hubcap.position.set(wPhys.localMount.x < 0 ? -0.15 : 0.15, 0, 0);
+      spinGroup.add(hubcap);
+      this.partsSystem.registerPart(`hubcap_${wPhys.id}`, hubcap, spinGroup);
 
       this.carRig.add(steerPivot);
       this.wheelVisuals.push({ steerPivot, spinGroup });
@@ -772,52 +881,49 @@ export class DrivingWorld {
 
     const visualWheelRotZ = -steerOut.wheelAngleRad;
     this.wheelGroup.rotation.z = visualWheelRotZ;
-    this.brakeLightMat.emissiveIntensity = brake > 0.05 || handbrake ? 2.6 : 0.45;
+    this.brakeLightMat.emissiveIntensity = brake > 0.05 || handbrake ? 2.8 : 0.45;
+    if (this.reverseLightMat) {
+      this.reverseLightMat.emissiveIntensity = this.physics.getPrimarySelector() === 'R' ? 2.6 : 0.0;
+    }
+    const blinkOn = Math.floor(performance.now() / 360) % 2 === 0;
+    if (this.signalLeftMat) this.signalLeftMat.emissiveIntensity = this.turnSignal === 'left' && blinkOn ? 2.6 : 0.06;
+    if (this.signalRightMat) this.signalRightMat.emissiveIntensity = this.turnSignal === 'right' && blinkOn ? 2.6 : 0.06;
 
-    // === PER-HAND WHEEL ATTACHMENT vs OPEN-HAND RELEASE ===
-    let leftState = 'open';
-    let rightState = 'open';
-
-    const lockLeft = mode !== 'camera' || cameraHoldingLeft;
-    const lockRight = mode !== 'camera' || cameraHoldingRight;
-
-    if (lockLeft) {
-      this._poseHandOnWheelRim(leftHand, 'left', Math.PI - 0.12, visualWheelRotZ, mode === 'camera' ? 0.55 + leftCurlPreview * 0.45 : 0.88);
-      leftHand.update(clampedDt, 32);
-      leftState = brake > 0.12 && mode === 'camera' ? 'grabbing' : 'steering';
-      this.gripMarkers.left.position.set(Math.cos(Math.PI - 0.12) * WHEEL_RADIUS, Math.sin(Math.PI - 0.12) * WHEEL_RADIUS, 0.015);
-      this.gripMarkers.left.material.opacity = 0.72;
-    } else {
-      // OPEN HAND: released from steering wheel! Follows real 5-finger open pose freely in cockpit!
-      leftHand.update(clampedDt, 20);
-      leftState = 'open';
-      this.gripMarkers.left.material.opacity = 0;
+    // Consume high-impulse crash events -> detach exterior panels dynamically (NEVER destroys chassis!)
+    const crashEv = this.physics.consumeImpactEvent();
+    if (crashEv) {
+      this.partsSystem.triggerCrashDetachment(crashEv.dv, crashEv.carPos, crashEv.carVel, false);
     }
 
-    if (lockRight) {
-      this._poseHandOnWheelRim(rightHand, 'right', 0.12, visualWheelRotZ, mode === 'camera' ? 0.55 + rightCurlPreview * 0.45 : 0.88);
-      rightHand.update(clampedDt, 32);
-      rightState = throttle > 0.12 && mode === 'camera' ? 'grabbing' : 'steering';
-      this.gripMarkers.right.position.set(Math.cos(0.12) * WHEEL_RADIUS, Math.sin(0.12) * WHEEL_RADIUS, 0.015);
-      this.gripMarkers.right.material.opacity = 0.72;
-    } else {
-      // OPEN HAND: released from steering wheel! Can stretch all 5 fingers OR press 3D console buttons!
-      rightHand.update(clampedDt, 20);
-      rightState = 'open';
-      this.gripMarkers.right.material.opacity = 0;
-    }
+    // Driving Sim uses Joy-Con + Keyboard ONLY (both hands cleanly grip steering wheel!)
+    this._poseHandOnWheelRim(leftHand, 'left', Math.PI - 0.12, visualWheelRotZ, 0.88);
+    leftHand.update(clampedDt, 32);
+    this._poseHandOnWheelRim(rightHand, 'right', 0.12, visualWheelRotZ, 0.88);
+    rightHand.update(clampedDt, 32);
+    this.gripMarkers.left.position.set(Math.cos(Math.PI - 0.12) * WHEEL_RADIUS, Math.sin(Math.PI - 0.12) * WHEEL_RADIUS, 0.015);
+    this.gripMarkers.right.position.set(Math.cos(0.12) * WHEEL_RADIUS, Math.sin(0.12) * WHEEL_RADIUS, 0.015);
+    this.gripMarkers.left.material.opacity = 0.65;
+    this.gripMarkers.right.material.opacity = 0.65;
 
+    const leftState = 'steering';
+    const rightState = 'steering';
     leftHand.setInteractionState(leftState, null);
     rightHand.setInteractionState(rightState, null);
+    this.rimGlowMat.color.set('#34d399');
+    this.rimGlowMat.opacity = 0.72;
 
-    const anyHolding = lockLeft || lockRight;
-    this.rimGlowMat.color.set(anyHolding ? '#34d399' : '#38bdf8');
-    this.rimGlowMat.opacity = anyHolding ? 0.72 : 0.24;
-
-    // Sync intact 3D vehicle body, 4 suspension wheels, 3D cockpit console buttons & cones (ZERO smoke!)
+    // Sync intact chassis, 4 suspension wheels, mystical detachable parts, interactive landmarks & cones (ZERO smoke!)
     this._syncVisualsFromPhysics();
-    this._updateCockpitButtons(clampedDt, leftHand, rightHand, !lockLeft, !lockRight);
+    this.partsSystem.update(clampedDt);
+    this._updateCockpitButtons(clampedDt, leftHand, rightHand, false, false);
     this.facility.updateCones(clampedDt, this.physics.position, this.physics.velocity);
+    const landmarkEv = this.facility.updateLandmarks(clampedDt, this.physics.position, this.physics.velocity, this.physics.forwardSpeedMps);
+
+    let newJump = null;
+    if (this.physics.lastJumpPopup && this.physics.lastJumpPopup.id !== this._lastJumpIdSeen) {
+      this._lastJumpIdSeen = this.physics.lastJumpPopup.id;
+      newJump = this.physics.lastJumpPopup;
+    }
 
     // Smooth User-Relative Joy-Con Head-Look Glance (Yaw ψ_user) & Camera Pitch (Pitch θ_user) — NEVER affects steering!
     const targetLookYaw = mode === 'switch' && gyroEnabled ? THREE.MathUtils.degToRad(THREE.MathUtils.clamp(lookYawDeg, -52, 52)) : 0;
@@ -897,6 +1003,14 @@ export class DrivingWorld {
       airborne: this.physics.airborneCount === 4,
       onLoop: this.physics.onLoop,
       isFlipped: this.physics.isFlipped,
+      detachedCount: this.partsSystem.getDetachedCount(),
+      partsStatus: this.partsSystem.getStatusLabel(),
+      headlightMode: this.headlightMode,
+      turnSignal: this.turnSignal,
+      triggeredTrap: landmarkEv.triggeredTrap,
+      lapEvent: landmarkEv.lapEvent,
+      lapState: this.facility.lapState,
+      newJump,
     };
   }
 
@@ -966,34 +1080,32 @@ export class DrivingWorld {
       mapCy + (wz / FACILITY_HALF_SIZE) * (mapR - 4),
     ];
 
-    // Draw organized multi-km highway grid lines on radar
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+    // Draw 5.6 km Proving Grounds Arterial Network, Speedway Oval & 8-Friction Lanes on Radar
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
     ctx.lineWidth = 2;
-    const [rl, rt] = toMap(-605, -605);
-    const [rr, rb] = toMap(605, 605);
-    ctx.strokeRect(rl, rt, rr - rl, rb - rt);
-    const [cx0, cy0] = toMap(0, -605);
-    const [, cy1] = toMap(0, 605);
+    const [cx0, cy0] = toMap(0, -1950);
+    const [, cy1] = toMap(0, 1200);
     ctx.beginPath(); ctx.moveTo(cx0, cy0); ctx.lineTo(cx0, cy1); ctx.stroke();
-    const [ex0] = toMap(155, 0);
-    ctx.beginPath(); ctx.moveTo(ex0, cy0); ctx.lineTo(ex0, cy1); ctx.stroke();
+    const [wx0, wy0] = toMap(-1350, 0);
+    const [ex1] = toMap(1780, 0);
+    ctx.beginPath(); ctx.moveTo(wx0, wy0); ctx.lineTo(ex1, wy0); ctx.stroke();
 
-    // Color-coded Deterministic Friction Spectrum Pads (0.01 .. 10.00) + 18° Polymer Bowl + Twin Loops
-    for (const pad of this.facility.frictionPads) {
-      const [px1, pz1] = toMap(pad.cx - pad.hx, pad.cz - pad.hz);
-      const [px2, pz2] = toMap(pad.cx + pad.hx, pad.cz + pad.hz);
-      ctx.fillStyle = pad.accent;
-      ctx.globalAlpha = 0.45;
-      ctx.fillRect(px1, pz1, Math.max(3, px2 - px1), Math.max(3, pz2 - pz1));
+    // West 8 Parallel Friction Lanes
+    for (const ln of this.facility.frictionLanes) {
+      const [px1, pz1] = toMap(ln.cx - ln.hx, ln.cz - ln.hz);
+      const [px2, pz2] = toMap(ln.cx + ln.hx, ln.cz + ln.hz);
+      ctx.fillStyle = ln.accent;
+      ctx.globalAlpha = 0.5;
+      ctx.fillRect(px1, pz1, Math.max(2, px2 - px1), Math.max(3, pz2 - pz1));
       ctx.globalAlpha = 1.0;
     }
 
-    const [bbx, bbz] = toMap(this.facility.bankedBowl.cx, this.facility.bankedBowl.cz);
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(bbx, bbz, ((this.facility.bankedBowl.rInner + this.facility.bankedBowl.rOuter) * 0.5 / FACILITY_HALF_SIZE) * mapR, 0, Math.PI * 2);
-    ctx.stroke();
+    // East 4.0 km Elliptical Superspeedway Oval
+    const [swL, swT] = toMap(this.facility.speedway.xMin - 280, -280);
+    const [swR, swB] = toMap(this.facility.speedway.xMax + 280, 280);
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(swL, swT, swR - swL, swB - swT);
 
     for (const lp of this.facility.loops) {
       const [lx, lz] = toMap(lp.entryX + lp.shiftX * 0.5, lp.centerZ);

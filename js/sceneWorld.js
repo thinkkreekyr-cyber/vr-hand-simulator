@@ -113,6 +113,26 @@ function createCubeFaceTexture(accentHex, label) {
   return tex;
 }
 
+const BOARD_POS = new THREE.Vector3(0, TABLE_TOP_Y + 0.012, 0.04);
+const BOARD_HALF_W = 0.18;
+const BOARD_HALF_D = 0.15;
+
+export const SANDWICH_ORDERS = [
+  { name: 'Classic Club',   layers: ['bread_bottom', 'lettuce', 'tomato', 'cheese', 'patty', 'bread_top'] },
+  { name: 'Cheeseburger',   layers: ['bread_bottom', 'patty', 'cheese', 'bread_top'] },
+  { name: 'Garden Veggie',  layers: ['bread_bottom', 'lettuce', 'tomato', 'bread_top'] },
+  { name: 'Chef Melt',      layers: ['bread_bottom', 'cheese', 'patty', 'lettuce', 'bread_top'] },
+];
+
+export const INGREDIENT_LABELS = {
+  bread_bottom: 'Bottom Bread',
+  lettuce: 'Crispy Lettuce',
+  tomato: 'Ruby Tomato',
+  cheese: 'Cheddar Cheese',
+  patty: 'Seared Patty',
+  bread_top: 'Sesame Top Bun',
+};
+
 export class SceneWorld {
   constructor(renderer, canvas) {
     this.id = 'workbench';
@@ -123,10 +143,23 @@ export class SceneWorld {
     this.grasps = new Map();
     this.active = true;
 
+    // Pinch-to-Orbit Camera state (Camera mode)
+    this.pinchOrbitEnabled = true;
+    this._orbitPinchActive = false;
+    this._orbitPrevSingle = new THREE.Vector3();
+    this._orbitPrevDist = 0;
+
+    // Sandwich-Making Mini-Game state
+    this.orderIndex = 0;
+    this.ordersServed = 0;
+    this.orderComplete = false;
+    this.completedLayers = [];
+
     this._initScene();
     this._initPhysics();
     this._buildRoomAndTable();
-    this.spawnCube({ x: 0, y: TABLE_TOP_Y + 0.14, z: 0.02, accent: '#38bdf8', label: '01' });
+    this._buildSandwichKitchen();
+    this.resetSandwich();
   }
 
   getWorkspaceBounds() {
@@ -282,6 +315,7 @@ export class SceneWorld {
     pad.rotation.x = -Math.PI / 2;
     pad.position.set(0, TABLE_TOP_Y + 0.002, 0.02);
     tableGroup.add(pad);
+    this.boardRing = pad;
 
     const legH = TABLE_TOP_Y - thickness;
     const legGeo = new THREE.BoxGeometry(0.06, legH, 0.06);
@@ -314,6 +348,295 @@ export class SceneWorld {
         position: new CANNON.Vec3(0, TABLE_TOP_Y - thickness / 2, 0),
       })
     );
+  }
+
+  _buildSandwichKitchen() {
+    // Center Maple Cutting Board (physical collider + visual board)
+    const boardMat = new THREE.MeshStandardMaterial({ color: '#c89b6e', roughness: 0.52, metalness: 0.05 });
+    const boardMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(BOARD_HALF_W * 2, 0.024, BOARD_HALF_D * 2),
+      boardMat
+    );
+    boardMesh.position.copy(BOARD_POS);
+    boardMesh.castShadow = true;
+    boardMesh.receiveShadow = true;
+    this.scene.add(boardMesh);
+
+    this.boardGlowRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.105, 0.125, 40),
+      new THREE.MeshBasicMaterial({ color: '#34d399', transparent: true, opacity: 0.55, side: THREE.DoubleSide })
+    );
+    this.boardGlowRing.rotation.x = -Math.PI / 2;
+    this.boardGlowRing.position.set(BOARD_POS.x, BOARD_POS.y + 0.013, BOARD_POS.z);
+    this.scene.add(this.boardGlowRing);
+
+    this.world.addBody(
+      new CANNON.Body({
+        mass: 0,
+        material: this.tableMat,
+        shape: new CANNON.Box(new CANNON.Vec3(BOARD_HALF_W, 0.012, BOARD_HALF_D)),
+        position: new CANNON.Vec3(BOARD_POS.x, BOARD_POS.y, BOARD_POS.z),
+      })
+    );
+
+    // Left & Right Stainless Prep Trays
+    const trayMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.32, metalness: 0.78 });
+    for (const tx of [-0.47, 0.47]) {
+      const tray = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.012, 0.58), trayMat);
+      tray.position.set(tx, TABLE_TOP_Y + 0.006, -0.02);
+      tray.receiveShadow = true;
+      this.scene.add(tray);
+    }
+  }
+
+  _createIngredientMesh(kind) {
+    const g = new THREE.Group();
+    if (kind === 'bread_bottom') {
+      const crust = new THREE.Mesh(
+        new THREE.BoxGeometry(0.16, 0.032, 0.16),
+        new THREE.MeshStandardMaterial({ color: '#b47b3e', roughness: 0.75 })
+      );
+      const crumb = new THREE.Mesh(
+        new THREE.BoxGeometry(0.145, 0.034, 0.145),
+        new THREE.MeshStandardMaterial({ color: '#f3d9a4', roughness: 0.85 })
+      );
+      g.add(crust, crumb);
+      return { mesh: g, halfExt: [0.08, 0.017, 0.08], size: 0.16 };
+    }
+    if (kind === 'bread_top') {
+      const base = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.086, 0.088, 0.036, 20),
+        new THREE.MeshStandardMaterial({ color: '#c98a42', roughness: 0.58 })
+      );
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(0.086, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.48),
+        new THREE.MeshStandardMaterial({ color: '#d49548', roughness: 0.52 })
+      );
+      dome.position.y = 0.014;
+      const seedMat = new THREE.MeshBasicMaterial({ color: '#fef3c7' });
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const s = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.004, 0.006), seedMat);
+        s.position.set(Math.cos(a) * 0.042, 0.045, Math.sin(a) * 0.042);
+        s.rotation.y = a;
+        g.add(s);
+      }
+      g.add(base, dome);
+      return { mesh: g, halfExt: [0.085, 0.026, 0.085], size: 0.17 };
+    }
+    if (kind === 'lettuce') {
+      const leaf = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.092, 0.086, 0.018, 12),
+        new THREE.MeshStandardMaterial({ color: '#22c55e', roughness: 0.65 })
+      );
+      g.add(leaf);
+      return { mesh: g, halfExt: [0.088, 0.010, 0.088], size: 0.17 };
+    }
+    if (kind === 'tomato') {
+      const disc = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.074, 0.074, 0.018, 20),
+        new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.25 })
+      );
+      const core = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.056, 0.056, 0.020, 16),
+        new THREE.MeshStandardMaterial({ color: '#f87171', roughness: 0.3 })
+      );
+      g.add(disc, core);
+      return { mesh: g, halfExt: [0.074, 0.010, 0.074], size: 0.15 };
+    }
+    if (kind === 'cheese') {
+      const slice = new THREE.Mesh(
+        new THREE.BoxGeometry(0.15, 0.014, 0.15),
+        new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.42 })
+      );
+      g.add(slice);
+      return { mesh: g, halfExt: [0.076, 0.009, 0.076], size: 0.15 };
+    }
+    // patty
+    const patty = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.082, 0.084, 0.030, 20),
+      new THREE.MeshStandardMaterial({ color: '#5c2d16', roughness: 0.82 })
+    );
+    g.add(patty);
+    return { mesh: g, halfExt: [0.082, 0.016, 0.082], size: 0.16 };
+  }
+
+  spawnIngredient(kind, x, z) {
+    const { mesh, halfExt, size } = this._createIngredientMesh(kind);
+    const y = TABLE_TOP_Y + halfExt[1] + 0.022;
+    mesh.position.set(x, y, z);
+    mesh.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+      }
+    });
+
+    const highlightLine = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(halfExt[0] * 2.06, halfExt[1] * 2.2, halfExt[2] * 2.06)),
+      new THREE.LineBasicMaterial({ color: '#34d399', transparent: true, opacity: 0 })
+    );
+    mesh.add(highlightLine);
+    this.scene.add(mesh);
+
+    const body = new CANNON.Body({
+      mass: 0.30,
+      material: this.cubeMat,
+      shape: new CANNON.Box(new CANNON.Vec3(halfExt[0], halfExt[1], halfExt[2])),
+      position: new CANNON.Vec3(x, y, z),
+      linearDamping: 0.32,
+      angularDamping: 0.55,
+    });
+    this.world.addBody(body);
+
+    const item = {
+      id: kind,
+      isIngredient: true,
+      ingredientKind: kind,
+      label: INGREDIENT_LABELS[kind] || kind,
+      size,
+      halfH: halfExt[1],
+      accent: '#34d399',
+      mesh,
+      body,
+      highlightLine,
+      grabbedBy: null,
+      spawnPos: new THREE.Vector3(x, y + 0.03, z),
+    };
+    this.cubes.push(item);
+    return item;
+  }
+
+  resetSandwich() {
+    for (const handId of Array.from(this.grasps.keys())) {
+      this.releaseGrasp(handId, false);
+    }
+    // Remove all existing objects and respawn the fresh 6-ingredient Sandwich Prep Station!
+    while (this.cubes.length > 0) {
+      const obj = this.cubes.pop();
+      this.scene.remove(obj.mesh);
+      this.world.removeBody(obj.body);
+    }
+    this.spawnIngredient('bread_bottom', -0.47,  0.17);
+    this.spawnIngredient('lettuce',      -0.47, -0.02);
+    this.spawnIngredient('tomato',       -0.47, -0.20);
+    this.spawnIngredient('cheese',        0.47,  0.17);
+    this.spawnIngredient('patty',         0.47, -0.02);
+    this.spawnIngredient('bread_top',     0.47, -0.20);
+    this.orderComplete = false;
+    this.completedLayers = [];
+  }
+
+  serveAndNextOrder() {
+    if (this.orderComplete) {
+      this.ordersServed += 1;
+      this.orderIndex = (this.orderIndex + 1) % SANDWICH_ORDERS.length;
+    }
+    this.resetSandwich();
+    return this.getSandwichStatus();
+  }
+
+  /** Evaluates physical 3D stack on the wooden Cutting Board against the active order recipe! */
+  _evaluateSandwichOrder() {
+    const order = SANDWICH_ORDERS[this.orderIndex];
+    const onBoard = [];
+    for (const item of this.cubes) {
+      if (!item.isIngredient || item.grabbedBy) continue;
+      const dx = item.body.position.x - BOARD_POS.x;
+      const dz = item.body.position.z - BOARD_POS.z;
+      const dy = item.body.position.y - BOARD_POS.y;
+      if (Math.hypot(dx, dz) <= 0.17 && dy >= -0.02 && dy <= 0.35) {
+        onBoard.push({ kind: item.ingredientKind, y: item.body.position.y });
+      }
+    }
+    onBoard.sort((a, b) => a.y - b.y);
+
+    // Match bottom-to-top layers in order
+    const matched = [];
+    let scanIdx = 0;
+    for (const req of order.layers) {
+      let found = false;
+      for (let j = scanIdx; j < onBoard.length; j++) {
+        if (onBoard[j].kind === req) {
+          found = true;
+          scanIdx = j + 1;
+          break;
+        }
+      }
+      matched.push(found);
+    }
+
+    this.completedLayers = matched;
+    this.orderComplete = matched.every(Boolean);
+    if (this.boardGlowRing) {
+      this.boardGlowRing.material.color.set(this.orderComplete ? '#fbbf24' : '#34d399');
+      this.boardGlowRing.material.opacity = this.orderComplete ? 0.95 : 0.48;
+    }
+  }
+
+  getSandwichStatus() {
+    const order = SANDWICH_ORDERS[this.orderIndex];
+    return {
+      orderName: order.name,
+      layers: order.layers.map((k, i) => ({
+        kind: k,
+        label: INGREDIENT_LABELS[k] || k,
+        done: Boolean(this.completedLayers[i]),
+      })),
+      complete: this.orderComplete,
+      ordersServed: this.ordersServed,
+    };
+  }
+
+  /**
+   * Pinch-to-Orbit Camera (Camera Mode in Sandbox):
+   *   - Single-hand open-air pinch (thumb+index > 0.78 while NOT holding an item) orbits camera smoothly!
+   *   - Dual-hand open-air pinch pulls/pushes zoom distance smoothly!
+   */
+  updatePinchOrbit(tracked, leftGrabbing, rightGrabbing) {
+    if (!this.pinchOrbitEnabled || !tracked) {
+      this._orbitPinchActive = false;
+      return false;
+    }
+    const L = tracked.left;
+    const R = tracked.right;
+    const pinL = L.detected && !leftGrabbing && L.pinch > 0.76 && L.grip < 0.78;
+    const pinR = R.detected && !rightGrabbing && R.pinch > 0.76 && R.grip < 0.78;
+
+    if (!pinL && !pinR) {
+      this._orbitPinchActive = false;
+      return false;
+    }
+
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    const sph = new THREE.Spherical().setFromVector3(offset);
+
+    if (pinL && pinR) {
+      const dist = L.position.distanceTo(R.position);
+      if (this._orbitPinchActive && this._orbitPrevDist > 0.01) {
+        const delta = dist - this._orbitPrevDist;
+        sph.radius = THREE.MathUtils.clamp(sph.radius - delta * 2.2, this.controls.minDistance, this.controls.maxDistance);
+        offset.setFromSpherical(sph);
+        this.camera.position.copy(this.controls.target).add(offset);
+      }
+      this._orbitPrevDist = dist;
+      this._orbitPinchActive = true;
+      return true;
+    }
+
+    const p = pinR ? R.position : L.position;
+    if (this._orbitPinchActive && this._orbitPrevDist === 0) {
+      const dx = p.x - this._orbitPrevSingle.x;
+      const dy = p.y - this._orbitPrevSingle.y;
+      sph.theta -= dx * 2.8;
+      sph.phi = THREE.MathUtils.clamp(sph.phi + dy * 2.2, 0.25, Math.PI * 0.48);
+      offset.setFromSpherical(sph);
+      this.camera.position.copy(this.controls.target).add(offset);
+    }
+    this._orbitPrevSingle.copy(p);
+    this._orbitPrevDist = 0;
+    this._orbitPinchActive = true;
+    return true;
   }
 
   spawnCube({
@@ -382,25 +705,7 @@ export class SceneWorld {
   }
 
   resetCubes() {
-    for (const handId of Array.from(this.grasps.keys())) {
-      this.releaseGrasp(handId, false);
-    }
-    while (this.cubes.length > 1) {
-      const extra = this.cubes.pop();
-      this.scene.remove(extra.mesh);
-      this.world.removeBody(extra.body);
-    }
-    const hero = this.cubes[0];
-    if (hero) {
-      hero.body.type = CANNON.Body.DYNAMIC;
-      hero.body.mass = 0.45;
-      hero.body.updateMassProperties();
-      hero.body.position.set(0, TABLE_TOP_Y + hero.size / 2 + 0.06, 0.02);
-      hero.body.velocity.set(0, 0, 0);
-      hero.body.angularVelocity.set(0, 0, 0);
-      hero.body.quaternion.set(0, 0, 0, 1);
-      hero.grabbedBy = null;
-    }
+    this.resetSandwich();
   }
 
   recenterCamera() {
@@ -575,10 +880,18 @@ export class SceneWorld {
     const { cube, velBuffer } = grasp;
     cube.grabbedBy = null;
     cube.body.type = CANNON.Body.DYNAMIC;
-    cube.body.mass = 0.45;
+    cube.body.mass = cube.isIngredient ? 0.30 : 0.45;
     cube.body.updateMassProperties();
 
-    if (applyThrow && velBuffer.length > 0) {
+    // Gentle upright stack-assist when releasing a sandwich ingredient over the wooden cutting board!
+    const overBoard =
+      cube.isIngredient &&
+      Math.hypot(cube.body.position.x - BOARD_POS.x, cube.body.position.z - BOARD_POS.z) <= 0.17;
+    if (overBoard) {
+      cube.body.quaternion.set(0, 0, 0, 1);
+      cube.body.velocity.set(0, -0.15, 0);
+      cube.body.angularVelocity.set(0, 0, 0);
+    } else if (applyThrow && velBuffer.length > 0) {
       const avgLin = new THREE.Vector3();
       const avgAng = new THREE.Vector3();
       for (const sample of velBuffer) {
@@ -603,6 +916,7 @@ export class SceneWorld {
         cube.body.position.set(cube.spawnPos.x, cube.spawnPos.y + 0.15, cube.spawnPos.z);
         cube.body.velocity.set(0, 0, 0);
         cube.body.angularVelocity.set(0, 0, 0);
+        cube.body.quaternion.set(0, 0, 0, 1);
       }
 
       cube.mesh.position.copy(cube.body.position);
@@ -611,17 +925,18 @@ export class SceneWorld {
       if (cube.grabbedBy) {
         cube.highlightLine.material.color.set('#34d399');
         cube.highlightLine.material.opacity = 0.95;
-        cube.mesh.material.emissiveIntensity = 0.28;
+        if (cube.mesh.material?.emissiveIntensity !== undefined) cube.mesh.material.emissiveIntensity = 0.28;
       } else if (hoveredIds.has(cube.id)) {
         cube.highlightLine.material.color.set('#38bdf8');
         cube.highlightLine.material.opacity = 0.7;
-        cube.mesh.material.emissiveIntensity = 0.18;
+        if (cube.mesh.material?.emissiveIntensity !== undefined) cube.mesh.material.emissiveIntensity = 0.18;
       } else {
         cube.highlightLine.material.opacity = 0;
-        cube.mesh.material.emissiveIntensity = 0.08;
+        if (cube.mesh.material?.emissiveIntensity !== undefined) cube.mesh.material.emissiveIntensity = 0.08;
       }
     }
 
+    this._evaluateSandwichOrder();
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
   }

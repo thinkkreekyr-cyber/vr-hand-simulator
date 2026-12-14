@@ -34,15 +34,15 @@
       <div class="env-card-grid">
         <button class="env-card" data-select-env="workbench">
           <div class="env-card-top">
-            <span class="env-card-icon">🖐️</span>
+            <span class="env-card-icon">🥪</span>
             <span class="env-card-tag">MODE 1</span>
           </div>
-          <h3>Free-Space Articulated Hand Sandbox</h3>
-          <p>Open 3D calibration &amp; depth-testing arena featuring 1:1 21-landmark articulated 5-finger hands with unclamped splay, forearm pronation/supination roll, pinhole monocular Z-depth telemetry, and interactive rigid-body cubes.</p>
+          <h3>Free-Space Hand Sandbox &amp; Sandwich Kitchen</h3>
+          <p>Single-camera 21-landmark 5-finger articulated hands with unconstrained splay, forearm pronation/supination roll, pinhole Z-depth telemetry, Pinch-to-Orbit camera, and a physical 3D Sandwich-Making Mini-Game.</p>
           <ul class="env-card-specs">
-            <li>Unconstrained 5-finger flexion, thumb CMC opposition &amp; splay</li>
-            <li>Live Wrist Pitch/Yaw, Forearm Roll &amp; Pinhole Depth (cm) HUD</li>
-            <li>Single-Webcam + Dual-Cam Orthogonal + Switch Joy-Con IMU</li>
+            <li>Pick up &amp; stack Bread, Lettuce, Tomato, Cheese, Patty &amp; Top Bun</li>
+            <li>Pinch-to-Orbit single-hand camera &amp; two-hand pinch zoom</li>
+            <li>Single-Webcam + Switch Joy-Con IMU + Keyboard support</li>
           </ul>
           <span class="env-card-cta">Launch Hand Sandbox →</span>
         </button>
@@ -52,12 +52,12 @@
             <span class="env-card-icon">🏎️</span>
             <span class="env-card-tag">MODE 2</span>
           </div>
-          <h3>Proving Grounds Driving Simulator</h3>
-          <p>1.4 km × 1.4 km automotive proving ground with multi-km highways, solid clothoid 360° loops, stunt jumps, high-grip corners (μ = 1.24), zero destruction, and zero smoke clutter.</p>
+          <h3>Proving Grounds &amp; 4km Elliptical Superspeedway</h3>
+          <p>5.6 km × 5.6 km interconnected world: Bidirectional 25m/40m Clothoid Loops, 30° Banked Superspeedway, North Mountain Touge, 8 Friction Lanes (μ = 0.01–10.00), 15°/25°/35° Mega-Jumps, 4.8 km Salt Flat &amp; Cloverleaf Overpass.</p>
           <ul class="env-card-specs">
-            <li>900° steering wheel (15:1 → ±30° Ackermann), zero road magnetism</li>
-            <li>Camera open-hand release, Z-depth gas/brake &amp; 3D P/R/N/D + FLIP buttons</li>
-            <li>Switch Joy-Con forearm-axis gyro + 60 ms thumbstick priority override</li>
+            <li>Joy-Con User-Relative Roll &amp; Zero-Drop Keyboard ONLY (locked FPS)</li>
+            <li>μ = 1.00 default, zero-slip lateral bite &amp; weight-coupled rollover</li>
+            <li>Mystical detachable crash parts + levitating magnetic self-reassembly</li>
           </ul>
           <span class="env-card-cta">Launch Driving Simulator →</span>
         </button>
@@ -91,15 +91,15 @@
         </button>
       </div>
 
-      <!-- Control Mode Toggle Switch -->
+      <!-- Control Mode Toggle Switch (Camera available strictly in Mode 1 Sandbox; Joy-Con + Keyboard in Mode 2 Driving) -->
       <div class="pill-switch mode-switch" role="group" aria-label="Control Mode Toggle">
-        <button class="mode-btn active" data-mode="camera" aria-pressed="true" title="Single-Camera 5-Finger Hand Tracking (Tab)">
+        <button id="btn-cam-mode" class="mode-btn active" data-mode="camera" aria-pressed="true" title="Single-Camera 5-Finger Hand Tracking (Sandbox Mode)">
           <span>📷</span> Camera
         </button>
-        <button class="mode-btn" data-mode="switch" aria-pressed="false" title="Nintendo Switch Bluetooth + 6-Axis Gyro (Tab)">
+        <button class="mode-btn" data-mode="switch" aria-pressed="false" title="Nintendo Switch Bluetooth + User-Relative 6-Axis IMU (Tab)">
           <span>🎮</span> Switch
         </button>
-        <button class="mode-btn" data-mode="keyboard" aria-pressed="false" title="Keyboard Controls (Tab)">
+        <button class="mode-btn" data-mode="keyboard" aria-pressed="false" title="Zero-Drop Multi-Key Keyboard Controls (Tab)">
           <span>⌨️</span> Keyboard
         </button>
       </div>
@@ -107,9 +107,9 @@
 
     <!-- Context-Aware Actions -->
     <div id="actions-workbench" class="top-actions">
-      <button id="btn-reset-cube" class="action-btn" title="Reset cube onto table (R)">Reset Cube</button>
-      <button id="btn-add-cube" class="action-btn" title="Spawn an extra cube">+ Cube</button>
-      <button id="btn-recenter-view" class="action-btn" title="Recenter 3D view">Recenter</button>
+      <button id="btn-reset-cube" class="action-btn" title="Reset sandwich ingredients onto prep trays (R)">Reset Kitchen</button>
+      <button id="btn-add-cube" class="action-btn" title="Spawn an extra physics cube">+ Cube</button>
+      <button id="btn-recenter-view" class="action-btn" title="Recenter 3D camera">Recenter</button>
     </div>
 
     <div id="actions-driving" class="top-actions hidden">
@@ -131,7 +131,32 @@
     </div>
 
     <div id="panel-body" class="panel-body">
-      <!-- CAMERA TRACKING PANEL (Single-Camera 5-Finger First) -->
+      <!-- Driving Sim Quick District Navigator & Vehicle Utilities (shown only in Mode 2) -->
+      <div id="driving-district-box" class="telemetry-card hidden" style="margin-bottom:9px;">
+        <label class="field">
+          <span>World District / Facility Teleport</span>
+          <select id="select-district">
+            <option value="hub" selected>Central Hub &amp; Bidirectional Loops (25m / 40m)</option>
+            <option value="speedway">East · 4.0 km Banked Elliptical Superspeedway</option>
+            <option value="touge">North · Mountain Touge, Canyon Bridge &amp; Escape Ramps</option>
+            <option value="friction">West · 8 Parallel Multi-Friction Lanes (0.01–10.00)</option>
+            <option value="supergrip">West · μ = 10.00 SUPER-GRIP Carbon-Hex Arena</option>
+            <option value="jumps">West · 15°/25°/35° Mega-Jumps, Moguls &amp; 40° Climbs</option>
+            <option value="saltflat">West · 4.8 km Top-Speed Salt Flat (250+ MPH)</option>
+            <option value="gymkhana">South · Gymkhana Skidpads, Slalom &amp; Cloverleaf Overpass</option>
+          </select>
+        </label>
+        <div class="btn-row">
+          <button id="btn-reassemble" class="secondary-btn" title="Trigger mystical cyan-gold part reassembly (H)">Reassemble (H)</button>
+          <button id="btn-headlights" class="secondary-btn" title="Cycle Headlights Low / High / Off (L)">Lights: LOW</button>
+        </div>
+        <div class="telemetry-row">
+          <span>Chassis Body Parts</span>
+          <code id="parts-status-badge">INTACT</code>
+        </div>
+      </div>
+
+      <!-- CAMERA TRACKING PANEL (Sandbox Mode Only — Removed from Driving Simulator) -->
       <section id="panel-camera" class="mode-section">
         <div id="cam-status" class="status-pill" data-state="idle">Click Start Camera for 5-finger tracking</div>
 
@@ -153,6 +178,10 @@
           <label class="toggle-row">
             <input id="chk-mirror" type="checkbox" checked />
             <span>Mirror View</span>
+          </label>
+          <label class="toggle-row">
+            <input id="chk-pinch-orbit" type="checkbox" checked />
+            <span>Pinch-to-Orbit Cam</span>
           </label>
           <label class="toggle-row">
             <input id="chk-invert-depth" type="checkbox" />
@@ -183,47 +212,6 @@
           <span>Reach Scale (X)</span>
           <input id="range-reach" type="range" min="0.7" max="1.6" step="0.05" value="1.05" />
         </label>
-
-        <!-- Camera Driving Controls (shown when Driving Sim is active) -->
-        <div id="cam-driving-box" class="telemetry-card hidden">
-          <label class="field">
-            <span>Camera Gas / Brake Pedal Mode</span>
-            <select id="select-cam-pedals">
-              <option value="depth" selected>Z-Depth Push/Pull (Fwd=Gas · Neutral=Coast · Back=Brake)</option>
-              <option value="grip">Hand Grip (R Fist=Gas · L Fist=Brake · Open=Release)</option>
-            </select>
-          </label>
-          <div class="btn-row">
-            <button id="btn-cal-depth" class="secondary-btn" title="Set current hand Z-depth as neutral coasting plane">Zero Neutral Plane</button>
-          </div>
-          <div class="depth-pedal-hud">
-            <div class="depth-pedal-labels">
-              <span class="brk-lbl">BRK <strong id="cam-brk-pct">0%</strong></span>
-              <span id="depth-pedal-zone" class="neutral-lbl">NEUTRAL</span>
-              <span class="gas-lbl">GAS <strong id="cam-gas-pct">0%</strong></span>
-            </div>
-            <div class="depth-pedal-track">
-              <div class="depth-zone-brk"></div>
-              <div class="depth-zone-neutral"></div>
-              <div class="depth-zone-gas"></div>
-              <div id="depth-pedal-needle" class="depth-pedal-needle"></div>
-            </div>
-          </div>
-          <label class="field">
-            <span>Camera Turn Reactivity</span>
-            <input id="range-cam-steer" type="range" min="0.8" max="2.4" step="0.1" value="1.5" />
-          </label>
-          <div class="pedal-meter-row">
-            <div class="pedal-meter">
-              <span>GAS</span>
-              <div class="pedal-track"><div id="bar-cam-gas" class="pedal-fill gas"></div></div>
-            </div>
-            <div class="pedal-meter">
-              <span>BRK</span>
-              <div class="pedal-track"><div id="bar-cam-brk" class="pedal-fill brk"></div></div>
-            </div>
-          </div>
-        </div>
 
         <!-- Live 5-Finger Articulation, Splay, Forearm/Wrist & Pinhole Depth Telemetry -->
         <div class="telemetry-card">
@@ -459,12 +447,14 @@
             <div class="key-meta">
               <span><kbd data-key="Space">Space</kbd> Drift</span>
               <span><kbd data-key="KeyT">T</kbd> Customs</span>
+              <span><kbd data-key="KeyH">H</kbd> Reassemble</span>
+              <span><kbd data-key="KeyL">L</kbd> Lights</span>
+              <span><kbd data-key="KeyZ">Z</kbd><kbd data-key="KeyX">X</kbd> Signals</span>
               <span><kbd data-key="KeyR">R</kbd> Flip</span>
-              <span><kbd data-key="KeyC">C</kbd> Cruise</span>
               <span><kbd>Shift+R</kbd> Spawn</span>
             </div>
           </div>
-          <p class="tip">Simultaneous W+A, A+W, W+S (opposing torques) &amp; W+D+Space work in any order. Click 3D buttons (FLIP / P·R·N·D) anytime.</p>
+          <p class="tip">Simultaneous W+A, A+W, W+S (opposing torques) &amp; W+D+Space work in any order. Press H to mystically recall detached crash parts.</p>
         </div>
       </section>
     </div>
@@ -479,9 +469,17 @@
     </div>
 
     <div class="customs-body">
+      <!-- Live Build Dynamics Summary -->
+      <div class="customs-summary-card">
+        <div><span>POWER/WT</span><strong id="cust-hp-ton">362 HP/t</strong></div>
+        <div><span>ROLLOVER SSF</span><strong id="cust-ssf-g">1.49 G</strong></div>
+        <div><span>MAX GRIP</span><strong id="cust-peak-mu">10.00 μ</strong></div>
+      </div>
+
       <!-- 8. Preset Profiles & Factory Reset -->
       <div class="customs-section">
         <div class="customs-sec-title">Preset Builds</div>
+        <p class="cust-desc">Instantly configure real Newtonian mass, turbo boost, 4WD bias, suspension geometry, and exterior finishes without resetting car position.</p>
         <div class="preset-grid">
           <button class="preset-btn" data-preset="street">Street 4WD (3,300 lb)</button>
           <button class="preset-btn" data-preset="featherweight">Featherweight (1,000 lb)</button>
@@ -493,7 +491,8 @@
 
       <!-- 1. Variable Vehicle Weight (1,000 - 10,000 lbs) -->
       <div class="customs-section">
-        <div class="customs-sec-title">1. Vehicle Weight &amp; Newtonian Mass</div>
+        <div class="customs-sec-title">1. Vehicle Weight &amp; Rollover Gravity</div>
+        <p class="cust-desc">Updates true rigid-body mass m, 3D inertia tensor I, gravitational tire load (F_z = m·g), and rollover stability. Heavy 6k–10k lb builds resist inside-wheel lift; light 1k–2.5k lb builds corner crisply but tip more easily on high-G turns.</p>
         <div class="customs-weight-row">
           <input id="cust-weight-range" type="range" min="1000" max="10000" step="50" value="3300" />
           <input id="cust-weight-num" type="number" min="1000" max="10000" step="50" value="3300" />
@@ -504,7 +503,8 @@
 
       <!-- 2. Tire Traction & Compound Multiplier (0.10x - 5.00x) -->
       <div class="customs-section">
-        <div class="customs-sec-title">2. Tire Traction &amp; Compound (μ_total = μ_surf × μ_tire)</div>
+        <div class="customs-sec-title">2. Tire Traction &amp; Zero-Slip Lateral Bite</div>
+        <p class="cust-desc">Multiplies strictly with surface μ (μ_total = μ_surface × μ_tire) with lateral grip strictly equal to longitudinal traction (F_lat = F_long = μ_total · F_z) for crisp, zero-drift carving.</p>
         <div class="compound-row">
           <button class="mini-chip" data-compound="0.50">Low 0.5×</button>
           <button class="mini-chip active" data-compound="1.00">Street 1.0×</button>
@@ -531,6 +531,7 @@
       <!-- 3. Turbocharger, Power & Brakes -->
       <div class="customs-section">
         <div class="customs-sec-title">3. Turbocharger, Gearing &amp; Brakes</div>
+        <p class="cust-desc">Controls twin-turbo peak boost (1.0× NA up to 3.5× at 45 PSI for 250+ MPH Salt Flat runs), Final Drive gearing (tall = higher top speed, short = faster launch), and hydraulic brake force/bias.</p>
         <label class="cust-field">
           <span>Turbo Boost Level <strong id="val-turbo">14 PSI (1.78×)</strong></span>
           <input id="cust-turbo" type="range" min="0" max="45" step="1" value="14" />
@@ -554,6 +555,7 @@
       <!-- 4. Drivetrain 4WD Torque Split -->
       <div class="customs-section">
         <div class="customs-sec-title">4. Drivetrain 4WD Torque Split</div>
+        <p class="cust-desc">Center differential bias routing engine drive torque across Front and Rear axles simultaneously (default 50/50 4WD for maximum all-surface launch traction).</p>
         <label class="cust-field">
           <span>Front / Rear Bias <strong id="val-awd-split">50% F / 50% R (4WD)</strong></span>
           <input id="cust-awd-split" type="range" min="0" max="100" step="5" value="50" />
@@ -563,6 +565,7 @@
       <!-- 5. Steering Speed & Lock Angle -->
       <div class="customs-section">
         <div class="customs-sec-title">5. Steering Speed &amp; Max Lock (15:1 Rack)</div>
+        <p class="cust-desc">Sets virtual steering wheel actuator rate (1,440°/s = 96°/s at tires, lock-to-lock in 0.31 s) and maximum Ackermann front tire steering angle.</p>
         <div class="slider-grid">
           <label class="cust-field">
             <span>Wheel Speed <strong id="val-steer-speed">1440°/s</strong></span>
@@ -578,6 +581,7 @@
       <!-- 6. Suspension & Center of Mass -->
       <div class="customs-section">
         <div class="customs-sec-title">6. Suspension &amp; Center-of-Mass Geometry</div>
+        <p class="cust-desc">Lower Center of Mass (-0.25m) to prevent high-G rollovers on Super-Grip 10.00 asphalt; raise Ride Height (+0.35m) to clear moguls &amp; 40° hill climbs.</p>
         <div class="slider-grid">
           <label class="cust-field">
             <span>Ride Height <strong id="val-ride-h">+0.00 m</strong></span>
@@ -601,6 +605,7 @@
       <!-- 7. Visual Paint & Exterior Styling -->
       <div class="customs-section">
         <div class="customs-sec-title">7. Exterior Paint, Rims, Calipers &amp; Neon</div>
+        <p class="cust-desc">Live 3D material updates applied across all 11 detachable body panels, wheels, brake calipers, tinted glass, and clean emissive underglow (zero smoke).</p>
         <label class="field">
           <span>Paint Finish</span>
           <select id="cust-paint-finish">
@@ -630,6 +635,24 @@
       </div>
     </div>
   </aside>
+
+  <!-- Sandbox Sandwich-Making Mini-Game Order Card (Mode 1 Only) -->
+  <aside id="sandwich-order-card" class="sandwich-card" aria-label="Sandwich Kitchen Order Ticket">
+    <div class="sandwich-head">
+      <span class="sandwich-badge">SANDWICH KITCHEN</span>
+      <span id="sandwich-served-count" class="served-pill">Served: 0</span>
+    </div>
+    <h3 id="sandwich-order-title">Order: Classic Club</h3>
+    <p class="sandwich-hint">Grab ingredients with 5 fingers &amp; stack bottom-to-top on the center wooden cutting board. Pinch open air to orbit camera!</p>
+    <ul id="sandwich-layer-list" class="sandwich-list"></ul>
+    <div class="btn-row" style="margin-top:4px;">
+      <button id="btn-serve-sandwich" class="primary-btn" disabled>Serve &amp; Next Order</button>
+      <button id="btn-reset-sandwich" class="secondary-btn">Reset</button>
+    </div>
+  </aside>
+
+  <!-- World Event Toast Popup (Jump Distance, Speed-Trap Radar, Speedway Lap Timer, Reassembly) -->
+  <div id="world-event-toast" class="world-event-toast hidden" role="status" aria-live="polite"></div>
 
   <!-- Chase View Speedometer, Current Gear & Live Telemetry HUD (auto in Chase; toggleable in Cockpit) -->
   <section id="chase-speedo-hud" class="chase-speedo-hud hidden" aria-label="Speedometer and Vehicle Telemetry">

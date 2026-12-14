@@ -9,7 +9,7 @@ const PREVENT_DEFAULT_CODES = new Set([
 const DRIVE_BLUR_CODES = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-  'Space', 'KeyQ', 'KeyE',
+  'Space', 'KeyQ', 'KeyE', 'KeyH',
 ]);
 
 /**
@@ -118,9 +118,13 @@ export class KeyboardController {
         this.onAction('flipCar');
       }
       if (envId === 'driving') {
-        // Explicit user-requested Keyboard Gear Shifting: Q = Gear Down, E = Gear Up (also [ / ] supported)
+        // Explicit Keyboard Driving Actions: Q/E Gear -/+, H Reassemble, L Headlights, Z/X Turn Signals
         if (code === 'KeyE' || code === 'BracketRight' || code === 'Equal') this.onAction('gearUp');
         if (code === 'KeyQ' || code === 'BracketLeft' || code === 'Minus') this.onAction('gearDown');
+        if (code === 'KeyH') this.onAction('reassembleCar');
+        if (code === 'KeyL') this.onAction('toggleHeadlights');
+        if (code === 'KeyZ') this.onAction('signalLeft');
+        if (code === 'KeyX') this.onAction('signalRight');
       } else {
         if (code === 'KeyG') this.leftGripToggle = !this.leftGripToggle;
         if (code === 'Semicolon') this.rightGripToggle = !this.rightGripToggle;

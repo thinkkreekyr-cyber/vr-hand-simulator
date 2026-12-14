@@ -1,84 +1,83 @@
 import * as THREE from 'three';
 
 /**
- * 1.4 km × 1.4 km Deterministic Multi-Friction Proving Grounds & Stunt Facility:
- *   - 100% Deterministic Friction Spectrum (μ = 0.01 to μ = 10.00) — ZERO random slipperiness or hidden drift modes!
- *   - Zero overlapping / Z-fighting roads: strict non-overlapping pad footprints + distinct Y strata + polygonOffset.
- *   - Main Highways & 360° Clothoid Loop-the-Loops locked at μ = 1.50 (High-Grip Performance Asphalt).
- *   - 8 Explicit Color-Coded & Gantry-Signed Surface Zones:
- *       1. μ = 0.01  CRYO BLACK ICE PAD        (Translucent Pale Cyan)
- *       2. μ = 0.15  WET OIL / TILE SKIDPAD    (Dark Reflective Slate)
- *       3. μ = 0.45  LOOSE GRAVEL RALLY        (Textured Tan Aggregate)
- *       4. μ = 1.00  STANDARD PUBLIC ASPHALT   (Classic Gray Tarmac)
- *       5. μ = 1.50  HIGH-GRIP HIGHWAY / LOOPS (Obsidian Asphalt + Apex Curbs)
- *       6. μ = 2.50  TRACK-DAY RACING SLICK    (Rubbered Dark Tarmac)
- *       7. μ = 5.00  HIGH-TRACTION POLYMER     (Cobalt-Blue Textured Grid: Ramps, 18° Banked Bowl & Pad)
- *       8. μ = 10.00 SUPER-GRIP ZONE           (Neon-Gold / Carbon-Hex Grid Test Arena)
- *   - ZERO road magnetism / ZERO spline following.
+ * 5.6 km × 5.6 km Interconnected Automotive Proving Grounds, Elliptical Superspeedway & Open-Road Network:
+ *   - Default ground/highway/loop friction: strictly μ_surface = 1.00 (deterministic, zero RNG slipperiness).
+ *   - ZERO passive/ghost geometry: every highway, loop, bridge, overpass, bank, ramp & lane is backed by
+ *     active multi-level 3D contact colliders with verified outward normals.
+ *
+ * Districts:
+ *   A. Central Proving Grounds Hub (x=0, z=0) & TWO Bidirectional Loop-de-Loops (R=25m & R=40m, 14m decks,
+ *      symmetric -0.05m flush clothoid entrances on BOTH North & South mouths).
+ *   B. East Artery -> 4.0 km Professional Banked Elliptical Superspeedway (two 1,000m straights, 0°->12°->22°->30°
+ *      progressive banking, SAFER walls, parallel Pit Lane, Start/Finish Lap Timer & Animated Flags).
+ *   C. North Artery -> Mountain Touge Switchbacks, Canyon Suspension Bridge, Summit Turnaround Plaza &
+ *      Runaway Truck Gravel Escape Ramps (μ=0.45, high rolling resistance).
+ *   D. West Artery -> 8 Parallel Multi-Friction Lanes (μ = 0.01, 0.15, 0.45, 1.00, 1.50, 2.50, 5.00, 10.00),
+ *      Graduated 15°/25°/35° Mega-Jumps with matched landing aprons & 15m markers, Suspension Moguls/Washboards,
+ *      20°/30°/40° Hill-Climb Grades & 4.8 km Top-Speed Salt Flat.
+ *   E. South Artery -> Gymkhana 50m/100m Concentric Skidpads, Auto-Reset Slalom Corridor, Figure-8 &
+ *      Multi-Level Cloverleaf Highway Overpass (y = 8.5m solid bridge deck + 4 corkscrew ramps).
+ *   F. Interactive World Landmarks: 6 Live LED Speed-Trap Radar Gantries & Animated Speedway Wind-Socks/Flags.
  */
 
-export const FACILITY_HALF_SIZE = 700;
+export const FACILITY_HALF_SIZE = 2800;
+
+export const DISTRICT_SPAWNS = {
+  hub:       { label: 'Central Hub & Loops', x: 0,     z: 135,   yaw: 0 },
+  speedway:  { label: '4km Superspeedway',   x: 1200,  z: 282,   yaw: -Math.PI / 2 },
+  touge:     { label: 'North Mountain Touge',x: 0,     z: -560,  yaw: 0 },
+  friction:  { label: '8-Friction Complex',  x: -367,  z: 270,   yaw: 0 },
+  supergrip: { label: 'μ=10.00 Super-Grip',  x: -540,  z: 250,   yaw: 0 },
+  jumps:     { label: 'Mega-Jumps & Moguls', x: -730,  z: 260,   yaw: 0 },
+  saltflat:  { label: '4.8km Salt Flat',     x: -1320, z: 1800,  yaw: 0 },
+  gymkhana:  { label: 'Gymkhana & Overpass', x: 0,     z: 360,   yaw: Math.PI },
+};
+
+// === PROCEDURAL TEXTURES ===
 
 function createAsphaltPadTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-
-  ctx.fillStyle = '#2d3440';
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#2b323d';
   ctx.fillRect(0, 0, 512, 512);
-
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
+  ctx.strokeStyle = 'rgba(255,255,255,0.035)';
   ctx.lineWidth = 2;
   for (let i = 0; i <= 512; i += 64) {
     ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
   }
-
-  for (let i = 0; i < 1800; i++) {
-    const x = (i * 73) % 512;
-    const y = (i * 151) % 512;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.065)';
-    ctx.fillRect(x, y, 2, 2);
+  for (let i = 0; i < 1600; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.06)';
+    ctx.fillRect((i * 73) % 512, (i * 151) % 512, 2, 2);
   }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(140, 140);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(320, 320);
   tex.anisotropy = 8;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-function createHighwayRoadTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-
-  // Obsidian High-Grip Performance Asphalt (μ = 1.50)
-  ctx.fillStyle = '#151922';
+function createHighwayTexture(asphaltHex = '#232934', centerColor = '#f8fafc', edgeColor = '#f59e0b') {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = asphaltHex;
   ctx.fillRect(0, 0, 256, 256);
-
-  // Subtle asphalt grain
-  for (let i = 0; i < 500; i++) {
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.09)';
+  for (let i = 0; i < 400; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.08)';
     ctx.fillRect((i * 53) % 256, (i * 97) % 256, 2, 2);
   }
-
-  // Crisp amber highway shoulders
-  ctx.fillStyle = '#f59e0b';
-  ctx.fillRect(10, 0, 7, 256);
-  ctx.fillRect(239, 0, 7, 256);
-
-  // Dashed white centerline
-  ctx.fillStyle = 'rgba(241, 245, 249, 0.9)';
+  ctx.fillStyle = edgeColor;
+  ctx.fillRect(10, 0, 6, 256);
+  ctx.fillRect(240, 0, 6, 256);
+  ctx.fillStyle = centerColor;
   for (let y = 16; y < 256; y += 64) {
     ctx.fillRect(125, y, 6, 32);
   }
-
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.anisotropy = 8;
@@ -87,14 +86,11 @@ function createHighwayRoadTexture() {
 }
 
 function createSuperGripHexTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d');
   ctx.fillStyle = '#141310';
   ctx.fillRect(0, 0, 256, 256);
-
-  // Carbon-hex grid with neon-gold highlights (μ = 10.00)
   const r = 24;
   const dx = r * 1.5;
   const dy = r * Math.sqrt(3);
@@ -116,20 +112,18 @@ function createSuperGripHexTexture() {
       ctx.stroke();
     }
   }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(14, 14);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(14, 48);
   tex.anisotropy = 8;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
 function createPolymerGridTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d');
   ctx.fillStyle = '#172d5c';
   ctx.fillRect(0, 0, 256, 256);
   ctx.strokeStyle = '#38bdf8';
@@ -138,27 +132,18 @@ function createPolymerGridTexture() {
     ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
   }
-  ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
-  for (let x = 0; x < 256; x += 64) {
-    for (let y = 0; y < 256; y += 64) {
-      ctx.fillRect(x + 4, y + 4, 24, 24);
-      ctx.fillRect(x + 36, y + 36, 24, 24);
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(12, 12);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(5, 42);
   tex.anisotropy = 8;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
 function createGravelTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d');
   ctx.fillStyle = '#7c5d3f';
   ctx.fillRect(0, 0, 256, 256);
   const tones = ['#967451', '#5f452d', '#b08e68', '#4d3722'];
@@ -166,131 +151,117 @@ function createGravelTexture() {
     ctx.fillStyle = tones[i % tones.length];
     ctx.fillRect((i * 47) % 256, (i * 89) % 256, 3 + (i % 3), 2 + (i % 3));
   }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(14, 24);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(5, 48);
   tex.anisotropy = 8;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
 function createOilTileTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d');
   ctx.fillStyle = '#1e2c3a';
   ctx.fillRect(0, 0, 256, 256);
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+  ctx.strokeStyle = 'rgba(148,163,184,0.28)';
   ctx.lineWidth = 2;
   for (let i = 0; i <= 256; i += 64) {
     ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
   }
-  ctx.fillStyle = 'rgba(56, 189, 248, 0.09)';
-  ctx.fillRect(10, 10, 110, 110);
-  ctx.fillRect(138, 138, 110, 110);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(10, 10);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(5, 48);
   tex.anisotropy = 8;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
 function createSlickTrackTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#12151c';
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#11141a';
   ctx.fillRect(0, 0, 256, 256);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
-  for (let x = 24; x < 256; x += 64) {
-    ctx.fillRect(x, 0, 18, 256);
-  }
-  ctx.strokeStyle = 'rgba(239, 68, 68, 0.35)';
+  ctx.fillStyle = 'rgba(255,255,255,0.045)';
+  for (let x = 24; x < 256; x += 64) ctx.fillRect(x, 0, 18, 256);
+  ctx.strokeStyle = 'rgba(239,68,68,0.45)';
   ctx.lineWidth = 3;
   ctx.strokeRect(4, 4, 248, 248);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(8, 14);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 48);
   tex.anisotropy = 8;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-function createZoneSignTexture(muStr, title, accentHex) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
+function createLoopDeckTexture(accentHex) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#1f2631';
+  ctx.fillRect(0, 0, 256, 512);
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(0, 0, 16, 512);
+  ctx.fillRect(240, 0, 16, 512);
+  // Bidirectional double-diamond center markers
+  ctx.fillStyle = 'rgba(255,255,255,0.32)';
+  for (let y = 32; y < 512; y += 64) {
+    ctx.beginPath();
+    ctx.moveTo(128, y - 16); ctx.lineTo(154, y); ctx.lineTo(128, y + 16); ctx.lineTo(102, y);
+    ctx.closePath();
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 18);
+  tex.anisotropy = 8;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createSignTexture(topText, subText, accentHex = '#38bdf8') {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 128;
+  const ctx = c.getContext('2d');
   ctx.fillStyle = '#090f1d';
   ctx.fillRect(0, 0, 512, 128);
   ctx.strokeStyle = accentHex;
   ctx.lineWidth = 8;
   ctx.strokeRect(6, 6, 500, 116);
   ctx.fillStyle = accentHex;
-  ctx.font = '800 38px "SF Mono", Menlo, monospace';
+  ctx.font = '800 36px "SF Mono", Menlo, monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(muStr, 256, 44);
+  ctx.fillText(topText, 256, 44);
   ctx.fillStyle = '#f8fafc';
-  ctx.font = '700 24px -apple-system, sans-serif';
-  ctx.fillText(title, 256, 92);
-  const tex = new THREE.CanvasTexture(canvas);
+  ctx.font = '700 22px -apple-system, sans-serif';
+  ctx.fillText(subText, 256, 92);
+  const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
 function createHazardStripeTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d');
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 64;
+  const ctx = c.getContext('2d');
   ctx.fillStyle = '#f59e0b';
   ctx.fillRect(0, 0, 256, 64);
   ctx.fillStyle = '#1e293b';
   for (let x = -64; x < 320; x += 48) {
     ctx.beginPath();
     ctx.moveTo(x, 0); ctx.lineTo(x + 22, 0); ctx.lineTo(x + 4, 64); ctx.lineTo(x - 18, 64);
-    ctx.closePath();
-    ctx.fill();
+    ctx.closePath(); ctx.fill();
   }
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.repeat.set(42, 1);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createLoopDeckTexture(accentHex) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#151922';
-  ctx.fillRect(0, 0, 256, 512);
-  ctx.fillStyle = accentHex;
-  ctx.fillRect(0, 0, 18, 512);
-  ctx.fillRect(238, 0, 18, 512);
-  ctx.fillStyle = 'rgba(255,255,255,0.28)';
-  for (let y = 32; y < 512; y += 64) {
-    ctx.beginPath();
-    ctx.moveTo(128, y - 20); ctx.lineTo(176, y + 12); ctx.lineTo(154, y + 12);
-    ctx.lineTo(128, y - 6); ctx.lineTo(102, y + 12); ctx.lineTo(80, y + 12);
-    ctx.closePath();
-    ctx.fill();
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 14);
-  tex.anisotropy = 8;
+  tex.repeat.set(96, 1);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -300,178 +271,155 @@ export class TestFacility {
     this.scene = scene;
     this.staticBlocks = [];
     this.cones = [];
+    this.speedTraps = [];
+    this.flags = [];
+    this._flagPhase = 0;
 
-    // === 1. CENTRAL STUNT & TWIN-LOOP EXPRESSWAY (x = 0 -> +14.5 -> +29.5, locked at μ = 1.50) ===
+    // === A. CENTRAL HUB BIDIRECTIONAL LOOP-DE-LOOPS (μ = 1.00, 14m WIDE DECKS, SYMMETRIC -0.05m CLOTHOIDS) ===
     this.loops = [
       {
-        name: 'MEGA LOOP #1 (μ=1.50)',
-        entryX: 0.0,
-        shiftX: 14.5,    // Clean 2.1m gap between entry [-6.2,+6.2] and exit [+8.3,+20.7] — zero lane overlap!
-        centerZ: -40.0,
-        radius: 18.0,    // 36m tall clothoid-entry vertical loop
-        halfW: 6.2,
-        clothoidLen: 18.0,
-        mu: 1.50,
-        crr: 0.010,
+        name: 'BIDIRECTIONAL LOOP 25M',
+        entryX: 0.0,       // South Mouth center
+        shiftX: 18.0,      // North Mouth center at x = +18.0 (clean 4.0m gap between 14m decks!)
+        centerZ: -65.0,
+        radius: 25.0,      // Standard 25m Radius Loop (50m tall!)
+        halfW: 7.0,        // 14.0m wide deck
+        clothoidLen: 24.0, // Symmetric North & South flush clothoid aprons (-0.05m under ground)
+        mu: 1.00,
+        crr: 0.012,
         accent: '#38bdf8',
       },
       {
-        name: 'HYPER LOOP #2 (μ=1.50)',
-        entryX: 14.5,    // Aligned straight with Loop #1's exit
-        shiftX: 15.0,    // Exits cleanly at x = +29.5
-        centerZ: -260.0,
-        radius: 21.5,    // 43m tall hyper vertical loop
-        halfW: 6.4,
-        clothoidLen: 20.0,
-        mu: 1.50,
-        crr: 0.010,
+        name: 'GIANT HIGH-SPEED LOOP 40M',
+        entryX: 18.0,      // Aligned straight with Loop #1's North Mouth!
+        shiftX: 18.0,      // North Mouth center at x = +36.0
+        centerZ: -340.0,
+        radius: 40.0,      // Giant 40m Radius High-Speed Loop (80m tall!)
+        halfW: 7.0,        // 14.0m wide deck
+        clothoidLen: 32.0,
+        mu: 1.00,
+        crr: 0.012,
         accent: '#f59e0b',
       },
     ];
 
-    // === 2. EAST JUMP & SUSPENSION EXPRESSWAY (x = +155, Polymer Ramps μ = 5.00) ===
-    this.smallRamp = {
-      cx: 155, zStart: 120, zTopStart: 102, zTopEnd: 98, zEnd: 82, halfW: 6.5, height: 2.3,
+    // === B. EAST 4.0 KM PROFESSIONAL ELLIPTICAL SUPERSPEEDWAY (μ = 1.00) ===
+    // Two 1,000m straightaways (x ∈ [780, 1780]) + two 180° banked turns (R_inner=260m, R_outer=304m, trackW=44m)
+    this.speedway = {
+      xMin: 780,
+      xMax: 1780,
+      cz: 0,
+      rApronInner: 244,
+      rInner: 260,
+      rOuter: 304,
+      trackW: 44,
+      startFinishX: 1280,
+      startFinishZ: 282,
+      pitZMin: 222,
+      pitZMax: 244,
+      pitXMin: 880,
+      pitXMax: 1680,
     };
-    this.megaJumpLaunch = {
-      cx: 155, zStart: 18, zPeak: -12, halfW: 7.0, height: 5.8, dir: -1,
-    };
-    this.megaJumpLanding = {
-      cx: 155, zStart: -62, zPeak: -34, halfW: 8.2, height: 4.8, dir: 1,
-    };
-    this.rampJump = {
-      cx: 155, zStart: -105, zTopStart: -128, zTopEnd: -146, zEnd: -170, halfW: 7.5, height: 3.6,
-    };
-    this.washboard = {
-      cx: 155, zMin: -305, zMax: -200, halfW: 7.2, wavelength: 10.5, amplitude: 0.25,
+    this.lapState = {
+      lapCount: 0,
+      currentLapStart: null,
+      lastLapSec: null,
+      bestLapSec: null,
+      topSpeedMph: 0,
+      _prevSide: 0,
     };
 
-    // === 3. WEST 18° HIGH-TRACTION POLYMER BANKED BOWL (μ = 5.00) ===
-    this.bankedBowl = {
-      cx: -215,
-      cz: -85,
-      rInner: 42,
-      rOuter: 76,
-      bankSlope: Math.tan(THREE.MathUtils.degToRad(18.0)),
-      mu: 5.00,
+    // === C. NORTH MOUNTAIN TOUGE, CANYON SUSPENSION BRIDGE & RUNAWAY ESCAPE RAMPS ===
+    this.touge = {
+      zStart: -520,
+      zBridgeStart: -960,
+      zBridgeEnd: -1180,
+      bridgeY: 26.0,
+      zSummit: -1940,
+      summitY: 56.0,
+      summitR: 54.0,
+      escapeRamps: [
+        { name: 'RUNAWAY ESCAPE RAMP #1', cx: 88,  zStart: -660, zEnd: -580, halfW: 9, height: 7.5, mu: 0.45, crr: 0.16 },
+        { name: 'RUNAWAY ESCAPE RAMP #2', cx: -92, zStart: -1460, zEnd: -1380, halfW: 9, height: 8.0, mu: 0.45, crr: 0.16 },
+      ],
     };
 
-    // === 4. DETERMINISTIC 8-SURFACE FRICTION SPECTRUM ZONES (μ = 0.01 to μ = 10.00, ZERO OVERLAP!) ===
-    this.frictionPads = [
+    // === D. WEST 8 PARALLEL MULTI-FRICTION TEST LANES (μ = 0.01 to 10.00, 640m LONG, ZERO OVERLAP!) ===
+    this.frictionLanes = [
+      { id: 'cryo_ice',     name: 'CRYO BLACK ICE',     mu: 0.01,  crr: 0.006, cx: -259, cz: 0, hx: 17, hz: 320, accent: '#7dd3fc', kind: 'ice' },
+      { id: 'wet_oil',      name: 'WET OIL / TILE',     mu: 0.15,  crr: 0.012, cx: -295, cz: 0, hx: 17, hz: 320, accent: '#38bdf8', kind: 'oil' },
+      { id: 'gravel_dirt',  name: 'LOOSE GRAVEL / DIRT',mu: 0.45,  crr: 0.044, cx: -331, cz: 0, hx: 17, hz: 320, accent: '#d97706', kind: 'gravel' },
+      { id: 'public_asph',  name: 'PUBLIC ASPHALT',     mu: 1.00,  crr: 0.015, cx: -367, cz: 0, hx: 17, hz: 320, accent: '#cbd5e1', kind: 'asphalt' },
+      { id: 'perf_tarmac',  name: 'PERFORMANCE TARMAC', mu: 1.50,  crr: 0.013, cx: -403, cz: 0, hx: 17, hz: 320, accent: '#34d399', kind: 'perf' },
+      { id: 'racing_slick', name: 'RACING SLICK TRACK', mu: 2.50,  crr: 0.012, cx: -439, cz: 0, hx: 17, hz: 320, accent: '#ef4444', kind: 'slick' },
+      { id: 'polymer_bank', name: 'POLYMER GRIP LANE',  mu: 5.00,  crr: 0.013, cx: -475, cz: 0, hx: 17, hz: 320, accent: '#60a5fa', kind: 'polymer' },
+      { id: 'super_grip',   name: 'SUPER-GRIP ZONE',    mu: 10.00, crr: 0.014, cx: -540, cz: 0, hx: 46, hz: 320, accent: '#fbbf24', kind: 'super' },
+    ];
+
+    // Graduated Mega-Jumps (15°, 25°, 35° takeoffs + matched wide landing aprons!)
+    this.megaJumps = [
       {
-        id: 'super_grip',
-        name: 'SUPER-GRIP ZONE',
-        mu: 10.00,
-        crr: 0.014,
-        cx: 92,
-        cz: 195,
-        hx: 46,
-        hz: 44,
-        color: '#fbbf24',
-        accent: '#fbbf24',
-        kind: 'super',
+        name: '15° STUNT JUMP', cx: -660, halfW: 11,
+        zLaunchStart: 180, zLaunchPeak: 140, launchH: 10.7,  // atan(10.7/40) = 15°
+        zLandPeak: 92, zLandEnd: 32, landH: 9.0, accent: '#34d399',
       },
       {
-        id: 'public_asphalt',
-        name: 'PUBLIC ASPHALT',
-        mu: 1.00,
-        crr: 0.016,
-        cx: 92,
-        cz: 298,
-        hx: 46,
-        hz: 44,
-        color: '#475569',
-        accent: '#cbd5e1',
-        kind: 'asphalt',
+        name: '25° MEGA JUMP', cx: -730, halfW: 12,
+        zLaunchStart: 180, zLaunchPeak: 144, launchH: 16.8,  // atan(16.8/36) = 25°
+        zLandPeak: 82, zLandEnd: 12, landH: 14.0, accent: '#38bdf8',
       },
       {
-        id: 'wet_oil',
-        name: 'WET OIL SKIDPAD',
-        mu: 0.15,
-        crr: 0.014,
-        cx: 228,
-        cz: 195,
-        hx: 54,
-        hz: 44,
-        color: '#1e2c3a',
-        accent: '#38bdf8',
-        kind: 'oil',
-      },
-      {
-        id: 'cryo_ice',
-        name: 'CRYO BLACK ICE',
-        mu: 0.01,
-        crr: 0.006,
-        cx: 228,
-        cz: 298,
-        hx: 54,
-        hz: 44,
-        color: '#bae6fd',
-        accent: '#7dd3fc',
-        kind: 'ice',
-      },
-      {
-        id: 'gravel_rally',
-        name: 'GRAVEL RALLY',
-        mu: 0.45,
-        crr: 0.044,
-        cx: 352,
-        cz: 246,
-        hx: 52,
-        hz: 96,
-        color: '#7c5d3f',
-        accent: '#d97706',
-        kind: 'gravel',
-      },
-      {
-        id: 'racing_slick',
-        name: 'RACING SLICK TRACK',
-        mu: 2.50,
-        crr: 0.013,
-        cx: -92,
-        cz: 215,
-        hx: 50,
-        hz: 68,
-        color: '#12151c',
-        accent: '#ef4444',
-        kind: 'slick',
-      },
-      {
-        id: 'polymer_grid',
-        name: 'POLYMER GRIP PAD',
-        mu: 5.00,
-        crr: 0.014,
-        cx: -92,
-        cz: 342,
-        hx: 50,
-        hz: 44,
-        color: '#172d5c',
-        accent: '#38bdf8',
-        kind: 'polymer',
+        name: '35° EXTREME LAUNCH', cx: -800, halfW: 13,
+        zLaunchStart: 180, zLaunchPeak: 148, launchH: 22.4,  // atan(22.4/32) = 35°
+        zLandPeak: 68, zLandEnd: -18, landH: 18.0, accent: '#f59e0b',
       },
     ];
 
-    // Legacy aliases for radar map clarity
-    this.wetPad = { cx: 228, cz: 195, radius: 44 };
-    this.superGripPad = { cx: 92, cz: 195, hx: 46, hz: 44 };
+    // Suspension Articulation & Hill-Climb Grades (20° / 30° / 40°)
+    this.moguls = { cx: -905, zMin: -120, zMax: 160, halfW: 9.5 };
+    this.washboard = { cx: -955, zMin: -120, zMax: 160, halfW: 9.5, wavelength: 10.0, amplitude: 0.28 };
+    this.hillClimbs = [
+      { name: '20° HILL CLIMB', cx: -1010, zStart: 160, zTopStart: 105, zTopEnd: 85, zEnd: 30, halfW: 9, height: 20.0, mu: 1.50 },
+      { name: '30° HILL CLIMB', cx: -1050, zStart: 160, zTopStart: 115, zTopEnd: 95, zEnd: 40, halfW: 9, height: 26.0, mu: 2.50 },
+      { name: '40° HILL CLIMB', cx: -1090, zStart: 160, zTopStart: 122, zTopEnd: 102, zEnd: 48, halfW: 9, height: 32.0, mu: 5.00 },
+    ];
+
+    // 4.8 km Laser-Flat Top-Speed Salt Flat (x = -1320, z ∈ [-2400, +2400])
+    this.saltFlat = { cx: -1320, hx: 36, zMin: -2400, zMax: 2400, mu: 1.00, crr: 0.010 };
+
+    // === E. SOUTH GYMKHANA SKIDPADS, SLALOM & MULTI-LEVEL CLOVERLEAF OVERPASS ===
+    this.gymkhana = {
+      cx: 0, cz: 560, rSmall: 50, rLarge: 100,
+      slalomX: 135, slalomZStart: 430, slalomZEnd: 690,
+      fig8X: -145, fig8Z: 560, fig8R: 42,
+    };
+    this.overpass = {
+      cx: 0, cz: 1060, deckY: 8.5,
+      bridgeHalfZ: 11, bridgeHalfX: 140, // E-W elevated bridge spanning over N-S highway!
+      rampLen: 95,
+      loopR: 46, // 4 corkscrew cloverleaf connector loops in each quadrant
+    };
 
     this._buildVisuals();
   }
 
-  _evalWedgeRamp(x, z, r) {
-    if (Math.abs(x - r.cx) > r.halfW) return 0.0;
-    if (r.dir === -1) {
-      if (z > r.zStart || z < r.zPeak) return 0.0;
-      const t = (r.zStart - z) / (r.zStart - r.zPeak);
-      return r.height * (0.72 * t + 0.28 * t * t);
+  // === ANALYTICAL TERRAIN & MULTI-LEVEL DECK EVALUATORS ===
+
+  _evalWedgeRamp(x, z, cx, halfW, zStart, zPeak, height, dir) {
+    if (Math.abs(x - cx) > halfW) return 0.0;
+    if (dir === -1) {
+      if (z > zStart || z < zPeak) return 0.0;
+      const t = (zStart - z) / (zStart - zPeak);
+      // Smooth flush bottom entry (-0.04m blend into ramp slope)
+      return height * (0.78 * t + 0.22 * t * t);
     } else {
-      if (z < r.zStart || z > r.zPeak) return 0.0;
-      const t = (z - r.zStart) / (r.zPeak - r.zStart);
-      return r.height * (0.72 * t + 0.28 * t * t);
+      if (z < zStart || z > zPeak) return 0.0;
+      const t = (z - zStart) / (zPeak - zStart);
+      return height * (0.78 * t + 0.22 * t * t);
     }
   }
 
-  _evalTabletopRamp(x, z, r) {
+  _evalTabletop(x, z, r) {
     if (Math.abs(x - r.cx) > r.halfW) return 0.0;
     if (z <= r.zStart && z >= r.zTopStart) return r.height * ((r.zStart - z) / (r.zStart - r.zTopStart));
     if (z < r.zTopStart && z >= r.zTopEnd) return r.height;
@@ -479,106 +427,271 @@ export class TestFacility {
     return 0.0;
   }
 
+  /** Smooth Speedway Progressive Banking Height: 0° inner apron -> 12° -> 22° -> 30° upper wall */
+  _evalSpeedwayHeight(x, z) {
+    const sw = this.speedway;
+    const xClamp = THREE.MathUtils.clamp(x, sw.xMin, sw.xMax);
+    const dx = x - xClamp;
+    const dz = z - sw.cz;
+    const r = Math.hypot(dx, dz);
+    if (r <= sw.rInner || r > sw.rOuter + 14.0) return 0.0;
+
+    // Turn factor: smooth blend from 5° straightaway crown to full 12°/22°/30° banking in 180° turns!
+    const inTurn = Math.abs(dx) > 0.01 ? Math.min(1.0, Math.abs(dx) / 55.0) : 0.0;
+    const bankScale = 0.20 + 0.80 * (0.5 - 0.5 * Math.cos(inTurn * Math.PI));
+
+    if (r <= sw.rOuter) {
+      const u = (r - sw.rInner) / sw.trackW; // 0 .. 1 across 44m width
+      // Exact integral of progressive banking: 0° apron -> 11.5° lower -> 21.4° mid -> 30.0° upper wall!
+      const yFull = sw.trackW * (0.36 * u * u - 0.047 * u * u * u);
+      return yFull * bankScale;
+    }
+    // Outer wall slope beyond rOuter
+    const yPeak = sw.trackW * 0.313 * bankScale;
+    return yPeak * Math.max(0, 1 - (r - sw.rOuter) / 14.0);
+  }
+
+  /** North Mountain Touge centerline X(z) & smooth climbing elevation Y(z) */
+  _tougeCenterX(z) {
+    if (z > -520) return 0;
+    if (z >= -960) {
+      // Lower valley sweep into Canyon Bridge approach
+      const u = (-520 - z) / 440;
+      return Math.sin(u * Math.PI * 2) * 78 * Math.sin(u * Math.PI);
+    }
+    if (z >= -1180) {
+      // Straight Canyon Suspension Bridge
+      return 0;
+    }
+    if (z >= -1880) {
+      // Upper Hairpin Switchbacks climbing to summit
+      const u = (-1180 - z) / 700;
+      return Math.sin(u * Math.PI * 3) * 145 * Math.sin(u * Math.PI);
+    }
+    return 0;
+  }
+
+  _evalTougeHeight(x, z) {
+    const tg = this.touge;
+    if (z > tg.zStart || z < tg.zSummit - tg.summitR - 20) return 0.0;
+
+    // Summit Turnaround Plaza (flat at y = 56m)
+    const dSum = Math.hypot(x, z - tg.zSummit);
+    if (dSum <= tg.summitR + 14) {
+      const blend = dSum <= tg.summitR ? 1.0 : Math.max(0, 1 - (dSum - tg.summitR) / 14);
+      return tg.summitY * blend;
+    }
+
+    // Runaway Truck Escape Ramps (uphill gravel arrestor beds off downhill zones)
+    for (const er of tg.escapeRamps) {
+      if (Math.abs(x - er.cx) <= er.halfW && z <= er.zEnd && z >= er.zStart) {
+        const s = (er.zEnd - z) / (er.zEnd - er.zStart); // climbs uphill as you enter
+        return this._tougeBaseY(er.zEnd) + er.height * (0.65 * s + 0.35 * s * s);
+      }
+    }
+
+    const cx = this._tougeCenterX(z);
+    const halfRoad = 12.5;
+    const dx = Math.abs(x - cx);
+    if (dx > halfRoad + 16) return 0.0;
+
+    const baseY = this._tougeBaseY(z);
+    // Subtle inside-apex banking on switchback curves!
+    const bank = dx <= halfRoad ? ((x - cx) / halfRoad) * (cx !== 0 ? Math.sign(cx) * 0.45 : 0) : 0;
+    const lateralBlend = dx <= halfRoad ? 1.0 : Math.max(0, 1 - (dx - halfRoad) / 16);
+    return Math.max(0, (baseY + bank) * lateralBlend);
+  }
+
+  _tougeBaseY(z) {
+    const tg = this.touge;
+    if (z >= tg.zStart) return 0;
+    if (z >= tg.zBridgeStart) {
+      const u = (tg.zStart - z) / (tg.zStart - tg.zBridgeStart);
+      return tg.bridgeY * (0.5 - 0.5 * Math.cos(u * Math.PI));
+    }
+    if (z >= tg.zBridgeEnd) {
+      return tg.bridgeY; // Flat elevated Canyon Suspension Bridge!
+    }
+    if (z >= tg.zSummit) {
+      const u = (tg.zBridgeEnd - z) / (tg.zBridgeEnd - tg.zSummit);
+      return tg.bridgeY + (tg.summitY - tg.bridgeY) * (0.5 - 0.5 * Math.cos(u * Math.PI));
+    }
+    return tg.summitY;
+  }
+
+  /** East Connecting Highway gentle elevation crest & S-curve */
+  _evalEastArteryHeight(x, z) {
+    if (x < 220 || x > 620 || Math.abs(z) > 22) return 0.0;
+    const u = (x - 220) / 400;
+    const crest = 5.5 * Math.sin(u * Math.PI);
+    const lat = Math.abs(z) <= 13 ? 1.0 : Math.max(0, 1 - (Math.abs(z) - 13) / 9);
+    return crest * lat;
+  }
+
+  /** South Cloverleaf Overpass corkscrew ramps (ground <-> y=8.5m deck) */
+  _evalOverpassGroundRampHeight(x, z) {
+    const ov = this.overpass;
+    // E-W highway approaches climbing onto the elevated overpass (outside the underpass span |x| > 24)
+    if (Math.abs(z - ov.cz) <= ov.bridgeHalfZ + 4) {
+      const absX = Math.abs(x - ov.cx);
+      if (absX >= ov.bridgeHalfX && absX <= ov.bridgeHalfX + ov.rampLen) {
+        const u = 1.0 - (absX - ov.bridgeHalfX) / ov.rampLen;
+        return ov.deckY * (0.5 - 0.5 * Math.cos(u * Math.PI));
+      }
+    }
+    // 4 Corkscrew Cloverleaf connector loops (in quadrants ±58, ±58 from overpass center)
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const lcx = ov.cx + sx * 56;
+        const lcz = ov.cz + sz * 56;
+        const r = Math.hypot(x - lcx, z - lcz);
+        if (Math.abs(r - ov.loopR) <= 9.0) {
+          // Angle 0 at N-S highway side (y=0) sweeping 270° to E-W bridge side (y=deckY)
+          const ang = Math.atan2((z - lcz) * sz, (x - lcx) * sx); // -π..π
+          const norm = THREE.MathUtils.clamp((ang + Math.PI) / (Math.PI * 1.65), 0, 1);
+          const radFade = Math.abs(r - ov.loopR) <= 6.5 ? 1.0 : Math.max(0, 1 - (Math.abs(r - ov.loopR) - 6.5) / 2.5);
+          return ov.deckY * norm * radFade;
+        }
+      }
+    }
+    return 0.0;
+  }
+
+  /** Ground-layer heightfield (excludes elevated loops & overpass span above underpass) */
   _heightOnly(x, z) {
     let y = 0.0;
-    y = Math.max(y, this._evalWedgeRamp(x, z, this.megaJumpLaunch));
-    y = Math.max(y, this._evalWedgeRamp(x, z, this.megaJumpLanding));
-    y = Math.max(y, this._evalTabletopRamp(x, z, this.rampJump));
-    y = Math.max(y, this._evalTabletopRamp(x, z, this.smallRamp));
 
-    // Smooth cubic clothoid lead-in transition apron right before each loop's θ=0 base
+    // 1. Symmetric Flush Clothoid Aprons on BOTH North & South Mouths of Every Loop-de-Loop!
     for (const lp of this.loops) {
-      const len = lp.clothoidLen || 18.0;
-      const zLeadStart = lp.centerZ + len;
-      if (Math.abs(x - lp.entryX) <= lp.halfW && z <= zLeadStart && z >= lp.centerZ) {
-        const s = (zLeadStart - z) / len;
+      const len = lp.clothoidLen;
+      // South mouth (x ≈ entryX, z ∈ [centerZ, centerZ + len])
+      if (Math.abs(x - lp.entryX) <= lp.halfW && z <= lp.centerZ + len && z >= lp.centerZ) {
+        const s = (lp.centerZ + len - z) / len;
+        y = Math.max(y, 0.14 * s * s * s);
+      }
+      // North mouth (x ≈ entryX + shiftX, z ∈ [centerZ - len, centerZ])
+      const northX = lp.entryX + lp.shiftX;
+      if (Math.abs(x - northX) <= lp.halfW && z >= lp.centerZ - len && z <= lp.centerZ) {
+        const s = (z - (lp.centerZ - len)) / len;
         y = Math.max(y, 0.14 * s * s * s);
       }
     }
 
-    const wb = this.washboard;
-    if (Math.abs(x - wb.cx) <= wb.halfW && z >= wb.zMin && z <= wb.zMax) {
-      const latFrac = Math.min(1, (wb.halfW - Math.abs(x - wb.cx)) / 0.8);
-      const endFrac = Math.min(1, Math.min(z - wb.zMin, wb.zMax - z) / 2.5);
-      const phase = ((z - wb.zMin) / wb.wavelength) * Math.PI * 2;
-      y = Math.max(y, wb.amplitude * 0.5 * (1 - Math.cos(phase)) * latFrac * endFrac);
+    // 2. East 4.0 km Elliptical Superspeedway Progressive Banking
+    y = Math.max(y, this._evalSpeedwayHeight(x, z));
+    y = Math.max(y, this._evalEastArteryHeight(x, z));
+
+    // 3. North Mountain Touge, Canyon Suspension Bridge & Runaway Escape Ramps
+    y = Math.max(y, this._evalTougeHeight(x, z));
+
+    // 4. West Graduated Mega-Jumps (15°, 25°, 35° + matched landing aprons)
+    for (const j of this.megaJumps) {
+      y = Math.max(y, this._evalWedgeRamp(x, z, j.cx, j.halfW, j.zLaunchStart, j.zLaunchPeak, j.launchH, -1));
+      y = Math.max(y, this._evalWedgeRamp(x, z, j.cx, j.halfW + 3, j.zLandEnd, j.zLandPeak, j.landH, 1));
     }
 
-    const bb = this.bankedBowl;
-    const dxB = x - bb.cx;
-    const dzB = z - bb.cz;
-    const r = Math.hypot(dxB, dzB);
-    if (r > bb.rInner && r < bb.rOuter + 10.0) {
-      let bankY =
-        r <= bb.rOuter
-          ? (r - bb.rInner) * bb.bankSlope * (0.5 + 0.5 * Math.min(1, (r - bb.rInner) / 6.0))
-          : (bb.rOuter - bb.rInner) * bb.bankSlope * Math.max(0, 1 - (r - bb.rOuter) / 10.0);
-      // Smooth ground-level North & South Highway Entry/Exit Portals along x = bb.cx (-215) so users drive right in!
-      const absDx = Math.abs(dxB);
-      if (absDx < 18.0) {
-        const portalBlend = absDx <= 10.0 ? 0.0 : 0.5 - 0.5 * Math.cos(((absDx - 10.0) / 8.0) * Math.PI);
-        bankY *= portalBlend;
-      }
-      y = Math.max(y, bankY);
+    // 5. West Suspension Moguls, Washboard & 20°/30°/40° Hill Climbs
+    const mg = this.moguls;
+    if (Math.abs(x - mg.cx) <= mg.halfW && z >= mg.zMin && z <= mg.zMax) {
+      const sideSign = x >= mg.cx ? 1 : -1;
+      const lat = Math.sin(Math.min(1, Math.abs(x - mg.cx) / mg.halfW) * Math.PI);
+      const endFade = Math.min(1, Math.min(z - mg.zMin, mg.zMax - z) / 6.0);
+      const wave = 0.5 * (1 - Math.cos(((z - mg.zMin) / 14.0) * Math.PI * 2 + (sideSign > 0 ? Math.PI : 0)));
+      y = Math.max(y, 0.58 * wave * lat * endFade);
     }
+
+    const wb = this.washboard;
+    if (Math.abs(x - wb.cx) <= wb.halfW && z >= wb.zMin && z <= wb.zMax) {
+      const lat = Math.min(1, (wb.halfW - Math.abs(x - wb.cx)) / 0.8);
+      const end = Math.min(1, Math.min(z - wb.zMin, wb.zMax - z) / 3.0);
+      const phase = ((z - wb.zMin) / wb.wavelength) * Math.PI * 2;
+      y = Math.max(y, wb.amplitude * 0.5 * (1 - Math.cos(phase)) * lat * end);
+    }
+
+    for (const hc of this.hillClimbs) {
+      y = Math.max(y, this._evalTabletop(x, z, hc));
+    }
+
+    // 6. South Cloverleaf Overpass Approach Ramps & Corkscrews
+    y = Math.max(y, this._evalOverpassGroundRampHeight(x, z));
+
     return y;
   }
 
   /**
-   * 100% Deterministic Ground Surface Friction & Normal Sampler (ZERO randomness!):
-   * Reads only the explicit μ_surface tagged on the physical collider beneath (x, z).
+   * 100% Deterministic Ground Surface Friction & Normal Sampler (Default μ = 1.00 everywhere!).
    */
   sampleSurface(x, z) {
     const h = this._heightOnly(x, z);
-    const eps = 0.08;
+    const eps = 0.10;
     const dhdx = (this._heightOnly(x + eps, z) - this._heightOnly(x - eps, z)) / (2 * eps);
     const dhdz = (this._heightOnly(x, z + eps) - this._heightOnly(x, z - eps)) / (2 * eps);
     const normal = new THREE.Vector3(-dhdx, 1.0, -dhdz).normalize();
 
-    // 1. Check explicit non-overlapping Friction Spectrum Pads (0.01, 0.15, 0.45, 1.00, 2.50, 5.00, 10.00)
-    for (const p of this.frictionPads) {
-      if (Math.abs(x - p.cx) <= p.hx && Math.abs(z - p.cz) <= p.hz) {
-        return { height: h, normal, mu: p.mu, crr: p.crr, zone: p.name };
+    // 1. Check West 8 Parallel Multi-Friction Lanes (0.01 .. 10.00)
+    for (const ln of this.frictionLanes) {
+      if (Math.abs(x - ln.cx) <= ln.hx && Math.abs(z - ln.cz) <= ln.hz) {
+        return { height: h, normal, mu: ln.mu, crr: ln.crr, zone: ln.name };
       }
     }
 
-    // 2. Check West 18° High-Traction Polymer Banked Bowl (μ = 5.00)
-    const rb = Math.hypot(x - this.bankedBowl.cx, z - this.bankedBowl.cz);
-    if (rb >= this.bankedBowl.rInner && rb <= this.bankedBowl.rOuter + 6.0) {
-      return { height: h, normal, mu: 5.00, crr: 0.014, zone: 'POLYMER BANKED BOWL' };
-    }
-
-    // 3. Check East Polymer Jump Ramps (μ = 5.00 on ramps; μ = 1.50 on flat Jump Expressway)
-    if (Math.abs(x - 155) <= 10 && z <= 585 && z >= -585) {
-      if (h > 0.12) {
-        return { height: h, normal, mu: 5.00, crr: 0.014, zone: 'POLYMER STUNT RAMP' };
+    // 2. Check North Touge Runaway Truck Gravel Escape Ramps (μ = 0.45, high rolling resistance)
+    for (const er of this.touge.escapeRamps) {
+      if (Math.abs(x - er.cx) <= er.halfW && z <= er.zEnd && z >= er.zStart) {
+        return { height: h, normal, mu: er.mu, crr: er.crr, zone: er.name };
       }
-      return { height: h, normal, mu: 1.50, crr: 0.012, zone: 'JUMP EXPRESSWAY' };
     }
 
-    // 4. Check West Technical S-Curve Racing Slick Corridor (μ = 2.50)
-    if (x >= -140 && x <= -45 && z >= -530 && z <= 145) {
-      return { height: h, normal, mu: 2.50, crr: 0.013, zone: 'RACING SLICK S-CURVES' };
+    // 3. Check West Hill-Climb Test Grades
+    for (const hc of this.hillClimbs) {
+      if (Math.abs(x - hc.cx) <= hc.halfW && z <= hc.zStart && z >= hc.zEnd) {
+        return { height: h, normal, mu: hc.mu, crr: 0.015, zone: hc.name };
+      }
     }
 
-    // 5. Check All Main Highways (Central Stunt, West Highway, South Connector, Perimeter Ring) -> LOCKED μ = 1.50!
-    const onCentral =
-      (Math.abs(x) <= 10 && z >= -45 && z <= 585) ||
-      (Math.abs(x - 14.5) <= 10 && z >= -265 && z <= -35) ||
-      (Math.abs(x - 29.5) <= 10 && z >= -590 && z <= -255);
-    const onWestHwy = Math.abs(x + 215) <= 10 && z >= -590 && z <= 590;
-    const onSouthConn = Math.abs(z - 420) <= 10 && Math.abs(x) <= 605;
-    const onRing =
-      (Math.abs(Math.abs(x) - 605) <= 12 && Math.abs(z) <= 615) ||
-      (Math.abs(Math.abs(z) - 595) <= 12 && Math.abs(x) <= 615);
-
-    if (onCentral) return { height: h, normal, mu: 1.50, crr: 0.012, zone: 'HIGH-GRIP HIGHWAY' };
-    if (onWestHwy || onSouthConn || onRing) {
-      return { height: h, normal, mu: 1.50, crr: 0.012, zone: 'PERFORMANCE HIGHWAY' };
+    // 4. Check West Mega-Jumps (μ = 1.00 launch/landing ramps)
+    for (const j of this.megaJumps) {
+      if (Math.abs(x - j.cx) <= j.halfW + 3 && z <= j.zLaunchStart && z >= j.zLandEnd) {
+        return { height: h, normal, mu: 1.00, crr: 0.013, zone: j.name };
+      }
     }
 
-    // 6. Open Proving Ground Apron -> Standard Public Asphalt (μ = 1.00)
-    return { height: h, normal, mu: 1.00, crr: 0.016, zone: 'PUBLIC ASPHALT' };
+    // 5. Check 4.8 km Top-Speed Salt Flat (μ = 1.00)
+    const sf = this.saltFlat;
+    if (Math.abs(x - sf.cx) <= sf.hx && z >= sf.zMin && z <= sf.zMax) {
+      return { height: h, normal, mu: sf.mu, crr: sf.crr, zone: 'TOP-SPEED SALT FLAT' };
+    }
+
+    // 6. Check East 4.0 km Elliptical Superspeedway (μ = 1.00)
+    const sw = this.speedway;
+    const xClamp = THREE.MathUtils.clamp(x, sw.xMin, sw.xMax);
+    const rSw = Math.hypot(x - xClamp, z - sw.cz);
+    if (rSw >= sw.rApronInner && rSw <= sw.rOuter + 6) {
+      const inPit = z >= sw.pitZMin && z <= sw.pitZMax && x >= sw.pitXMin && x <= sw.pitXMax;
+      return { height: h, normal, mu: 1.00, crr: 0.012, zone: inPit ? 'SPEEDWAY PIT LANE' : '4KM SUPERSPEEDWAY' };
+    }
+
+    // 7. Check North Mountain Touge & Canyon Bridge (μ = 1.00)
+    if (z <= this.touge.zStart && z >= this.touge.zSummit - 80 && Math.abs(x) < 260) {
+      if (z <= this.touge.zBridgeStart && z >= this.touge.zBridgeEnd && Math.abs(x) < 20) {
+        return { height: h, normal, mu: 1.00, crr: 0.013, zone: 'CANYON SUSPENSION BRIDGE' };
+      }
+      if (Math.hypot(x, z - this.touge.zSummit) <= this.touge.summitR + 10) {
+        return { height: h, normal, mu: 1.00, crr: 0.013, zone: 'MOUNTAIN SUMMIT PLAZA' };
+      }
+      return { height: h, normal, mu: 1.00, crr: 0.014, zone: 'MOUNTAIN TOUGE PASS' };
+    }
+
+    // 8. Check South Gymkhana & Cloverleaf (μ = 1.00)
+    if (z > 320 && z < 840 && Math.abs(x) < 240) {
+      return { height: h, normal, mu: 1.00, crr: 0.014, zone: 'GYMKHANA SKIDPAD ARENA' };
+    }
+    if (z >= 840 && z <= 1320 && Math.abs(x) < 280) {
+      return { height: h, normal, mu: 1.00, crr: 0.014, zone: 'CLOVERLEAF INTERCHANGE' };
+    }
+
+    // 9. Default Standard Public Asphalt / Central Hub / Highways (strictly μ = 1.00!)
+    return { height: h, normal, mu: 1.00, crr: 0.014, zone: 'CENTRAL PROVING HUB' };
   }
 
   _evalLoopPoint(lp, px, py, pz) {
@@ -592,16 +705,16 @@ export class TestFacility {
     if (theta < 0) theta += Math.PI * 2;
 
     const candidates = [theta];
-    if (theta < 0.7) candidates.push(theta + Math.PI * 2);
-    if (theta > Math.PI * 2 - 0.7) candidates.push(theta - Math.PI * 2);
+    if (theta < 0.75) candidates.push(theta + Math.PI * 2);
+    if (theta > Math.PI * 2 - 0.75) candidates.push(theta - Math.PI * 2);
 
     let bestMatch = null;
     for (const th of candidates) {
-      if (th < -0.22 || th > Math.PI * 2 + 0.22) continue;
+      if (th < -0.25 || th > Math.PI * 2 + 0.25) continue;
       const frac = THREE.MathUtils.clamp(th / (Math.PI * 2), 0, 1);
       const trackX = lp.entryX + lp.shiftX * frac;
       const dx = px - trackX;
-      if (Math.abs(dx) <= lp.halfW + 0.3) {
+      if (Math.abs(dx) <= lp.halfW + 0.35) {
         if (!bestMatch || Math.abs(dx) < Math.abs(bestMatch.dx)) {
           bestMatch = { th, frac, trackX, dx, radial, dy, dz, cy, cz };
         }
@@ -610,14 +723,20 @@ export class TestFacility {
     return bestMatch;
   }
 
+  /**
+   * Multi-Level 3D Wheel Contact Query:
+   *   1. Bidirectional 360° Vertical Loop-de-Loops (μ = 1.00)
+   *   2. Elevated Cloverleaf Overpass Bridge Deck (y = 8.5m, allows cars both OVER and UNDER cleanly!)
+   *   3. Ground / Speedway Banking / Touge / Mega-Jumps / 8-Friction Lanes
+   */
   sampleWheelContact(worldMount, chassisUp, chassisDown, maxRay, restLen) {
     let best = null;
 
-    // 1. Check Solid 360° Vertical Loop-de-Loops (locked μ = 1.50)
+    // 1. Bidirectional 360° Vertical Loop-de-Loops
     for (const lp of this.loops) {
       const m = this._evalLoopPoint(lp, worldMount.x, worldMount.y, worldMount.z);
       if (!m) continue;
-      if (m.radial < lp.radius - 3.6 || m.radial > lp.radius + 2.4) continue;
+      if (m.radial < lp.radius - 4.0 || m.radial > lp.radius + 2.6) continue;
 
       const invR = 1 / Math.max(m.radial, 0.01);
       const normal = new THREE.Vector3(0, -m.dy * invR, -m.dz * invR).normalize();
@@ -625,7 +744,7 @@ export class TestFacility {
       if (align < 0.25) continue;
 
       const dist = (lp.radius - m.radial) / Math.max(align, 0.35);
-      if (dist <= maxRay && dist >= -1.4) {
+      if (dist <= maxRay && dist >= -1.5) {
         const contactPoint = new THREE.Vector3(
           worldMount.x,
           m.cy + m.dy * invR * lp.radius,
@@ -646,7 +765,30 @@ export class TestFacility {
       }
     }
 
-    // 2. Check Ground / Ramps / Banked Bowl / Washboard / Friction Spectrum Pads
+    // 2. Elevated Cloverleaf Overpass Deck (y = 8.5m solid bridge deck — active only when car is ABOVE y = 6.2m!)
+    const ov = this.overpass;
+    if (
+      chassisUp.y > 0.25 &&
+      worldMount.y >= ov.deckY - 1.8 &&
+      Math.abs(worldMount.x - ov.cx) <= ov.bridgeHalfX &&
+      Math.abs(worldMount.z - ov.cz) <= ov.bridgeHalfZ
+    ) {
+      const dist = (worldMount.y - ov.deckY) / chassisUp.y;
+      if (dist <= maxRay && dist >= -0.8 && (!best || dist < best.dist)) {
+        best = {
+          hit: true,
+          dist: Math.max(0.02, dist),
+          contactPoint: new THREE.Vector3(worldMount.x, ov.deckY, worldMount.z),
+          normal: new THREE.Vector3(0, 1, 0),
+          mu: 1.00,
+          crr: 0.014,
+          zone: 'CLOVERLEAF OVERPASS DECK',
+          isLoop: false,
+        };
+      }
+    }
+
+    // 3. Ground / Speedway / Touge / Ramps / 8-Friction Lanes
     if (chassisUp.y > 0.22) {
       const probe = worldMount.clone().addScaledVector(chassisDown, restLen);
       const surf = this.sampleSurface(probe.x, probe.z);
@@ -668,23 +810,32 @@ export class TestFacility {
       }
     }
 
-    return best || { hit: false, dist: maxRay + 1, mu: 1.50, crr: 0.015, zone: 'AIRBORNE', isLoop: false };
+    return best || { hit: false, dist: maxRay + 1, mu: 1.00, crr: 0.014, zone: 'AIRBORNE', isLoop: false };
   }
 
+  /**
+   * Bidirectional Solid 3D Loop Containment + Speedway SAFER Wall Containment!
+   * Returns { hitWall: boolean, impactDv: number, impactNormal: Vector3 | null }.
+   */
   resolveLoopSolidContainment(position, velocity, angularVelocity, quaternion) {
     const chassisUp = new THREE.Vector3(0, 1, 0).applyQuaternion(quaternion).normalize();
     let hitWall = false;
+    let maxImpactDv = 0;
 
+    // 1. Bidirectional Loop-de-Loop Interior Deck, Helical Guardrails & Exterior Shell
     for (const lp of this.loops) {
       const m = this._evalLoopPoint(lp, position.x, position.y, position.z);
       if (!m) continue;
 
       const invR = 1 / Math.max(m.radial, 0.01);
       const inwardN = new THREE.Vector3(0, -m.dy * invR, -m.dz * invR).normalize();
+      // +θ tangent direction: (0, sin θ, -cos θ) — works identically for Southbound (vTheta<0) & Northbound (vTheta>0)!
+      const tTheta = new THREE.Vector3(0, Math.sin(m.th), -Math.cos(m.th));
+      const vTheta = velocity.dot(tTheta);
 
-      if (m.th > 0.02 && m.th < Math.PI * 2 - 0.02) {
+      if (m.th > 0.015 && m.th < Math.PI * 2 - 0.015) {
         const maxInsideR = lp.radius - 0.48;
-        if (m.radial > maxInsideR && m.radial < lp.radius + 1.4 && chassisUp.dot(inwardN) > -0.1) {
+        if (m.radial > maxInsideR && m.radial < lp.radius + 1.5 && chassisUp.dot(inwardN) > -0.1) {
           const pen = m.radial - maxInsideR;
           position.addScaledVector(inwardN, pen);
           const vOut = -velocity.dot(inwardN);
@@ -692,321 +843,277 @@ export class TestFacility {
             velocity.addScaledVector(inwardN, vOut);
           }
 
-          const speedMag = velocity.length();
-          if (speedMag > 16) {
-            const targetPitchRate = speedMag / lp.radius;
-            angularVelocity.x = THREE.MathUtils.lerp(angularVelocity.x, targetPitchRate, 0.22);
-            angularVelocity.z *= 0.88;
+          // Bidirectional tangent pitch alignment: works identically entering North OR South!
+          const absV = Math.abs(vTheta);
+          if (absV > 14) {
+            const targetPitchRate = vTheta / lp.radius;
+            angularVelocity.x = THREE.MathUtils.lerp(angularVelocity.x, targetPitchRate, 0.24);
+            angularVelocity.z *= 0.86;
           }
         }
 
-        // Solid lateral guardrails on elevated loop deck (smooth helical rail tangent glide)
-        if (position.y > 0.8) {
+        // Bidirectional Helical Guardrail Glide (smoothly guides exit in EITHER direction!)
+        if (position.y > 0.85) {
           const maxDx = lp.halfW - 1.15;
           if (Math.abs(m.dx) > maxDx) {
             const sign = Math.sign(m.dx);
             position.x = m.trackX + sign * maxDx;
-            const railVx = (lp.shiftX / (Math.PI * 2 * lp.radius)) * velocity.length();
-            if (sign < 0 && velocity.x < railVx) {
-              velocity.x = railVx;
-            } else if (sign > 0 && velocity.x > railVx) {
+            const railVx = (lp.shiftX / (Math.PI * 2 * lp.radius)) * vTheta;
+            if ((sign < 0 && velocity.x < railVx) || (sign > 0 && velocity.x > railVx)) {
               velocity.x = railVx;
             }
           }
         }
       }
 
-      // Case B: Solid EXTERIOR shell collision
-      if (position.y > 1.8 && m.th > 0.35 && m.th < Math.PI * 2 - 0.35 && m.radial > lp.radius + 0.5 && m.radial < lp.radius + 2.0 && chassisUp.dot(inwardN) <= -0.1) {
+      // Solid Exterior Shell (never ghost!)
+      if (position.y > 2.0 && m.th > 0.35 && m.th < Math.PI * 2 - 0.35 && m.radial > lp.radius + 0.6 && m.radial < lp.radius + 2.2 && chassisUp.dot(inwardN) <= -0.1) {
         const outwardN = inwardN.clone().negate();
-        const push = (lp.radius + 2.0) - m.radial;
+        const push = (lp.radius + 2.2) - m.radial;
         position.addScaledVector(outwardN, push);
         const vn = velocity.dot(outwardN);
         if (vn < 0) {
-          velocity.addScaledVector(outwardN, -1.22 * vn);
+          maxImpactDv = Math.max(maxImpactDv, -vn);
+          velocity.addScaledVector(outwardN, -1.20 * vn);
           angularVelocity.multiplyScalar(0.75);
           hitWall = true;
         }
       }
     }
 
-    return hitWall;
+    // 2. Speedway Outside SAFER Barrier Wall Containment (keeps high-speed oval runners cleanly on banking!)
+    const sw = this.speedway;
+    const xClamp = THREE.MathUtils.clamp(position.x, sw.xMin, sw.xMax);
+    const dx = position.x - xClamp;
+    const dz = position.z - sw.cz;
+    const rSw = Math.hypot(dx, dz);
+    if (rSw > sw.rOuter - 1.8 && rSw < sw.rOuter + 2.6 && position.y < 22) {
+      const inv = 1 / Math.max(rSw, 0.01);
+      const nx = -dx * inv;
+      const nz = -dz * inv;
+      const pen = rSw - (sw.rOuter - 1.8);
+      position.x += nx * pen;
+      position.z += nz * pen;
+      const vn = velocity.x * nx + velocity.z * nz;
+      if (vn < 0) {
+        maxImpactDv = Math.max(maxImpactDv, -vn);
+        velocity.x += nx * (-1.18 * vn);
+        velocity.z += nz * (-1.18 * vn);
+        hitWall = true;
+      }
+    }
+
+    return { hitWall, impactDv: maxImpactDv };
   }
 
+  // === INTERACTIVE LANDMARKS: SPEED-TRAP RADARS, LAP TIMER & ANIMATED FLAGS ===
+
+  updateLandmarks(dt, carPos, carVel, forwardSpeedMps) {
+    const mph = Math.round(Math.abs(forwardSpeedMps * 2.23694));
+    const kmh = Math.round(Math.abs(forwardSpeedMps * 3.6));
+    let triggeredTrap = null;
+
+    // 1. Live Speed-Trap Radar Gantries
+    for (const trap of this.speedTraps) {
+      if (trap.cooldown > 0) trap.cooldown = Math.max(0, trap.cooldown - dt);
+      const dx = Math.abs(carPos.x - trap.x);
+      const dz = Math.abs(carPos.z - trap.z);
+      if (trap.cooldown <= 0 && dx < trap.halfW && dz < trap.halfD && mph >= 5) {
+        trap.cooldown = 3.0;
+        trap.lastMph = mph;
+        trap.lastKmh = kmh;
+        this._paintSpeedTrapBoard(trap, mph, kmh);
+        triggeredTrap = { name: trap.name, mph, kmh };
+      }
+    }
+
+    // 2. Speedway Start/Finish Lap Timer & Sector Top Speed
+    const sw = this.speedway;
+    const onFrontStretch = Math.abs(carPos.z - sw.startFinishZ) < 28 && Math.abs(carPos.x - sw.startFinishX) < 60;
+    let lapEvent = null;
+    if (onFrontStretch) {
+      const side = carPos.x >= sw.startFinishX ? 1 : -1;
+      if (this.lapState._prevSide !== 0 && side !== this.lapState._prevSide) {
+        const now = performance.now() / 1000;
+        if (this.lapState.currentLapStart !== null && now - this.lapState.currentLapStart > 12.0) {
+          const lapSec = now - this.lapState.currentLapStart;
+          this.lapState.lapCount += 1;
+          this.lapState.lastLapSec = lapSec;
+          if (this.lapState.bestLapSec === null || lapSec < this.lapState.bestLapSec) {
+            this.lapState.bestLapSec = lapSec;
+          }
+          lapEvent = {
+            lap: this.lapState.lapCount,
+            lapSec: Number(lapSec.toFixed(2)),
+            bestLapSec: Number(this.lapState.bestLapSec.toFixed(2)),
+            topMph: Math.round(this.lapState.topSpeedMph),
+          };
+          this.lapState.topSpeedMph = mph;
+        }
+        this.lapState.currentLapStart = now;
+      }
+      this.lapState._prevSide = side;
+    } else if (Math.abs(carPos.x - sw.startFinishX) > 100) {
+      this.lapState._prevSide = 0;
+    }
+    if (this.lapState.currentLapStart !== null && mph > this.lapState.topSpeedMph) {
+      this.lapState.topSpeedMph = mph;
+    }
+
+    // 3. Animate Speedway Wind-Socks / Flags
+    this._flagPhase += dt * 4.2;
+    for (let i = 0; i < this.flags.length; i++) {
+      const f = this.flags[i];
+      f.rotation.y = Math.sin(this._flagPhase + i * 0.7) * 0.28;
+      f.rotation.z = Math.cos(this._flagPhase * 1.4 + i * 0.5) * 0.08;
+    }
+
+    return { triggeredTrap, lapEvent };
+  }
+
+  _paintSpeedTrapBoard(trap, mph, kmh) {
+    const ctx = trap.ctx;
+    ctx.fillStyle = '#070b14';
+    ctx.fillRect(0, 0, 512, 160);
+    ctx.strokeStyle = mph > 0 ? '#fbbf24' : '#38bdf8';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(6, 6, 500, 148);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '700 22px "SF Mono", Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`SPEED TRAP · ${trap.name}`, 256, 36);
+    ctx.fillStyle = mph >= 150 ? '#f87171' : mph > 0 ? '#fbbf24' : '#38bdf8';
+    ctx.font = '900 58px "SF Mono", Menlo, monospace';
+    ctx.fillText(mph > 0 ? `${mph} MPH` : 'READY', 256, 98);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '700 24px "SF Mono", Menlo, monospace';
+    ctx.fillText(mph > 0 ? `${kmh} KM/H` : 'PASS UNDERNEATH', 256, 138);
+    trap.tex.needsUpdate = true;
+  }
+
+  _addSpeedTrapGantry(name, x, z, rotY = 0, spanW = 24) {
+    const g = new THREE.Group();
+    g.position.set(x, this._heightOnly(x, z), z);
+    g.rotation.y = rotY;
+    const postMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.4, metalness: 0.75 });
+    for (const sx of [-spanW * 0.5, spanW * 0.5]) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.65, 8.2, 0.65), postMat);
+      p.position.set(sx, 4.1, 0);
+      g.add(p);
+    }
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 160;
+    const ctx = c.getContext('2d');
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const board = new THREE.Mesh(
+      new THREE.BoxGeometry(spanW + 1.2, 3.8, 0.45),
+      new THREE.MeshBasicMaterial({ map: tex })
+    );
+    board.position.set(0, 8.6, 0);
+    g.add(board);
+    this.scene.add(g);
+
+    const trap = {
+      name, x, z, ctx, tex,
+      halfW: Math.abs(Math.sin(rotY)) > 0.5 ? 12 : spanW * 0.55,
+      halfD: Math.abs(Math.sin(rotY)) > 0.5 ? spanW * 0.55 : 12,
+      cooldown: 0, lastMph: 0, lastKmh: 0,
+    };
+    this._paintSpeedTrapBoard(trap, 0, 0);
+    this.speedTraps.push(trap);
+  }
+
+  // === VISUAL WORLD BUILDER (ALL ACTIVE SOLID GEOMETRY, ZERO Z-FIGHTING) ===
+
   _buildVisuals() {
-    // 1. Massive 1400m × 1400m Base Proving Ground Pad (Standard Public Asphalt μ = 1.00)
+    // 1. Base 5.6 km × 5.6 km Ground Apron (Standard Public Asphalt μ = 1.00)
     const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(FACILITY_HALF_SIZE * 2 + 40, FACILITY_HALF_SIZE * 2 + 40),
-      new THREE.MeshStandardMaterial({ map: createAsphaltPadTexture(), roughness: 0.88, metalness: 0.06 })
+      new THREE.PlaneGeometry(FACILITY_HALF_SIZE * 2 + 60, FACILITY_HALF_SIZE * 2 + 60),
+      new THREE.MeshStandardMaterial({ map: createAsphaltPadTexture(), roughness: 0.88, metalness: 0.05 })
     );
     floor.rotation.x = -Math.PI / 2;
     this.scene.add(floor);
 
-    // 2. Non-Overlapping Organized Highways (Zero Z-Fighting!)
-    this._buildOrganizedRoadways();
-
-    // 3. Dedicated 8-Surface Deterministic Friction Spectrum Park (μ = 0.01 to μ = 10.00)
-    this._buildFrictionZones();
-
-    // 4. Solid 360° Clothoid Vertical Loop-de-Loops
-    for (const lp of this.loops) {
-      this._buildLoopVisual(lp);
-    }
-
-    // 5. East Jump & Suspension Expressway (Cobalt-Blue Polymer Ramps μ = 5.00)
-    const polymerTex = createPolymerGridTexture();
-    this._buildHeightPatch(
-      this.smallRamp.cx - this.smallRamp.halfW, this.smallRamp.cx + this.smallRamp.halfW,
-      this.smallRamp.zEnd, this.smallRamp.zStart, 12, 32, '#1d4ed8', '#38bdf8', polymerTex
-    );
-    this._buildHeightPatch(
-      this.megaJumpLaunch.cx - this.megaJumpLaunch.halfW, this.megaJumpLaunch.cx + this.megaJumpLaunch.halfW,
-      this.megaJumpLaunch.zPeak, this.megaJumpLaunch.zStart, 14, 34, '#1d4ed8', '#38bdf8', polymerTex
-    );
-    this._buildHeightPatch(
-      this.megaJumpLanding.cx - this.megaJumpLanding.halfW, this.megaJumpLanding.cx + this.megaJumpLanding.halfW,
-      this.megaJumpLanding.zStart, this.megaJumpLanding.zPeak, 14, 34, '#1e40af', '#34d399', polymerTex
-    );
-    this._buildHeightPatch(
-      this.rampJump.cx - this.rampJump.halfW, this.rampJump.cx + this.rampJump.halfW,
-      this.rampJump.zEnd, this.rampJump.zStart, 14, 48, '#1d4ed8', '#f59e0b', polymerTex
-    );
-    this._buildHeightPatch(
-      this.washboard.cx - this.washboard.halfW, this.washboard.cx + this.washboard.halfW,
-      this.washboard.zMin, this.washboard.zMax, 16, 104, '#1e3a8a', '#f97316', polymerTex
-    );
-
-    // 6. West 18° High-Traction Polymer Banked Bowl (μ = 5.00)
-    this._buildBankedBowlMesh(polymerTex);
-
-    // 7. Perimeter Barriers, Hangars, Floodlights & Cones
-    this._buildPerimeterAndStructures();
-    this._buildTestCones();
+    this._buildCentralHubAndArteries();
+    for (const lp of this.loops) this._buildBidirectionalLoopVisual(lp);
+    this._buildEllipticalSpeedwayVisual();
+    this._buildNorthTougeVisual();
+    this._buildWestFrictionAndStuntsVisual();
+    this._buildSouthGymkhanaAndOverpassVisual();
+    this._buildSpeedTrapsAndPerimeter();
+    this._buildSlalomAndTestCones();
   }
 
-  _addStraightRoad(x, z, width, length, rotY = 0, layerY = 0.032, polyOffset = -2) {
-    const tex = createHighwayRoadTexture();
-    tex.repeat.set(1, Math.max(1, Math.round(length / 18)));
+  _addFlatRoad(x, z, w, l, rotY = 0, y = 0.03, offset = -2, tex = null) {
+    const t = tex || createHighwayTexture();
+    t.repeat.set(1, Math.max(1, Math.round(l / 22)));
     const mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(width, length),
+      new THREE.PlaneGeometry(w, l),
       new THREE.MeshStandardMaterial({
-        map: tex,
-        roughness: 0.82,
-        metalness: 0.08,
-        polygonOffset: true,
-        polygonOffsetFactor: polyOffset,
-        polygonOffsetUnits: polyOffset,
+        map: t, roughness: 0.84, metalness: 0.06,
+        polygonOffset: true, polygonOffsetFactor: offset, polygonOffsetUnits: offset,
       })
     );
     mesh.rotation.x = -Math.PI / 2;
     mesh.rotation.z = rotY;
-    mesh.position.set(x, layerY, z);
+    mesh.position.set(x, y, z);
     this.scene.add(mesh);
   }
 
-  _buildOrganizedRoadways() {
-    // Strictly separated Y layers (N-S roads at y=0.036 / offset -2; E-W connectors at y=0.024 / offset -1)
-    // AND removed the glitchy z=210 boulevard that used to overlap the friction pads!
-
-    // A) Central 1.1 km High-Grip Stunt & Twin-Loop Expressway (μ = 1.50)
-    this._addStraightRoad(0, 265, 18, 610, 0, 0.036, -2);        // South Runway into Loop #1 (z = +570 -> -40)
-    this._addStraightRoad(14.5, -150, 18, 220, 0, 0.036, -2);    // Connector Loop #1 exit -> Loop #2 entry
-    this._addStraightRoad(29.5, -425, 18, 330, 0, 0.036, -2);    // North Straight out of Loop #2 to North Ring
-
-    // B) East 1.15 km Jump & Suspension Expressway (x = +155, cleanly between Super-Grip [46..138] and Wet/Ice [174..282]!)
-    this._addStraightRoad(155, 0, 18, 1170, 0, 0.036, -2);
-
-    // C) West Handling & Polymer Banked-Bowl Highway (x = -215)
-    this._addStraightRoad(-215, 290, 18, 590, 0, 0.036, -2);
-    this._addStraightRoad(-215, -390, 18, 410, 0, 0.036, -2);
-
-    // D) Cross-Connector Highways (ALL placed well clear of every friction test pad — ZERO Z-fighting!)
-    this._addStraightRoad(0, 420, 18, 1190, Math.PI / 2, 0.024, -1);   // South Proving Connector (z = +420, south of all pads!)
-    this._addStraightRoad(0, -595, 20, 1230, Math.PI / 2, 0.024, -1);  // North Ring Highway (z = -595)
-    this._addStraightRoad(0, 595, 20, 1230, Math.PI / 2, 0.024, -1);   // South Ring Highway (z = +595)
-
-    // E) Outer East & West Ring Highway legs (~4.8 km perimeter loop, y=0.036)
-    this._addStraightRoad(605, 0, 20, 1170, 0, 0.036, -2);
-    this._addStraightRoad(-605, 0, 20, 1170, 0, 0.036, -2);
-
-    // F) West Technical Hairpin & S-Curve Racing Slick Road (μ = 2.50, starts north of Slick Pad at z=140 -> z=-520)
-    const pts = [
-      new THREE.Vector3(-88, 0.032, 138),
-      new THREE.Vector3(-72, 0.032, 72),
-      new THREE.Vector3(-124, 0.032, 18),
-      new THREE.Vector3(-88, 0.032, -55),
-      new THREE.Vector3(-124, 0.032, -155),
-      new THREE.Vector3(-74, 0.032, -265),
-      new THREE.Vector3(-98, 0.032, -395),
-      new THREE.Vector3(-68, 0.032, -520),
-    ];
-    const curve = new THREE.CatmullRomCurve3(pts, false);
-    const N = 150;
-    const roadW = 14.0;
-    const positions = [];
-    const indices = [];
-    const chevronMat = new THREE.MeshBasicMaterial({ color: '#f59e0b' });
-    const postMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.5, metalness: 0.7 });
-    const curbRed = new THREE.MeshBasicMaterial({ color: '#ef4444' });
-    const curbWhite = new THREE.MeshBasicMaterial({ color: '#f8fafc' });
-
-    for (let i = 0; i <= N; i++) {
-      const u = i / N;
-      const p = curve.getPointAt(u);
-      const t = curve.getTangentAt(u).normalize();
-      const r = new THREE.Vector3().crossVectors(t, new THREE.Vector3(0, 1, 0)).normalize();
-      const l = p.clone().addScaledVector(r, -roadW * 0.5);
-      const rr = p.clone().addScaledVector(r, roadW * 0.5);
-      positions.push(l.x, 0.032, l.z, rr.x, 0.032, rr.z);
-      if (i < N) {
-        const b = i * 2;
-        indices.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
-      }
-
-      if (i > 4 && i < N - 4 && i % 3 === 0) {
-        const tNext = curve.getTangentAt(Math.min(1, u + 0.03)).normalize();
-        const turnCross = t.x * tNext.z - t.z * tNext.x;
-        if (Math.abs(turnCross) > 0.04) {
-          const insideSide = turnCross > 0 ? 1 : -1;
-          const curb = new THREE.Mesh(
-            new THREE.BoxGeometry(0.95, 0.14, 3.8),
-            (i / 3) % 2 === 0 ? curbRed : curbWhite
-          );
-          curb.position.copy(p).addScaledVector(r, insideSide * (roadW * 0.5 + 0.45));
-          curb.position.y = 0.07;
-          curb.lookAt(curb.position.clone().add(t));
-          this.scene.add(curb);
-
-          if (i % 9 === 0) {
-            const signPos = p.clone().addScaledVector(r, -insideSide * (roadW * 0.5 + 2.2));
-            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.2, 6), postMat);
-            pole.position.set(signPos.x, 1.1, signPos.z);
-            const board = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.0, 0.12), chevronMat);
-            board.position.set(signPos.x, 2.0, signPos.z);
-            board.lookAt(p.x, 2.0, p.z);
-            this.scene.add(pole, board);
-          }
-        }
-      }
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geo.setIndex(indices);
-    geo.computeVertexNormals();
-    this.scene.add(
-      new THREE.Mesh(
-        geo,
-        new THREE.MeshStandardMaterial({
-          color: '#12151c',
-          roughness: 0.82,
-          polygonOffset: true,
-          polygonOffsetFactor: -2,
-          polygonOffsetUnits: -2,
-        })
-      )
-    );
-    this.scene.add(
-      new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints(curve.getPoints(160).map((p) => new THREE.Vector3(p.x, 0.055, p.z))),
-        new THREE.LineBasicMaterial({ color: '#ef4444' })
-      )
-    );
-  }
-
-  _buildZoneGantry(x, z, muVal, title, accentHex) {
+  _buildSignGantry(x, z, topText, subText, accentHex, rotY = 0, span = 18) {
     const g = new THREE.Group();
-    g.position.set(x, 0, z);
+    g.position.set(x, this._heightOnly(x, z), z);
+    g.rotation.y = rotY;
     const postMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.45, metalness: 0.72 });
-    for (const sx of [-7.5, 7.5]) {
-      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 6.2, 8), postMat);
-      p.position.set(sx, 3.1, 0);
+    for (const sx of [-span * 0.5, span * 0.5]) {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 6.4, 8), postMat);
+      p.position.set(sx, 3.2, 0);
       g.add(p);
     }
-    const signTex = createZoneSignTexture(`μ = ${muVal.toFixed(2)}`, title, accentHex);
     const board = new THREE.Mesh(
-      new THREE.BoxGeometry(15.2, 3.4, 0.25),
-      new THREE.MeshBasicMaterial({ map: signTex })
+      new THREE.BoxGeometry(span + 0.8, 3.2, 0.26),
+      new THREE.MeshBasicMaterial({ map: createSignTexture(topText, subText, accentHex) })
     );
-    board.position.set(0, 6.4, 0);
+    board.position.set(0, 6.6, 0);
     g.add(board);
     this.scene.add(g);
   }
 
-  _buildFrictionZones() {
-    const texMap = {
-      super: createSuperGripHexTexture(),
-      polymer: createPolymerGridTexture(),
-      gravel: createGravelTexture(),
-      oil: createOilTileTexture(),
-      slick: createSlickTrackTexture(),
-    };
+  _buildCentralHubAndArteries() {
+    // Central Spawn Plaza Ring
+    const hubRing = new THREE.Mesh(
+      new THREE.RingGeometry(18, 20, 48),
+      new THREE.MeshBasicMaterial({ color: '#38bdf8', side: THREE.DoubleSide })
+    );
+    hubRing.rotation.x = -Math.PI / 2;
+    hubRing.position.set(0, 0.04, 135);
+    this.scene.add(hubRing);
 
-    for (const p of this.frictionPads) {
-      const w = p.hx * 2;
-      const d = p.hz * 2;
-      let mat;
-      if (p.kind === 'ice') {
-        mat = new THREE.MeshStandardMaterial({
-          color: '#cffafe',
-          emissive: '#0ea5e9',
-          emissiveIntensity: 0.14,
-          roughness: 0.05,
-          metalness: 0.35,
-          polygonOffset: true,
-          polygonOffsetFactor: -3,
-          polygonOffsetUnits: -3,
-        });
-      } else if (p.kind === 'asphalt') {
-        mat = new THREE.MeshStandardMaterial({
-          color: '#475569',
-          roughness: 0.88,
-          metalness: 0.06,
-          polygonOffset: true,
-          polygonOffsetFactor: -3,
-          polygonOffsetUnits: -3,
-        });
-      } else {
-        mat = new THREE.MeshStandardMaterial({
-          map: texMap[p.kind],
-          roughness: p.kind === 'oil' ? 0.10 : p.kind === 'gravel' ? 0.96 : 0.48,
-          metalness: p.kind === 'oil' ? 0.65 : p.kind === 'super' ? 0.42 : 0.18,
-          polygonOffset: true,
-          polygonOffsetFactor: -3,
-          polygonOffsetUnits: -3,
-        });
-      }
+    // Central N-S Highway Spine (South Hub -> Loop #1 -> Loop #2 -> North Touge)
+    this._addFlatRoad(0, 145, 20, 420, 0, 0.032, -2);        // z = -65 .. +355
+    this._addFlatRoad(18, -202, 20, 275, 0, 0.032, -2);      // Connector Loop #1 North -> Loop #2 South
+    this._addFlatRoad(36, -430, 20, 180, 0, 0.032, -2);      // Loop #2 North -> Touge Artery
+    this._addFlatRoad(0, 860, 20, 1020, 0, 0.032, -2);       // South Artery -> Gymkhana & Cloverleaf
 
-      // Solid raised surface slab (y = 0.045, zero Z-fighting against base floor y = 0!)
-      const padMesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
-      padMesh.rotation.x = -Math.PI / 2;
-      padMesh.position.set(p.cx, 0.045, p.cz);
-      this.scene.add(padMesh);
+    // East & West Highway Arteries (y = 0.024 so zero Z-fighting with N-S at y = 0.032!)
+    this._addFlatRoad(440, 0, 24, 620, Math.PI / 2, 0.024, -1); // East Artery -> 4km Superspeedway
+    this._addFlatRoad(-120, 135, 22, 240, Math.PI / 2, 0.024, -1); // West Artery -> Friction Lanes
+    this._addFlatRoad(-960, 290, 22, 760, Math.PI / 2, 0.024, -1); // West Deep Artery -> Jumps & Salt Flat
 
-      // Crisp Glowing Perimeter Frame around each test pad
-      const borderMat = new THREE.MeshBasicMaterial({ color: p.accent });
-      const borderH = 0.08;
-      const bN = new THREE.Mesh(new THREE.BoxGeometry(w, borderH, 0.55), borderMat);
-      bN.position.set(p.cx, 0.06, p.cz - p.hz);
-      const bS = new THREE.Mesh(new THREE.BoxGeometry(w, borderH, 0.55), borderMat);
-      bS.position.set(p.cx, 0.06, p.cz + p.hz);
-      const bW = new THREE.Mesh(new THREE.BoxGeometry(0.55, borderH, d), borderMat);
-      bW.position.set(p.cx - p.hx, 0.06, p.cz);
-      const bE = new THREE.Mesh(new THREE.BoxGeometry(0.55, borderH, d), borderMat);
-      bE.position.set(p.cx + p.hx, 0.06, p.cz);
-      this.scene.add(bN, bS, bW, bE);
-
-      // Overhead high-contrast μ gantry sign at the north edge of each pad
-      this._buildZoneGantry(p.cx, p.cz - p.hz + 2.0, p.mu, p.name, p.accent);
-    }
+    // Hub Directional Overhead Signage (N / S / E / W)
+    this._buildSignGantry(0, 60, 'NORTH · LOOPS & TOUGE', '25M/40M BIDIRECTIONAL LOOPS · CANYON PASS', '#38bdf8', 0, 22);
+    this._buildSignGantry(115, 0, 'EAST · 4KM SUPERSPEEDWAY', '30° PROGRESSIVE BANKING · PIT & LAP TIMER', '#fbbf24', Math.PI / 2, 22);
+    this._buildSignGantry(-135, 135, 'WEST · FRICTION & JUMPS', 'μ 0.01–10.00 LANES · 35° JUMPS · SALT FLAT', '#34d399', -Math.PI / 2, 22);
+    this._buildSignGantry(0, 250, 'SOUTH · GYMKHANA & OVERPASS', '50M/100M SKIDPADS · SLALOM · CLOVERLEAF', '#f472b6', Math.PI, 22);
   }
 
-  _buildLoopVisual(lp) {
-    const segs = 108;
+  _buildBidirectionalLoopVisual(lp) {
+    const segs = 120;
     const positions = [];
     const normals = [];
     const uvs = [];
     const indices = [];
-
     const cy = lp.radius;
     const cz = lp.centerZ;
     const leftRailPts = [];
@@ -1024,9 +1131,8 @@ export class TestFacility {
       positions.push(cx - lp.halfW, y, z, cx + lp.halfW, y, z);
       normals.push(0, ny, nz, 0, ny, nz);
       uvs.push(0, frac, 1, frac);
-
-      leftRailPts.push(new THREE.Vector3(cx - lp.halfW, y + ny * 0.45, z + nz * 0.45));
-      rightRailPts.push(new THREE.Vector3(cx + lp.halfW, y + ny * 0.45, z + nz * 0.45));
+      leftRailPts.push(new THREE.Vector3(cx - lp.halfW, y + ny * 0.55, z + nz * 0.55));
+      rightRailPts.push(new THREE.Vector3(cx + lp.halfW, y + ny * 0.55, z + nz * 0.55));
 
       if (i < segs) {
         const b = i * 2;
@@ -1039,54 +1145,383 @@ export class TestFacility {
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geo.setIndex(indices);
+    this.scene.add(new THREE.Mesh(
+      geo,
+      new THREE.MeshStandardMaterial({ map: createLoopDeckTexture(lp.accent), roughness: 0.55, metalness: 0.25, side: THREE.DoubleSide })
+    ));
 
-    this.scene.add(
-      new THREE.Mesh(
-        geo,
-        new THREE.MeshStandardMaterial({
-          map: createLoopDeckTexture(lp.accent),
-          roughness: 0.52,
-          metalness: 0.28,
-          side: THREE.DoubleSide,
-        })
-      )
-    );
-
+    // High Side Guardrails
     const railMat = new THREE.MeshStandardMaterial({ color: lp.accent, roughness: 0.35, metalness: 0.65 });
-    this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(leftRailPts), 96, 0.14, 6, false), railMat));
-    this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rightRailPts), 96, 0.14, 6, false), railMat));
+    this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(leftRailPts), 108, 0.18, 6, false), railMat));
+    this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rightRailPts), 108, 0.18, 6, false), railMat));
 
+    // Symmetric Flush Clothoid Entrance Aprons extending -0.05m below ground on BOTH North & South mouths!
+    const apronMat = new THREE.MeshStandardMaterial({ color: '#1f2631', roughness: 0.68, metalness: 0.18, side: THREE.DoubleSide });
+    const buildClothoidApron = (mouthX, z0, z1) => {
+      const aPos = [];
+      const aIdx = [];
+      const steps = 16;
+      for (let i = 0; i <= steps; i++) {
+        const s = i / steps; // 0 at outer ground lip (-0.05m!), 1 at loop tangent mouth (z=centerZ)
+        const z = THREE.MathUtils.lerp(z0, z1, s);
+        const y = -0.05 + 0.19 * s * s * s;
+        aPos.push(mouthX - lp.halfW, y, z, mouthX + lp.halfW, y, z);
+        if (i < steps) {
+          const b = i * 2;
+          aIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(aPos, 3));
+      g.setIndex(aIdx);
+      g.computeVertexNormals();
+      this.scene.add(new THREE.Mesh(g, apronMat));
+    };
+    buildClothoidApron(lp.entryX, cz + lp.clothoidLen, cz);               // South Mouth Clothoid
+    buildClothoidApron(lp.entryX + lp.shiftX, cz - lp.clothoidLen, cz);   // North Mouth Clothoid
+
+    // External Support Trusses cleanly outside BOTH lanes
     const strutMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.45, metalness: 0.72 });
-    const glowMat = new THREE.MeshBasicMaterial({ color: lp.accent });
-    const minLaneX = Math.min(lp.entryX, lp.entryX + lp.shiftX) - lp.halfW - 1.4;
-    const maxLaneX = Math.max(lp.entryX, lp.entryX + lp.shiftX) + lp.halfW + 1.4;
-    for (const frac of [0.24, 0.5, 0.76]) {
+    const minX = lp.entryX - lp.halfW - 2.2;
+    const maxX = lp.entryX + lp.shiftX + lp.halfW + 2.2;
+    for (const frac of [0.24, 0.50, 0.76]) {
       const th = frac * Math.PI * 2;
       const y = cy - Math.cos(th) * lp.radius;
       const z = cz - Math.sin(th) * lp.radius;
-      if (y > 2.5) {
-        for (const px of [minLaneX, maxLaneX]) {
-          const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.46, y, 8), strutMat);
-          pillar.position.set(px, y * 0.5, z);
-          this.scene.add(pillar);
+      if (y > 3.5) {
+        for (const px of [minX, maxX]) {
+          const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.58, y, 8), strutMat);
+          pil.position.set(px, y * 0.5, z);
+          this.scene.add(pil);
         }
-        const cross = new THREE.Mesh(new THREE.BoxGeometry(maxLaneX - minLaneX, 0.46, 0.46), strutMat);
-        cross.position.set((minLaneX + maxLaneX) * 0.5, y + 0.4, z);
-        this.scene.add(cross);
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(maxX - minX, 0.58, 0.58), strutMat);
+        beam.position.set((minX + maxX) * 0.5, y + 0.5, z);
+        this.scene.add(beam);
       }
     }
 
-    const arch = new THREE.Group();
-    arch.position.set(lp.entryX, 0, cz + 18);
-    for (const sx of [-lp.halfW - 0.6, lp.halfW + 0.6]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.55, 5.4, 0.55), strutMat);
-      post.position.set(sx, 2.7, 0);
-      arch.add(post);
+    // Bidirectional Entry Gantries on BOTH South & North mouths!
+    this._buildSignGantry(lp.entryX, cz + lp.clothoidLen + 4, lp.name, 'SOUTH ENTRY · BIDIRECTIONAL (μ=1.00)', lp.accent, 0, lp.halfW * 2 + 2);
+    this._buildSignGantry(lp.entryX + lp.shiftX, cz - lp.clothoidLen - 4, lp.name, 'NORTH ENTRY · BIDIRECTIONAL (μ=1.00)', lp.accent, Math.PI, lp.halfW * 2 + 2);
+  }
+
+  _buildEllipticalSpeedwayVisual() {
+    const sw = this.speedway;
+    // Build continuous 4.0 km capsule/elliptical superspeedway mesh with progressive 0°->12°->22°->30° banking!
+    const spineSegs = 140;
+    const radSegs = 16;
+    const positions = [];
+    const normals = [];
+    const colors = [];
+    const indices = [];
+
+    // Parameterize perimeter around capsule spine (two 1,000m straights + two 180° semicircles)
+    const sampleCapsulePoint = (t) => {
+      const straightL = sw.xMax - sw.xMin;
+      const arcL = Math.PI * sw.rInner;
+      const totalL = 2 * straightL + 2 * arcL;
+      let d = ((t % 1) + 1) % 1 * totalL;
+      if (d < straightL) {
+        return { x: sw.xMin + d, z: sw.cz, nx: 0, nz: 1 }; // Frontstretch (+Z)
+      }
+      d -= straightL;
+      if (d < arcL) {
+        const a = Math.PI / 2 - (d / arcL) * Math.PI; // +π/2 -> -π/2 (East Turn 1-2)
+        return { x: sw.xMax, z: sw.cz, nx: Math.cos(a), nz: Math.sin(a) };
+      }
+      d -= arcL;
+      if (d < straightL) {
+        return { x: sw.xMax - d, z: sw.cz, nx: 0, nz: -1 }; // Backstretch (-Z)
+      }
+      d -= straightL;
+      const a = -Math.PI / 2 - (d / arcL) * Math.PI; // -π/2 -> -3π/2 (West Turn 3-4)
+      return { x: sw.xMin, z: sw.cz, nx: Math.cos(a), nz: Math.sin(a) };
+    };
+
+    const outerWallPts = [];
+    const innerCurbPts = [];
+    for (let is = 0; is <= spineSegs; is++) {
+      const sp = sampleCapsulePoint(is / spineSegs);
+      for (let ir = 0; ir <= radSegs; ir++) {
+        const u = ir / radSegs;
+        const r = THREE.MathUtils.lerp(sw.rApronInner, sw.rOuter, u);
+        const wx = sp.x + sp.nx * r;
+        const wz = sp.z + sp.nz * r;
+        const s = this.sampleSurface(wx, wz);
+        positions.push(wx, s.height + 0.045, wz);
+        normals.push(s.normal.x, s.normal.y, s.normal.z);
+
+        // Crisp track markings: Apron gray, Red/White inner curb, Lane lines, Upper asphalt
+        let col = new THREE.Color('#212732');
+        if (r < sw.rInner - 1.5) col.set('#334155');
+        else if (r <= sw.rInner + 1.2) col.set(is % 2 === 0 ? '#ef4444' : '#f8fafc');
+        else if (Math.abs(u - 0.52) < 0.035 || Math.abs(u - 0.78) < 0.035) col.set('#e2e8f0');
+        else if (u > 0.94) col.set('#fbbf24');
+        colors.push(col.r, col.g, col.b);
+
+        if (ir === radSegs) outerWallPts.push(new THREE.Vector3(wx, s.height + 1.1, wz));
+        if (ir === 2) innerCurbPts.push(new THREE.Vector3(wx, s.height + 0.14, wz));
+      }
     }
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(lp.halfW * 2 + 2.0, 0.55, 0.55), glowMat);
-    bar.position.set(0, 5.3, 0);
-    arch.add(bar);
-    this.scene.add(arch);
+
+    for (let is = 0; is < spineSegs; is++) {
+      for (let ir = 0; ir < radSegs; ir++) {
+        const a = is * (radSegs + 1) + ir;
+        const b = a + 1;
+        const c = a + (radSegs + 1);
+        const d = c + 1;
+        indices.push(a, b, c, b, d, c);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geo.setIndex(indices);
+    this.scene.add(new THREE.Mesh(
+      geo,
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.10, side: THREE.DoubleSide })
+    ));
+
+    // Outside SAFER Barrier Wall + Catch-Fence Ring
+    const saferMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.55, metalness: 0.15 });
+    const wallCurve = new THREE.CatmullRomCurve3(outerWallPts, true);
+    this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(wallCurve, 180, 0.9, 6, true), saferMat));
+
+    // Parallel Pit Lane & Pit Wall along Frontstretch
+    const pitMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.8 });
+    const pitSlab = new THREE.Mesh(new THREE.PlaneGeometry(sw.pitXMax - sw.pitXMin, sw.pitZMax - sw.pitZMin), pitMat);
+    pitSlab.rotation.x = -Math.PI / 2;
+    pitSlab.position.set((sw.pitXMin + sw.pitXMax) * 0.5, 0.05, (sw.pitZMin + sw.pitZMax) * 0.5);
+    this.scene.add(pitSlab);
+
+    const pitWall = new THREE.Mesh(new THREE.BoxGeometry(680, 1.3, 0.8), saferMat);
+    pitWall.position.set(1280, 0.65, sw.pitZMax + 1.0);
+    this.scene.add(pitWall);
+
+    // Start/Finish Gantry & Animated Speedway Flags / Wind-Socks!
+    this._buildSignGantry(sw.startFinishX, sw.startFinishZ, 'START / FINISH · 4.0 KM OVAL', 'LAP TIMER ACTIVE · 30° BANKED SUPERSPEEDWAY', '#fbbf24', Math.PI / 2, 46);
+
+    const poleMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.8, roughness: 0.3 });
+    const flagColors = ['#ef4444', '#38bdf8', '#fbbf24', '#34d399', '#a855f7'];
+    for (let i = 0; i < 10; i++) {
+      const fx = 920 + i * 80;
+      const fz = sw.rOuter + 14;
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 16, 6), poleMat);
+      pole.position.set(fx, 8, fz);
+      const cloth = new THREE.Mesh(
+        new THREE.BoxGeometry(4.2, 1.8, 0.08),
+        new THREE.MeshBasicMaterial({ color: flagColors[i % flagColors.length] })
+      );
+      cloth.position.set(fx + 2.1, 14.8, fz);
+      this.scene.add(pole, cloth);
+      this.flags.push(cloth);
+    }
+
+    // East Highway Elevation Crest visual strip connecting Central Hub -> Speedway
+    this._buildHeightPatch(220, 620, -13, 13, 32, 8, '#232934', '#f59e0b');
+  }
+
+  _buildNorthTougeVisual() {
+    const tg = this.touge;
+    const steps = 160;
+    const halfW = 11.5;
+    const pos = [];
+    const norm = [];
+    const idx = [];
+    const chevronMat = new THREE.MeshBasicMaterial({ color: '#f59e0b' });
+    const postMat = new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.7, roughness: 0.4 });
+
+    for (let i = 0; i <= steps; i++) {
+      const z = THREE.MathUtils.lerp(tg.zStart, tg.zSummit, i / steps);
+      const cx = this._tougeCenterX(z);
+      const sL = this.sampleSurface(cx - halfW, z);
+      const sR = this.sampleSurface(cx + halfW, z);
+      pos.push(cx - halfW, sL.height + 0.05, z, cx + halfW, sR.height + 0.05, z);
+      norm.push(sL.normal.x, sL.normal.y, sL.normal.z, sR.normal.x, sR.normal.y, sR.normal.z);
+      if (i < steps) {
+        const b = i * 2;
+        idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+      }
+
+      // Illuminated apex chevron signs along switchbacks
+      if (i % 10 === 0 && Math.abs(cx) > 35) {
+        const outSign = Math.sign(cx);
+        const sx = cx + outSign * (halfW + 2.5);
+        const sy = this._heightOnly(cx, z);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.8, 6), postMat);
+        pole.position.set(sx, sy + 1.4, z);
+        const board = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.3, 0.18), chevronMat);
+        board.position.set(sx, sy + 2.6, z);
+        this.scene.add(pole, board);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+    geo.setIndex(idx);
+    this.scene.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#222833', roughness: 0.82, side: THREE.DoubleSide })));
+
+    // Canyon Suspension Bridge Towers & Cables (z ∈ [-1180, -960], y = 26m)
+    const steelMat = new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.42, metalness: 0.65 });
+    const cableMat = new THREE.LineBasicMaterial({ color: '#cbd5e1' });
+    for (const tz of [-1010, -1130]) {
+      for (const tx of [-12.5, 12.5]) {
+        const tower = new THREE.Mesh(new THREE.BoxGeometry(1.6, 56, 1.6), steelMat);
+        tower.position.set(tx, 28, tz);
+        this.scene.add(tower);
+      }
+      const cross = new THREE.Mesh(new THREE.BoxGeometry(26.5, 1.6, 1.6), steelMat);
+      cross.position.set(0, 52, tz);
+      this.scene.add(cross);
+    }
+    for (const tx of [-12.5, 12.5]) {
+      const cPts = [];
+      for (let k = 0; k <= 24; k++) {
+        const u = k / 24;
+        const z = THREE.MathUtils.lerp(-960, -1180, u);
+        const sag = 52 - 16 * Math.sin(u * Math.PI);
+        cPts.push(new THREE.Vector3(tx, sag, z));
+      }
+      this.scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(cPts), cableMat));
+    }
+
+    // Summit Turnaround Plaza (flat at y = 56m)
+    const sumMesh = new THREE.Mesh(
+      new THREE.CircleGeometry(tg.summitR, 48),
+      new THREE.MeshStandardMaterial({ color: '#263040', roughness: 0.82 })
+    );
+    sumMesh.rotation.x = -Math.PI / 2;
+    sumMesh.position.set(0, tg.summitY + 0.05, tg.zSummit);
+    this.scene.add(sumMesh);
+    this._buildSignGantry(0, tg.zSummit, 'MOUNTAIN SUMMIT · +56M', 'TURNAROUND PLAZA · ESCAPE RAMPS ON DESCENT', '#38bdf8', 0, 26);
+
+    // Runaway Truck Gravel Escape Ramps (μ = 0.45, high drag)
+    const gravTex = createGravelTexture();
+    for (const er of tg.escapeRamps) {
+      this._buildHeightPatch(er.cx - er.halfW, er.cx + er.halfW, er.zStart, er.zEnd, 8, 24, '#7c5d3f', '#f59e0b', gravTex);
+      this._buildSignGantry(er.cx, er.zEnd, 'RUNAWAY TRUCK RAMP', 'LOOSE GRAVEL ARRESTOR (μ=0.45)', '#f59e0b', Math.PI, 18);
+    }
+  }
+
+  _buildWestFrictionAndStuntsVisual() {
+    // 1. All 8 Parallel Side-by-Side Multi-Friction Test Lanes (μ = 0.01 .. 10.00)
+    const texMap = {
+      oil: createOilTileTexture(),
+      gravel: createGravelTexture(),
+      slick: createSlickTrackTexture(),
+      polymer: createPolymerGridTexture(),
+      super: createSuperGripHexTexture(),
+    };
+    for (const ln of this.frictionLanes) {
+      let mat;
+      if (ln.kind === 'ice') {
+        mat = new THREE.MeshStandardMaterial({ color: '#cffafe', emissive: '#0ea5e9', emissiveIntensity: 0.16, roughness: 0.05, metalness: 0.35, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+      } else if (ln.kind === 'asphalt' || ln.kind === 'perf') {
+        mat = new THREE.MeshStandardMaterial({ color: ln.kind === 'perf' ? '#151922' : '#475569', roughness: 0.82, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+      } else {
+        mat = new THREE.MeshStandardMaterial({ map: texMap[ln.kind], roughness: ln.kind === 'oil' ? 0.10 : ln.kind === 'gravel' ? 0.96 : 0.46, metalness: ln.kind === 'oil' ? 0.65 : 0.25, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+      }
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(ln.hx * 2, ln.hz * 2), mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(ln.cx, 0.045, ln.cz);
+      this.scene.add(mesh);
+
+      // Lane borders & overhead μ gantry sign at South & North ends!
+      const bMat = new THREE.MeshBasicMaterial({ color: ln.accent });
+      for (const sx of [-ln.hx, ln.hx]) {
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.09, ln.hz * 2), bMat);
+        strip.position.set(ln.cx + sx, 0.06, ln.cz);
+        this.scene.add(strip);
+      }
+      this._buildSignGantry(ln.cx, ln.cz + 260, `μ = ${ln.mu.toFixed(2)}`, ln.name, ln.accent, 0, Math.min(34, ln.hx * 2));
+    }
+
+    // 2. Graduated 15° / 25° / 35° Mega-Jumps + Matched Landing Aprons + 15m (50ft) Distance Markers!
+    for (const j of this.megaJumps) {
+      this._buildHeightPatch(j.cx - j.halfW, j.cx + j.halfW, j.zLaunchPeak, j.zLaunchStart, 10, 28, '#2d3a4f', j.accent);
+      this._buildHeightPatch(j.cx - (j.halfW + 3), j.cx + (j.halfW + 3), j.zLandEnd, j.zLandPeak, 12, 32, '#243447', '#34d399');
+      this._buildSignGantry(j.cx, j.zLaunchStart + 18, j.name, 'MATCHED LANDING APRON · JUMP HUD ACTIVE', j.accent, 0, j.halfW * 2 + 2);
+
+      // Roadside 50 ft / 15m distance markers alongside landing zone!
+      for (let d = 15; d <= 150; d += 15) {
+        const mz = j.zLaunchPeak - d;
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 2.2, 0.5), new THREE.MeshBasicMaterial({ color: j.accent }));
+        post.position.set(j.cx + j.halfW + 4.5, 1.1, mz);
+        this.scene.add(post);
+      }
+    }
+
+    // 3. Suspension Moguls, Washboard & 20° / 30° / 40° Hill Climbs
+    this._buildHeightPatch(this.moguls.cx - this.moguls.halfW, this.moguls.cx + this.moguls.halfW, this.moguls.zMin, this.moguls.zMax, 14, 90, '#334155', '#a855f7');
+    this._buildHeightPatch(this.washboard.cx - this.washboard.halfW, this.washboard.cx + this.washboard.halfW, this.washboard.zMin, this.washboard.zMax, 12, 90, '#3b4252', '#f97316');
+    for (const hc of this.hillClimbs) {
+      this._buildHeightPatch(hc.cx - hc.halfW, hc.cx + hc.halfW, hc.zEnd, hc.zStart, 10, 42, '#1e3a5f', '#38bdf8');
+      this._buildSignGantry(hc.cx, hc.zStart + 10, hc.name, `GRADE TEST · μ=${hc.mu.toFixed(2)}`, '#38bdf8', 0, 18);
+    }
+
+    // 4. 3-Mile (4.8 km) Laser-Flat Top-Speed Salt Flat!
+    const sf = this.saltFlat;
+    const saltMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(sf.hx * 2, sf.zMax - sf.zMin),
+      new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.72, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })
+    );
+    saltMesh.rotation.x = -Math.PI / 2;
+    saltMesh.position.set(sf.cx, 0.042, (sf.zMin + sf.zMax) * 0.5);
+    this.scene.add(saltMesh);
+    this._buildSignGantry(sf.cx, 1720, '4.8 KM TOP-SPEED SALT FLAT', 'LASER FLAT · 250+ MPH TWIN-TURBO RUNWAY', '#f8fafc', 0, 32);
+  }
+
+  _buildSouthGymkhanaAndOverpassVisual() {
+    const gk = this.gymkhana;
+    // Concentric 50m & 100m Skidpad Circles
+    for (const [r, col] of [[gk.rSmall, '#38bdf8'], [gk.rLarge, '#fbbf24']]) {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(r - 0.65, r + 0.65, 72),
+        new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(gk.cx, 0.055, gk.cz);
+      this.scene.add(ring);
+    }
+    // Figure-Eight Rings
+    for (const dz of [-gk.fig8R, gk.fig8R]) {
+      const f8 = new THREE.Mesh(
+        new THREE.RingGeometry(gk.fig8R - 0.6, gk.fig8R + 0.6, 56),
+        new THREE.MeshBasicMaterial({ color: '#f472b6', side: THREE.DoubleSide })
+      );
+      f8.rotation.x = -Math.PI / 2;
+      f8.position.set(gk.fig8X, 0.055, gk.fig8Z + dz);
+      this.scene.add(f8);
+    }
+
+    // Multi-Level Cloverleaf Elevated Overpass Deck (y = 8.5m!)
+    const ov = this.overpass;
+    const deckMat = new THREE.MeshStandardMaterial({ color: '#2b3342', roughness: 0.78, metalness: 0.14 });
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(ov.bridgeHalfX * 2, 0.7, ov.bridgeHalfZ * 2), deckMat);
+    deck.position.set(ov.cx, ov.deckY - 0.35, ov.cz);
+    this.scene.add(deck);
+
+    // Bridge Support Columns outside N-S underpass highway
+    const colMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.7 });
+    for (const px of [-24, 24, -75, 75]) {
+      for (const pz of [-ov.bridgeHalfZ + 1.5, ov.bridgeHalfZ - 1.5]) {
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.85, ov.deckY, 10), colMat);
+        col.position.set(ov.cx + px, ov.deckY * 0.5, ov.cz + pz);
+        this.scene.add(col);
+      }
+    }
+    // Elevated Approach Ramps & Corkscrew Visual Patches
+    this._buildHeightPatch(ov.cx + ov.bridgeHalfX, ov.cx + ov.bridgeHalfX + ov.rampLen, ov.cz - ov.bridgeHalfZ, ov.cz + ov.bridgeHalfZ, 24, 6, '#2b3342', '#38bdf8');
+    this._buildHeightPatch(ov.cx - ov.bridgeHalfX - ov.rampLen, ov.cx - ov.bridgeHalfX, ov.cz - ov.bridgeHalfZ, ov.cz + ov.bridgeHalfZ, 24, 6, '#2b3342', '#38bdf8');
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const lcx = ov.cx + sx * 56;
+        const lcz = ov.cz + sz * 56;
+        this._buildHeightPatch(lcx - ov.loopR - 9, lcx + ov.loopR + 9, lcz - ov.loopR - 9, lcz + ov.loopR + 9, 24, 24, '#242c3a', '#f472b6');
+      }
+    }
   }
 
   _buildHeightPatch(xMin, xMax, zMin, zMax, segX, segZ, bodyColor, stripeColor, mapTex = null) {
@@ -1120,179 +1555,85 @@ export class TestFacility {
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geo.setIndex(indices);
-    this.scene.add(
-      new THREE.Mesh(
-        geo,
-        new THREE.MeshStandardMaterial({
-          color: mapTex ? '#ffffff' : bodyColor,
-          map: mapTex || null,
-          roughness: 0.55,
-          metalness: 0.22,
-          polygonOffset: true,
-          polygonOffsetFactor: -4,
-          polygonOffsetUnits: -4,
-        })
-      )
-    );
-
-    for (const edgeX of [xMin, xMax]) {
-      const pts = [];
-      for (let iz = 0; iz <= segZ; iz++) {
-        const z = THREE.MathUtils.lerp(zMin, zMax, iz / segZ);
-        pts.push(new THREE.Vector3(edgeX, this._heightOnly(edgeX, z) + 0.12, z));
-      }
-      this.scene.add(
-        new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: stripeColor }))
-      );
-    }
+    this.scene.add(new THREE.Mesh(
+      geo,
+      new THREE.MeshStandardMaterial({
+        color: mapTex ? '#ffffff' : bodyColor,
+        map: mapTex || null,
+        roughness: 0.65,
+        metalness: 0.16,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -4,
+      })
+    ));
   }
 
-  _buildBankedBowlMesh(polymerTex) {
-    const bb = this.bankedBowl;
-    const radSegs = 24;
-    const angSegs = 90;
-    const positions = [];
-    const normals = [];
-    const uvs = [];
-    const indices = [];
-    for (let ir = 0; ir <= radSegs; ir++) {
-      const u = ir / radSegs;
-      const r = THREE.MathUtils.lerp(bb.rInner, bb.rOuter + 10.0, u);
-      for (let ia = 0; ia <= angSegs; ia++) {
-        const v = ia / angSegs;
-        const a = v * Math.PI * 2;
-        const x = bb.cx + Math.cos(a) * r;
-        const z = bb.cz + Math.sin(a) * r;
-        const s = this.sampleSurface(x, z);
-        positions.push(x, s.height + 0.045, z);
-        normals.push(s.normal.x, s.normal.y, s.normal.z);
-        uvs.push(u * 2, v * 16);
-      }
-    }
-    for (let ir = 0; ir < radSegs; ir++) {
-      for (let ia = 0; ia < angSegs; ia++) {
-        const a = ir * (angSegs + 1) + ia;
-        const b = a + 1;
-        const c = a + (angSegs + 1);
-        const d = c + 1;
-        indices.push(a, b, c, b, d, c);
-      }
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    geo.setIndex(indices);
-    this.scene.add(
-      new THREE.Mesh(
-        geo,
-        new THREE.MeshStandardMaterial({
-          map: polymerTex,
-          roughness: 0.45,
-          metalness: 0.25,
-          side: THREE.DoubleSide,
-          polygonOffset: true,
-          polygonOffsetFactor: -3,
-          polygonOffsetUnits: -3,
-        })
-      )
-    );
+  _buildSpeedTrapsAndPerimeter() {
+    // 6 Live LED Speed-Trap Radar Gantries across all major arteries!
+    this._addSpeedTrapGantry('CENTRAL RUNWAY', 0, 15, 0, 24);
+    this._addSpeedTrapGantry('SPEEDWAY BACKSTRETCH', 1280, -282, Math.PI / 2, 46);
+    this._addSpeedTrapGantry('SALT FLAT MID', -1320, 0, 0, 42);
+    this._addSpeedTrapGantry('SALT FLAT NORTH', -1320, -1400, 0, 42);
+    this._addSpeedTrapGantry('EAST HIGHWAY', 420, 0, Math.PI / 2, 26);
+    this._addSpeedTrapGantry('SUPER-GRIP DRAG', -540, -120, 0, 42);
 
-    const rimPts = [];
-    for (let ia = 0; ia <= angSegs; ia++) {
-      const a = (ia / angSegs) * Math.PI * 2;
-      const x = bb.cx + Math.cos(a) * bb.rOuter;
-      const z = bb.cz + Math.sin(a) * bb.rOuter;
-      rimPts.push(new THREE.Vector3(x, this._heightOnly(x, z) + 0.16, z));
-    }
-    this.scene.add(
-      new THREE.Line(new THREE.BufferGeometry().setFromPoints(rimPts), new THREE.LineBasicMaterial({ color: '#38bdf8' }))
-    );
-
-    this._buildZoneGantry(bb.cx, bb.cz + bb.rOuter + 14, 5.00, 'POLYMER 18° BOWL', '#38bdf8');
-  }
-
-  _buildPerimeterAndStructures() {
+    // Solid Perimeter Walls (5.6 km × 5.6 km)
     const wallMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.72, metalness: 0.22 });
     const hazardMat = new THREE.MeshBasicMaterial({ map: createHazardStripeTexture() });
     const L = FACILITY_HALF_SIZE;
     const len = L * 2;
-
-    const wallSpecs = [
-      [0, -L, len, 2.6, 3.0],
-      [0, L, len, 2.6, 3.0],
-      [-L, 0, 3.0, 2.6, len],
-      [L, 0, 3.0, 2.6, len],
-    ];
-    for (const [x, z, w, h, d] of wallSpecs) {
+    for (const [x, z, w, h, d] of [
+      [0, -L, len, 3.2, 4.0],
+      [0, L, len, 3.2, 4.0],
+      [-L, 0, 4.0, 3.2, len],
+      [L, 0, 4.0, 3.2, len],
+    ]) {
       const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
       wall.position.set(x, h * 0.5, z);
-      this.scene.add(wall);
-
       const stripe = new THREE.Mesh(
-        new THREE.BoxGeometry(w > d ? w - 4 : w + 0.15, 0.6, d > w ? d - 4 : d + 0.15),
+        new THREE.BoxGeometry(w > d ? w - 6 : w + 0.2, 0.75, d > w ? d - 6 : d + 0.2),
         hazardMat
       );
       stripe.position.set(x, h * 0.65, z);
-      this.scene.add(stripe);
+      this.scene.add(wall, stripe);
     }
 
-    const hangarMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.65, metalness: 0.35 });
-    const roofMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.5, metalness: 0.5 });
-    const accentMat = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
-
-    const hangars = [
-      { cx: -510, cz: -510, hx: 36, hz: 22, h: 16 },
-      { cx: 510, cz: -510, hx: 36, hz: 22, h: 16 },
-      { cx: -510, cz: 510, hx: 32, hz: 20, h: 14 },
-      { cx: 510, cz: 510, hx: 32, hz: 20, h: 14 },
+    // Heavy Crash-Test Concrete Barrier Blocks near Hub (for testing Mystical Part-Reassembly crashes!)
+    const blockMat = new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.55, metalness: 0.2 });
+    const blocks = [
+      { cx: 52, cz: 95, hx: 3.5, hz: 2.0, h: 2.4 },
+      { cx: -52, cz: 95, hx: 3.5, hz: 2.0, h: 2.4 },
     ];
-    for (const b of hangars) {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(b.hx * 2, b.h, b.hz * 2), hangarMat);
-      body.position.set(b.cx, b.h * 0.5, b.cz);
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(b.hx * 2 + 2, 1.2, b.hz * 2 + 2), roofMat);
-      roof.position.set(b.cx, b.h + 0.6, b.cz);
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(b.hx * 2 + 0.4, 0.55, b.hz * 2 + 0.4), accentMat);
-      strip.position.set(b.cx, b.h - 1.4, b.cz);
-      this.scene.add(body, roof, strip);
+    for (const b of blocks) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(b.hx * 2, b.h, b.hz * 2), blockMat);
+      mesh.position.set(b.cx, b.h * 0.5, b.cz);
+      this.scene.add(mesh);
       this.staticBlocks.push(b);
-    }
-
-    const poleMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.4, metalness: 0.7 });
-    const lampMat = new THREE.MeshBasicMaterial({ color: '#e0f2fe' });
-    const towers = [
-      [-120, 260], [120, 260], [-120, -240], [120, -240],
-      [-450, 0], [450, 0], [0, -520], [0, 520],
-    ];
-    for (const [tx, tz] of towers) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.48, 28, 8), poleMat);
-      pole.position.set(tx, 14, tz);
-      const head = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.0, 1.4), lampMat);
-      head.position.set(tx, 28, tz);
-      this.scene.add(pole, head);
     }
   }
 
-  _buildTestCones() {
-    const coneGeo = new THREE.ConeGeometry(0.30, 0.76, 10);
+  _buildSlalomAndTestCones() {
+    const coneGeo = new THREE.ConeGeometry(0.32, 0.80, 10);
     const coneMat = new THREE.MeshStandardMaterial({ color: '#f97316', roughness: 0.45 });
-    const baseGeo = new THREE.BoxGeometry(0.58, 0.08, 0.58);
+    const baseGeo = new THREE.BoxGeometry(0.60, 0.08, 0.60);
     const baseMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.8 });
 
     const coords = [];
-    for (let i = 0; i < 6; i++) {
-      coords.push([-12.0, 115 - i * 16]);
-      coords.push([12.0, 115 - i * 16]);
+    // South Gymkhana Slalom Corridor (auto-resetting cones!)
+    for (let z = this.gymkhana.slalomZStart; z <= this.gymkhana.slalomZEnd; z += 22) {
+      coords.push([this.gymkhana.slalomX, z]);
     }
-    for (let i = 0; i < 6; i++) {
-      coords.push([145, 130 - i * 48]);
-      coords.push([165, 130 - i * 48]);
+    // Hub Launch Markers
+    for (let i = 0; i < 4; i++) {
+      coords.push([-12.5, 115 - i * 18]);
+      coords.push([12.5, 115 - i * 18]);
     }
 
     for (const [x, z] of coords) {
       const g = new THREE.Group();
       const cone = new THREE.Mesh(coneGeo, coneMat);
-      cone.position.y = 0.42;
+      cone.position.y = 0.44;
       const base = new THREE.Mesh(baseGeo, baseMat);
       base.position.y = 0.04;
       g.add(cone, base);
@@ -1300,10 +1641,7 @@ export class TestFacility {
       g.position.set(x, y, z);
       this.scene.add(g);
       this.cones.push({
-        mesh: g,
-        home: new THREE.Vector3(x, y, z),
-        vel: new THREE.Vector3(),
-        knocked: false,
+        mesh: g, home: new THREE.Vector3(x, y, z), vel: new THREE.Vector3(), knocked: false, resetTimer: 0,
       });
     }
   }
@@ -1314,6 +1652,7 @@ export class TestFacility {
       c.mesh.rotation.set(0, 0, 0);
       c.vel.set(0, 0, 0);
       c.knocked = false;
+      c.resetTimer = 0;
     }
   }
 
@@ -1327,8 +1666,9 @@ export class TestFacility {
       if (distSq < 2.25 && Math.abs(dy) < 1.6) {
         const dist = Math.max(0.25, Math.sqrt(distSq));
         const push = Math.max(6, carVel.length() * 1.15);
-        c.vel.set((dx / dist) * push + carVel.x * 0.4, 3.2 + Math.random() * 1.8, (dz / dist) * push + carVel.z * 0.4);
+        c.vel.set((dx / dist) * push + carVel.x * 0.4, 3.2 + Math.random() * 1.6, (dz / dist) * push + carVel.z * 0.4);
         c.knocked = true;
+        c.resetTimer = 6.0; // Auto-reset slalom cones cleanly after 6s!
       }
 
       if (c.knocked) {
@@ -1343,6 +1683,13 @@ export class TestFacility {
           c.vel.x *= 0.84;
           c.vel.z *= 0.84;
           if (c.vel.lengthSq() < 0.04) c.vel.set(0, 0, 0);
+        }
+        c.resetTimer -= dt;
+        if (c.resetTimer <= 0 && c.home.distanceTo(carPos) > 4.5) {
+          c.mesh.position.copy(c.home);
+          c.mesh.rotation.set(0, 0, 0);
+          c.vel.set(0, 0, 0);
+          c.knocked = false;
         }
       }
     }

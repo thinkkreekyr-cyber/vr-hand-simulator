@@ -283,6 +283,8 @@ export class SwitchController {
     }
     if (this._justPressed(gp.index, 12, b(12))) this.onAction('gearUp');
     if (this._justPressed(gp.index, 13, b(13))) this.onAction('gearDown');
+    if (this._justPressed(gp.index, 14, b(14))) this.onAction('reassembleCar');    // D-Left = Mystical Reassemble
+    if (this._justPressed(gp.index, 15, b(15))) this.onAction('toggleHeadlights'); // D-Right = Headlights High/Low
   }
 
   _driveVehicleFromWebHid() {
@@ -307,6 +309,8 @@ export class SwitchController {
       }
       if (this._justPressed(`hid-${dev.kind}`, 'dUp', b.dUp)) this.onAction('gearUp');
       if (this._justPressed(`hid-${dev.kind}`, 'dDown', b.dDown)) this.onAction('gearDown');
+      if (this._justPressed(`hid-${dev.kind}`, 'dLeft', b.dLeft)) this.onAction('reassembleCar');
+      if (this._justPressed(`hid-${dev.kind}`, 'dRight', b.dRight)) this.onAction('toggleHeadlights');
     }
   }
 

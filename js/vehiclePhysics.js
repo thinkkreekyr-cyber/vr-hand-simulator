@@ -130,10 +130,10 @@ export class VehiclePhysics {
     this.wheelRadius = 0.34;
     this.wheelInertia = 1.18;
 
-    // Base Pacejka parameters (exact μ_total = μ_surface × μ_tire)
-    this.loadSens = 0.055;
-    this.Bx = 11.5; this.Cx = 1.52; this.Ex = 0.28;
-    this.By = 13.0; this.Cy = 1.44; this.Ey = 0.14;
+    // Base Pacejka parameters: stiff zero-slip cornering bite, lateral capacity STRICTLY equal to longitudinal (μ_total * F_z)!
+    this.loadSens = 0.045;
+    this.Bx = 13.5; this.Cx = 1.48; this.Ex = 0.15;
+    this.By = 22.0; this.Cy = 1.32; this.Ey = -0.35;
 
     // 6-Speed Gearbox + Reverse + Neutral: [R, N, 1, 2, 3, 4, 5, 6]
     this.gearRatios = [-3.15, 0, 3.65, 2.48, 1.78, 1.32, 1.02, 0.80];
@@ -182,22 +182,32 @@ export class VehiclePhysics {
       slipAngleDeg: 0,
       contactPoint: new THREE.Vector3(),
       hubLocalY: this.mountY - (this.restLen - 0.105),
-      muSurf: 1.50,
-      muTotal: 1.50,
-      crr: 0.012,
+      muSurf: 1.00,
+      muTotal: 1.00,
+      crr: 0.014,
     }));
 
-    // Live Telemetry
+    // Live Telemetry, Crash Impulse & Jump Distance Tracking
     this.speedMps = 0;
     this.forwardSpeedMps = 0;
-    this.currentZone = 'HIGH-GRIP HIGHWAY';
-    this.currentMuSurface = 1.50;
-    this.currentMuTotal = 1.50;
-    this.currentMu = 1.50;
+    this.currentZone = 'CENTRAL PROVING HUB';
+    this.currentMuSurface = 1.00;
+    this.currentMuTotal = 1.00;
+    this.currentMu = 1.00;
     this.onLoop = false;
     this.isFlipped = false;
     this.airborneCount = 0;
     this.wallHitTimer = 0;
+    this.effectiveComY = 0;
+    this.lastImpactEvent = null; // { dv, impulseNs, carPos, carVel }
+    this.crashThresholdDv = 9.0; // High-impulse threshold J_crash / m (~20 MPH sudden impact)
+    this._airborneActive = false;
+    this._jumpStartPos = new THREE.Vector3();
+    this._jumpStartY = 0;
+    this._jumpPeakRelH = 0;
+    this._jumpAirtime = 0;
+    this.lastJumpPopup = null; // { distM, distFt, peakM, peakFt, airtimeSec, id }
+    this._jumpSeq = 0;
 
     this._matRot = new THREE.Matrix3();
     this._matRotT = new THREE.Matrix3();
@@ -243,18 +253,24 @@ export class VehiclePhysics {
     this.bReb = 4350.0 * sqrtMass * dampMult;
     this.kArbFront = 15000.0 * massScale * springMult;
     this.kArbRear = 12500.0 * massScale * springMult;
-    this.kBumpstop = 460000.0 * massScale;
+    this.kBumpstop = 210000.0 * massScale;
 
     this.wheels[0].k = this.kFront;
     this.wheels[1].k = this.kFront;
     this.wheels[2].k = this.kRear;
     this.wheels[3].k = this.kRear;
 
-    // 3. Ride Height & CoM Offset
+    // 3. Ride Height & Weight-Coupled Center-of-Mass / Rollover Physics:
+    //    Heavy builds (6,000-10,000 lbs) carry low-slung chassis ballast + massive gravitational load (F_z = mg),
+    //    pinning tires firmly into asphalt against inside-wheel lift.
+    //    Lightweight builds (1,000-2,500 lbs) sit higher with lower gravitational restoring moment, naturally
+    //    allowing inside-wheel lift & rollover in extreme high-G high-friction turns unless CoM is lowered!
     const rideOff = THREE.MathUtils.clamp(c.rideHeightOffset, -0.15, 0.35);
     this.restLen = this.baseRestLen + rideOff;
     this.maxTravel = 0.24 + Math.max(0, rideOff * 0.45);
     this.comHeightOffset = THREE.MathUtils.clamp(c.comHeightOffset, -0.25, 0.30);
+    const weightBallastShift = -0.16 * THREE.MathUtils.clamp((c.weightLbs - 3300) / 6700, -0.45, 1.0);
+    this.effectiveComY = this.comHeightOffset + weightBallastShift + rideOff * 0.35;
 
     // 4. Drivetrain 4WD Split & Final Drive
     const fSplit = THREE.MathUtils.clamp(c.frontDriveSplit, 0.0, 1.0);
@@ -265,9 +281,13 @@ export class VehiclePhysics {
     this.wheels[3].driveSplit = rSplit * 0.5;
 
     this.finalDrive = THREE.MathUtils.clamp(c.finalDrive, 2.2, 5.2);
+
+    // Immediately refresh combined friction telemetry even if flipped or airborne!
+    this.currentMuTotal = this.currentMuSurface * THREE.MathUtils.clamp(c.tireGripMult, 0.10, 5.00);
+    this.currentMu = this.currentMuTotal;
   }
 
-  reset(x = 0, z = 160, yawRad = 0) {
+  reset(x = 0, z = 135, yawRad = 0) {
     const surf = this.facility.sampleSurface(x, z);
     this.position.set(x, surf.height + 0.55 + Math.max(0, this.customs.rideHeightOffset * 0.5), z);
     this.quaternion.setFromEuler(new THREE.Euler(0, yawRad, 0, 'YXZ'));
@@ -282,6 +302,8 @@ export class VehiclePhysics {
     this.onLoop = false;
     this.isFlipped = false;
     this.wallHitTimer = 0;
+    this._airborneActive = false;
+    this.lastImpactEvent = null;
 
     for (const w of this.wheels) {
       w.steerRad = 0;
@@ -515,6 +537,36 @@ export class VehiclePhysics {
       this.currentZone = 'AIRBORNE';
     }
 
+    // Track real Mega-Jump Launch -> Peak Height -> Airtime -> Landing Distance!
+    if (this.airborneCount === 4 && !this.onLoop) {
+      if (!this._airborneActive) {
+        this._airborneActive = true;
+        this._jumpStartPos.copy(this.position);
+        this._jumpStartY = this.facility.sampleSurface(this.position.x, this.position.z).height;
+        this._jumpPeakRelH = 0;
+        this._jumpAirtime = 0;
+      }
+      this._jumpAirtime += dt;
+      const groundHere = this.facility.sampleSurface(this.position.x, this.position.z).height;
+      this._jumpPeakRelH = Math.max(this._jumpPeakRelH, this.position.y - Math.min(this._jumpStartY, groundHere));
+    } else if (this._airborneActive && groundedCount >= 2) {
+      if (this._jumpAirtime >= 0.45) {
+        const distM = Math.hypot(this.position.x - this._jumpStartPos.x, this.position.z - this._jumpStartPos.z);
+        if (distM >= 8.0) {
+          this._jumpSeq += 1;
+          this.lastJumpPopup = {
+            id: this._jumpSeq,
+            distM: Number(distM.toFixed(1)),
+            distFt: Math.round(distM * 3.28084),
+            peakM: Number(this._jumpPeakRelH.toFixed(1)),
+            peakFt: Math.round(this._jumpPeakRelH * 3.28084),
+            airtimeSec: Number(this._jumpAirtime.toFixed(2)),
+          };
+        }
+      }
+      this._airborneActive = false;
+    }
+
     const arbF = this.kArbFront * (this.wheels[0].compression - this.wheels[1].compression);
     const arbR = this.kArbRear * (this.wheels[2].compression - this.wheels[3].compression);
     const arbForces = [arbF, -arbF, arbR, -arbR];
@@ -525,9 +577,10 @@ export class VehiclePhysics {
 
     const speedSq = this.velocity.lengthSq();
     if (speedSq > 0.01) {
-      const dragMag = 0.5 * 1.225 * 0.70 * speedSq;
+      const dragMag = 0.5 * 1.225 * 0.62 * speedSq;
       this._forceNet.addScaledVector(this.velocity, -dragMag / Math.sqrt(speedSq));
-      const downMag = 0.5 * 1.225 * 0.45 * this.forwardSpeedMps * this.forwardSpeedMps;
+      // Progressive aerodynamic downforce smoothly capped to avoid bumpstop chatter at 250+ MPH!
+      const downMag = Math.min(2600 * (this.mass / BASE_MASS_KG), 0.5 * 1.225 * 0.36 * this.forwardSpeedMps * this.forwardSpeedMps);
       this._forceNet.addScaledVector(chassisUp, -downMag);
     }
 
@@ -576,9 +629,9 @@ export class VehiclePhysics {
       uT.normalize();
       const wT = new THREE.Vector3().crossVectors(uT, n).normalize();
 
-      // Apply Customs Center-of-Mass Height Offset to contact lever arm
+      // Apply Weight-Coupled + Customs Center-of-Mass Height Offset to contact lever arm
       const rCp = w.contactPoint.clone().sub(this.position);
-      rCp.addScaledVector(chassisUp, -this.comHeightOffset);
+      rCp.addScaledVector(chassisUp, -this.effectiveComY);
 
       const vCp = this.velocity.clone().add(new THREE.Vector3().crossVectors(this.angularVelocity, rCp));
       const vx = vCp.dot(uT);
@@ -591,12 +644,13 @@ export class VehiclePhysics {
       w.slipAngleDeg = THREE.MathUtils.radToDeg(alpha);
 
       const loadRatio = (fNormal - this.nominalLoad) / Math.max(1, this.nominalLoad);
-      const loadFactor = THREE.MathUtils.clamp(1.0 - this.loadSens * loadRatio, 0.78, 1.16);
+      const loadFactor = THREE.MathUtils.clamp(1.0 - this.loadSens * loadRatio, 0.80, 1.15);
 
-      // 100% Deterministic Friction Circle: strictly μ_total = μ_surface × μ_tire × μ_axle!
+      // 100% Deterministic Zero-Slip Lateral Grip STRICTLY EQUAL to longitudinal wheel traction:
+      // F_lateral_max = F_longitudinal_max = μ_total * F_z (no artificial lateral reduction!)
       const muEff = Math.max(0.005, w.muTotal);
       const fMaxX = Math.max(1e-3, muEff * loadFactor * fNormal);
-      const fMaxY = Math.max(1e-3, muEff * 1.05 * loadFactor * fNormal);
+      const fMaxY = fMaxX;
 
       const fx0 = fMaxX * Math.sin(
         this.Cx * Math.atan(this.Bx * kappa - this.Ex * (this.Bx * kappa - Math.atan(this.Bx * kappa)))
@@ -682,12 +736,23 @@ export class VehiclePhysics {
     q.x += dq.x; q.y += dq.y; q.z += dq.z; q.w += dq.w;
     q.normalize();
 
-    if (this.facility.resolveLoopSolidContainment(this.position, this.velocity, this.angularVelocity, this.quaternion)) {
+    const loopRes = this.facility.resolveLoopSolidContainment(this.position, this.velocity, this.angularVelocity, this.quaternion);
+    if (loopRes.hitWall) {
       this.wallHitTimer = 0.45;
+      if (loopRes.impactDv >= this.crashThresholdDv) {
+        this._recordCrashImpact(loopRes.impactDv);
+      }
     }
 
-    this._resolveChassisBodyGroundContact(dt);
-    this._resolveRigidBarriers();
+    const bodyImpactDv = this._resolveChassisBodyGroundContact(dt);
+    if (bodyImpactDv >= this.crashThresholdDv) {
+      this._recordCrashImpact(bodyImpactDv);
+    }
+
+    const barrierImpactDv = this._resolveRigidBarriers();
+    if (barrierImpactDv >= this.crashThresholdDv) {
+      this._recordCrashImpact(barrierImpactDv);
+    }
 
     const upNow = new THREE.Vector3(0, 1, 0).applyQuaternion(this.quaternion);
     this.isFlipped = !this.onLoop && upNow.y < 0.35;
@@ -695,8 +760,24 @@ export class VehiclePhysics {
     if (this.wallHitTimer > 0) this.wallHitTimer = Math.max(0, this.wallHitTimer - dt);
   }
 
+  _recordCrashImpact(dv) {
+    this.lastImpactEvent = {
+      dv,
+      impulseNs: dv * this.mass,
+      carPos: this.position.clone(),
+      carVel: this.velocity.clone(),
+    };
+  }
+
+  consumeImpactEvent() {
+    const ev = this.lastImpactEvent;
+    this.lastImpactEvent = null;
+    return ev;
+  }
+
   _resolveChassisBodyGroundContact(dt) {
     let contactCount = 0;
+    let maxImpactDv = 0;
 
     for (const localCorner of this.bodyCorners) {
       const rWorld = localCorner.clone().applyQuaternion(this.quaternion);
@@ -713,6 +794,7 @@ export class VehiclePhysics {
         const vn = vPt.dot(n);
 
         if (vn < 0) {
+          maxImpactDv = Math.max(maxImpactDv, -vn);
           const rCrossN = new THREE.Vector3().crossVectors(rWorld, n);
           const angTerm = new THREE.Vector3()
             .crossVectors(rCrossN.clone().applyMatrix3(this._invIWorld), rWorld)
@@ -759,17 +841,20 @@ export class VehiclePhysics {
       }
       this.angularVelocity.multiplyScalar(Math.exp(-5.5 * dt));
     }
+    return maxImpactDv;
   }
 
   _resolveRigidBarriers() {
     const carRadius = 1.65;
     const limit = FACILITY_HALF_SIZE - 1.5 - carRadius;
+    let maxImpactDv = 0;
 
     const applyWallBounce = (nx, nz, pen) => {
       this.position.x += nx * pen;
       this.position.z += nz * pen;
       const vn = this.velocity.x * nx + this.velocity.z * nz;
       if (vn < 0) {
+        maxImpactDv = Math.max(maxImpactDv, -vn);
         const jn = -(1.22) * vn;
         this.velocity.x += nx * jn;
         this.velocity.z += nz * jn;
@@ -800,5 +885,6 @@ export class VehiclePhysics {
         else applyWallBounce(0, Math.sign(dz) || 1, oz);
       }
     }
+    return maxImpactDv;
   }
 }
