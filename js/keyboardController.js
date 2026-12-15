@@ -171,7 +171,7 @@ export class KeyboardController {
     };
   }
 
-  update(dt, active) {
+  update(dt, active, bounds = WORKSPACE_BOUNDS) {
     if (active) {
       const slow = this.activeKeys.has('ShiftLeft') || this.activeKeys.has('ShiftRight') ? 0.4 : 1.0;
       const move = 0.78 * slow * dt;
@@ -200,9 +200,9 @@ export class KeyboardController {
       R.grip = this.activeKeys.has('Enter') || this.activeKeys.has('KeyH') || this.rightGripToggle ? 1 : 0;
 
       for (const c of [L, R]) {
-        c.position.x = THREE.MathUtils.clamp(c.position.x, WORKSPACE_BOUNDS.minX, WORKSPACE_BOUNDS.maxX);
-        c.position.y = THREE.MathUtils.clamp(c.position.y, WORKSPACE_BOUNDS.minY, WORKSPACE_BOUNDS.maxY);
-        c.position.z = THREE.MathUtils.clamp(c.position.z, WORKSPACE_BOUNDS.minZ, WORKSPACE_BOUNDS.maxZ);
+        c.position.x = THREE.MathUtils.clamp(c.position.x, bounds.minX, bounds.maxX);
+        c.position.y = THREE.MathUtils.clamp(c.position.y, bounds.minY, bounds.maxY);
+        c.position.z = THREE.MathUtils.clamp(c.position.z, bounds.minZ, bounds.maxZ);
         c.euler.z = THREE.MathUtils.clamp(c.euler.z, -2.2, 2.2);
       }
     }

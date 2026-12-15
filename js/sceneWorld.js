@@ -113,9 +113,21 @@ function createCubeFaceTexture(accentHex, label) {
   return tex;
 }
 
-const BOARD_POS = new THREE.Vector3(0, TABLE_TOP_Y + 0.012, 0.04);
-const BOARD_HALF_W = 0.18;
-const BOARD_HALF_D = 0.15;
+// Left-Wall Mounted Sandwich Kitchen Counter coordinates (facing +X into the room!)
+const LEFT_WALL_X = -1.08;
+const WALL_SHELF_Y = TABLE_TOP_Y + 0.14;
+const BOARD_POS = new THREE.Vector3(-0.88, WALL_SHELF_Y + 0.022, 0.0);
+const BOARD_HALF_W = 0.14;
+const BOARD_HALF_D = 0.16;
+
+export const SANDWICH_WORKSPACE_BOUNDS = {
+  minX: -1.04,
+  maxX: -0.50,
+  minY: WALL_SHELF_Y + 0.04,
+  maxY: WALL_SHELF_Y + 0.68,
+  minZ: -0.44,
+  maxZ: 0.44,
+};
 
 export const SANDWICH_ORDERS = [
   { name: 'Classic Club',   layers: ['bread_bottom', 'lettuce', 'tomato', 'cheese', 'patty', 'bread_top'] },
@@ -143,13 +155,16 @@ export class SceneWorld {
     this.grasps = new Map();
     this.active = true;
 
-    // Pinch-to-Orbit Camera state (Camera mode)
+    // Active station in Sandbox: default = 'table' (Cube on Table); 'sandwich' = Left-Wall Sandwich Kitchen!
+    this.activeStation = 'table';
+
+    // Pinch-to-Orbit Camera state (STRICTLY Thumb + Index finger ONLY!)
     this.pinchOrbitEnabled = true;
     this._orbitPinchActive = false;
     this._orbitPrevSingle = new THREE.Vector3();
     this._orbitPrevDist = 0;
 
-    // Sandwich-Making Mini-Game state
+    // Sandwich-Making Mini-Game state (mounted on the Left Wall!)
     this.orderIndex = 0;
     this.ordersServed = 0;
     this.orderComplete = false;
@@ -159,18 +174,39 @@ export class SceneWorld {
     this._initPhysics();
     this._buildRoomAndTable();
     this._buildSandwichKitchen();
-    this.resetSandwich();
+    // Default Sandbox scene: classic Cube 01 front-and-center on the Table + Sandwich Kitchen on the Left Wall!
+    this.spawnCube({ x: 0, y: TABLE_TOP_Y + 0.14, z: 0.02, accent: '#38bdf8', label: '01' });
+    this._spawnSandwichIngredients();
   }
 
   getWorkspaceBounds() {
-    return WORKSPACE_BOUNDS;
+    return this.activeStation === 'sandwich' ? SANDWICH_WORKSPACE_BOUNDS : WORKSPACE_BOUNDS;
   }
 
   getRestPositions() {
+    if (this.activeStation === 'sandwich') {
+      return {
+        left: new THREE.Vector3(-0.66, WALL_SHELF_Y + 0.24, 0.18),
+        right: new THREE.Vector3(-0.66, WALL_SHELF_Y + 0.24, -0.18),
+      };
+    }
     return {
       left: new THREE.Vector3(-0.25, TABLE_TOP_Y + 0.28, 0.22),
       right: new THREE.Vector3(0.25, TABLE_TOP_Y + 0.28, 0.22),
     };
+  }
+
+  focusStation(station = 'table') {
+    this.activeStation = station === 'sandwich' ? 'sandwich' : 'table';
+    if (this.activeStation === 'sandwich') {
+      this.camera.position.set(0.18, WALL_SHELF_Y + 0.56, 0.02);
+      this.controls.target.set(-0.88, WALL_SHELF_Y + 0.08, 0.0);
+    } else {
+      this.camera.position.copy(this.defaultCamPos);
+      this.controls.target.copy(this.defaultCamTarget);
+    }
+    this.controls.update();
+    return this.activeStation;
   }
 
   setActive(active) {
@@ -189,8 +225,8 @@ export class SceneWorld {
       0.04,
       30
     );
-    this.defaultCamPos = new THREE.Vector3(0, 1.66, 1.44);
-    this.defaultCamTarget = new THREE.Vector3(0, 0.88, 0.0);
+    this.defaultCamPos = new THREE.Vector3(0.10, 1.72, 1.66);
+    this.defaultCamTarget = new THREE.Vector3(-0.10, 0.90, 0.0);
     this.camera.position.copy(this.defaultCamPos);
 
     this.controls = new OrbitControls(this.camera, this.canvas);
@@ -351,10 +387,78 @@ export class SceneWorld {
   }
 
   _buildSandwichKitchen() {
-    // Center Maple Cutting Board (physical collider + visual board)
+    // Left Studio Wall (x = -1.24, facing +X into the room so Sandwich Station is visibly built onto the Left Wall!)
+    const wallMat = new THREE.MeshStandardMaterial({ color: '#182234', roughness: 0.78, metalness: 0.14 });
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.5, 2.8), wallMat);
+    leftWall.position.set(LEFT_WALL_X - 0.04, 1.25, 0);
+    leftWall.receiveShadow = true;
+    this.scene.add(leftWall);
+
+    // Wall-mounted illuminated "SANDWICH KITCHEN" menu sign above the Left Wall counter
+    const signCanvas = document.createElement('canvas');
+    signCanvas.width = 512; signCanvas.height = 128;
+    const sctx = signCanvas.getContext('2d');
+    sctx.fillStyle = '#090f1d';
+    sctx.fillRect(0, 0, 512, 128);
+    sctx.strokeStyle = '#34d399';
+    sctx.lineWidth = 8;
+    sctx.strokeRect(6, 6, 500, 116);
+    sctx.fillStyle = '#34d399';
+    sctx.font = '800 36px "SF Mono", Menlo, monospace';
+    sctx.textAlign = 'center';
+    sctx.fillText('LEFT-WALL SANDWICH BAR', 256, 54);
+    sctx.fillStyle = '#e2e8f0';
+    sctx.font = '600 22px -apple-system, sans-serif';
+    sctx.fillText('STACK INGREDIENTS ON CUTTING BOARD', 256, 96);
+    const signTex = new THREE.CanvasTexture(signCanvas);
+    signTex.colorSpace = THREE.SRGBColorSpace;
+    const signBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(0.03, 0.24, 0.92),
+      new THREE.MeshBasicMaterial({ map: signTex })
+    );
+    signBoard.position.set(LEFT_WALL_X + 0.02, WALL_SHELF_Y + 0.56, 0);
+    this.scene.add(signBoard);
+
+    const wallLight = new THREE.PointLight('#fef3c7', 1.4, 2.2);
+    wallLight.position.set(LEFT_WALL_X + 0.35, WALL_SHELF_Y + 0.50, 0);
+    this.scene.add(wallLight);
+
+    // Wall-Mounted Counter Shelf jutting out from the Left Wall (solid cannon-es collider!)
+    const shelfW = 0.44;
+    const shelfD = 1.06;
+    const shelfH = 0.036;
+    const shelfX = LEFT_WALL_X + shelfW * 0.5;
+    const shelfMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(shelfW, shelfH, shelfD),
+      new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.45, metalness: 0.55 })
+    );
+    shelfMesh.position.set(shelfX, WALL_SHELF_Y - shelfH * 0.5, 0);
+    shelfMesh.castShadow = true;
+    shelfMesh.receiveShadow = true;
+    this.scene.add(shelfMesh);
+
+    // Support brackets under the Left Wall counter
+    const brkMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.4, metalness: 0.8 });
+    for (const bz of [-0.40, 0.40]) {
+      const brk = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.04, 0.04), brkMat);
+      brk.position.set(LEFT_WALL_X + 0.18, WALL_SHELF_Y - 0.12, bz);
+      brk.rotation.z = 0.45;
+      this.scene.add(brk);
+    }
+
+    this.world.addBody(
+      new CANNON.Body({
+        mass: 0,
+        material: this.tableMat,
+        shape: new CANNON.Box(new CANNON.Vec3(shelfW * 0.5, shelfH * 0.5, shelfD * 0.5)),
+        position: new CANNON.Vec3(shelfX, WALL_SHELF_Y - shelfH * 0.5, 0),
+      })
+    );
+
+    // Center Maple Cutting Board mounted on the Left Wall Counter!
     const boardMat = new THREE.MeshStandardMaterial({ color: '#c89b6e', roughness: 0.52, metalness: 0.05 });
     const boardMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(BOARD_HALF_W * 2, 0.024, BOARD_HALF_D * 2),
+      new THREE.BoxGeometry(BOARD_HALF_W * 2, 0.022, BOARD_HALF_D * 2),
       boardMat
     );
     boardMesh.position.copy(BOARD_POS);
@@ -363,27 +467,27 @@ export class SceneWorld {
     this.scene.add(boardMesh);
 
     this.boardGlowRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.105, 0.125, 40),
+      new THREE.RingGeometry(0.095, 0.115, 40),
       new THREE.MeshBasicMaterial({ color: '#34d399', transparent: true, opacity: 0.55, side: THREE.DoubleSide })
     );
     this.boardGlowRing.rotation.x = -Math.PI / 2;
-    this.boardGlowRing.position.set(BOARD_POS.x, BOARD_POS.y + 0.013, BOARD_POS.z);
+    this.boardGlowRing.position.set(BOARD_POS.x, BOARD_POS.y + 0.012, BOARD_POS.z);
     this.scene.add(this.boardGlowRing);
 
     this.world.addBody(
       new CANNON.Body({
         mass: 0,
         material: this.tableMat,
-        shape: new CANNON.Box(new CANNON.Vec3(BOARD_HALF_W, 0.012, BOARD_HALF_D)),
+        shape: new CANNON.Box(new CANNON.Vec3(BOARD_HALF_W, 0.011, BOARD_HALF_D)),
         position: new CANNON.Vec3(BOARD_POS.x, BOARD_POS.y, BOARD_POS.z),
       })
     );
 
-    // Left & Right Stainless Prep Trays
+    // Front & Back Stainless Prep Trays on the Left Wall Counter
     const trayMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.32, metalness: 0.78 });
-    for (const tx of [-0.47, 0.47]) {
-      const tray = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.012, 0.58), trayMat);
-      tray.position.set(tx, TABLE_TOP_Y + 0.006, -0.02);
+    for (const tz of [-0.33, 0.33]) {
+      const tray = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.010, 0.28), trayMat);
+      tray.position.set(BOARD_POS.x, WALL_SHELF_Y + 0.005, tz);
       tray.receiveShadow = true;
       this.scene.add(tray);
     }
@@ -463,7 +567,7 @@ export class SceneWorld {
 
   spawnIngredient(kind, x, z) {
     const { mesh, halfExt, size } = this._createIngredientMesh(kind);
-    const y = TABLE_TOP_Y + halfExt[1] + 0.022;
+    const y = WALL_SHELF_Y + halfExt[1] + 0.020;
     mesh.position.set(x, y, z);
     mesh.traverse((o) => {
       if (o.isMesh) {
@@ -507,22 +611,28 @@ export class SceneWorld {
     return item;
   }
 
+  _spawnSandwichIngredients() {
+    this.spawnIngredient('bread_bottom', -0.96,  0.26);
+    this.spawnIngredient('lettuce',      -0.80,  0.26);
+    this.spawnIngredient('tomato',       -0.88,  0.40);
+    this.spawnIngredient('cheese',       -0.96, -0.26);
+    this.spawnIngredient('patty',        -0.80, -0.26);
+    this.spawnIngredient('bread_top',    -0.88, -0.40);
+  }
+
   resetSandwich() {
     for (const handId of Array.from(this.grasps.keys())) {
       this.releaseGrasp(handId, false);
     }
-    // Remove all existing objects and respawn the fresh 6-ingredient Sandwich Prep Station!
-    while (this.cubes.length > 0) {
-      const obj = this.cubes.pop();
-      this.scene.remove(obj.mesh);
-      this.world.removeBody(obj.body);
+    // Remove only sandwich ingredients (preserving table cubes!) and respawn them on the Left Wall counter!
+    for (let i = this.cubes.length - 1; i >= 0; i--) {
+      if (this.cubes[i].isIngredient) {
+        const obj = this.cubes.splice(i, 1)[0];
+        this.scene.remove(obj.mesh);
+        this.world.removeBody(obj.body);
+      }
     }
-    this.spawnIngredient('bread_bottom', -0.47,  0.17);
-    this.spawnIngredient('lettuce',      -0.47, -0.02);
-    this.spawnIngredient('tomato',       -0.47, -0.20);
-    this.spawnIngredient('cheese',        0.47,  0.17);
-    this.spawnIngredient('patty',         0.47, -0.02);
-    this.spawnIngredient('bread_top',     0.47, -0.20);
+    this._spawnSandwichIngredients();
     this.orderComplete = false;
     this.completedLayers = [];
   }
@@ -589,19 +699,27 @@ export class SceneWorld {
   }
 
   /**
-   * Pinch-to-Orbit Camera (Camera Mode in Sandbox):
-   *   - Single-hand open-air pinch (thumb+index > 0.78 while NOT holding an item) orbits camera smoothly!
-   *   - Dual-hand open-air pinch pulls/pushes zoom distance smoothly!
+   * Pinch-to-Orbit Camera (STRICTLY Thumb + Index Finger ONLY!):
+   *   - Single-hand open-air Thumb+Index pinch (pinch > 0.78 while Middle, Ring & Pinky remain extended < 0.42)
+   *     smoothly orbits the 3D camera around the active station!
+   *   - Dual-hand Thumb+Index pinch pulls/pushes zoom distance smoothly!
+   *   - Closed fists or middle/ring/pinky grabs NEVER trigger orbit!
    */
   updatePinchOrbit(tracked, leftGrabbing, rightGrabbing) {
     if (!this.pinchOrbitEnabled || !tracked) {
       this._orbitPinchActive = false;
       return false;
     }
+    const isThumbIndexPinchOnly = (h, grabbing) => {
+      if (!h || !h.detected || grabbing) return false;
+      const c = h.curls || [0, 0, 0, 0, 0];
+      return h.pinch > 0.78 && c[2] < 0.42 && c[3] < 0.42 && c[4] < 0.42;
+    };
+
     const L = tracked.left;
     const R = tracked.right;
-    const pinL = L.detected && !leftGrabbing && L.pinch > 0.76 && L.grip < 0.78;
-    const pinR = R.detected && !rightGrabbing && R.pinch > 0.76 && R.grip < 0.78;
+    const pinL = isThumbIndexPinchOnly(L, leftGrabbing);
+    const pinR = isThumbIndexPinchOnly(R, rightGrabbing);
 
     if (!pinL && !pinR) {
       this._orbitPinchActive = false;
@@ -705,7 +823,33 @@ export class SceneWorld {
   }
 
   resetCubes() {
-    this.resetSandwich();
+    for (const handId of Array.from(this.grasps.keys())) {
+      this.releaseGrasp(handId, false);
+    }
+    // Remove extra cubes, keep hero cube '01' centered on the wooden table & leave Left-Wall Sandwich intact!
+    let keptHero = false;
+    for (let i = this.cubes.length - 1; i >= 0; i--) {
+      if (this.cubes[i].isIngredient) continue;
+      if (!keptHero) {
+        keptHero = true;
+        const hero = this.cubes[i];
+        hero.body.type = CANNON.Body.DYNAMIC;
+        hero.body.mass = 0.45;
+        hero.body.updateMassProperties();
+        hero.body.position.set(0, TABLE_TOP_Y + hero.size / 2 + 0.06, 0.02);
+        hero.body.velocity.set(0, 0, 0);
+        hero.body.angularVelocity.set(0, 0, 0);
+        hero.body.quaternion.set(0, 0, 0, 1);
+        hero.grabbedBy = null;
+      } else {
+        const extra = this.cubes.splice(i, 1)[0];
+        this.scene.remove(extra.mesh);
+        this.world.removeBody(extra.body);
+      }
+    }
+    if (!keptHero) {
+      this.spawnCube({ x: 0, y: TABLE_TOP_Y + 0.14, z: 0.02, accent: '#38bdf8', label: '01' });
+    }
   }
 
   recenterCamera() {

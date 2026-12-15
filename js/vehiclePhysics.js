@@ -142,6 +142,8 @@ export class VehiclePhysics {
     this.gearIndex = 2;
     this.engineRpm = 900;
     this.boostPsi = 0;
+    this.nosFuel = 1.0; // Recharging Nitrous Oxide tank (0..1)
+    this.nosActive = false;
 
     // 8 rigid chassis body collision corners (4 roof + 4 bumper)
     this.bodyCorners = [
@@ -178,6 +180,7 @@ export class VehiclePhysics {
       prevCompression: 0.105,
       normalLoad: 0,
       grounded: true,
+      detached: false,
       slipRatio: 0,
       slipAngleDeg: 0,
       contactPoint: new THREE.Vector3(),
@@ -200,7 +203,7 @@ export class VehiclePhysics {
     this.wallHitTimer = 0;
     this.effectiveComY = 0;
     this.lastImpactEvent = null; // { dv, impulseNs, carPos, carVel }
-    this.crashThresholdDv = 9.0; // High-impulse threshold J_crash / m (~20 MPH sudden impact)
+    this.crashThresholdDv = 7.5; // High-impulse threshold J_crash / m (~17 MPH sudden collision detaches parts!)
     this._airborneActive = false;
     this._jumpStartPos = new THREE.Vector3();
     this._jumpStartY = 0;
@@ -297,6 +300,8 @@ export class VehiclePhysics {
     this.gearIndex = 2;
     this.engineRpm = 900;
     this.boostPsi = 0;
+    this.nosFuel = 1.0;
+    this.nosActive = false;
     this.speedMps = 0;
     this.forwardSpeedMps = 0;
     this.onLoop = false;
@@ -312,6 +317,7 @@ export class VehiclePhysics {
       w.prevCompression = 0.105;
       w.normalLoad = this.nominalLoad;
       w.grounded = true;
+      w.detached = false;
       w.hubLocalY = this.mountY - (this.restLen - 0.105);
       w.muSurf = surf.mu;
       w.muTotal = surf.mu * this.customs.tireGripMult;
@@ -425,7 +431,12 @@ export class VehiclePhysics {
     }
   }
 
-  stepSubstep(dt, { flRad = 0, frRad = 0, throttle = 0, brake = 0, handbrake = false }) {
+  applyBoostImpulse(boostMps) {
+    const chassisFwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.quaternion).normalize();
+    this.velocity.addScaledVector(chassisFwd, boostMps);
+  }
+
+  stepSubstep(dt, { flRad = 0, frRad = 0, throttle = 0, brake = 0, handbrake = false, nos = false }) {
     this.wheels[0].steerRad = flRad;
     this.wheels[1].steerRad = frRad;
     this.wheels[2].steerRad = 0;
@@ -487,6 +498,16 @@ export class VehiclePhysics {
 
     for (let i = 0; i < 4; i++) {
       const w = this.wheels[i];
+      if (w.detached) {
+        w.grounded = false;
+        w.prevCompression = w.compression;
+        w.compression = 0;
+        w.hubLocalY = this.mountY - this.restLen;
+        w._rawSuspForce = 0;
+        w.normalLoad = 0;
+        w.omega = 0;
+        continue;
+      }
       const worldMount = w.localMount.clone().applyQuaternion(this.quaternion).add(this.position);
       const hit = this.facility.sampleWheelContact(worldMount, chassisUp, chassisDown, maxRay, this.restLen);
       w.muSurf = hit.mu;
@@ -574,6 +595,17 @@ export class VehiclePhysics {
     // === FORCE & TORQUE ACCUMULATION ===
     this._forceNet.set(0, -9.81 * this.mass, 0);
     this._torqueNet.set(0, 0, 0);
+
+    // Nitrous Oxide Thrust Boost (Hold Shift!): clean longitudinal thrust + recharging tank!
+    if (nos && this.nosFuel > 0.02 && !this.isFlipped && this.driveMode !== 'P') {
+      this.nosActive = true;
+      this.nosFuel = Math.max(0, this.nosFuel - 0.26 * dt);
+      const nosThrust = 14.5 * this.mass;
+      this._forceNet.addScaledVector(chassisFwd, nosThrust);
+    } else {
+      this.nosActive = false;
+      this.nosFuel = Math.min(1.0, this.nosFuel + 0.14 * dt);
+    }
 
     const speedSq = this.velocity.lengthSq();
     if (speedSq > 0.01) {

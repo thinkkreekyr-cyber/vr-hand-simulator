@@ -107,9 +107,10 @@
 
     <!-- Context-Aware Actions -->
     <div id="actions-workbench" class="top-actions">
-      <button id="btn-reset-cube" class="action-btn" title="Reset sandwich ingredients onto prep trays (R)">Reset Kitchen</button>
+      <button id="btn-sandwich-station" class="action-btn" title="Turn camera to the Left-Wall Sandwich Kitchen (or back to Table Cube)">Sandwich Wall</button>
+      <button id="btn-reset-cube" class="action-btn" title="Reset cube onto center table (R)">Reset Cube</button>
       <button id="btn-add-cube" class="action-btn" title="Spawn an extra physics cube">+ Cube</button>
-      <button id="btn-recenter-view" class="action-btn" title="Recenter 3D camera">Recenter</button>
+      <button id="btn-recenter-view" class="action-btn" title="Recenter 3D camera onto Table Cube">Recenter</button>
     </div>
 
     <div id="actions-driving" class="top-actions hidden">
@@ -181,7 +182,7 @@
           </label>
           <label class="toggle-row">
             <input id="chk-pinch-orbit" type="checkbox" checked />
-            <span>Pinch-to-Orbit Cam</span>
+            <span>Thumb+Index Orbit</span>
           </label>
           <label class="toggle-row">
             <input id="chk-invert-depth" type="checkbox" />
@@ -636,14 +637,14 @@
     </div>
   </aside>
 
-  <!-- Sandbox Sandwich-Making Mini-Game Order Card (Mode 1 Only) -->
-  <aside id="sandwich-order-card" class="sandwich-card" aria-label="Sandwich Kitchen Order Ticket">
+  <!-- Left-Wall Sandwich-Making Mini-Game Ticket (Mode 1 Sandbox; hidden until focused on Left Wall or toggled!) -->
+  <aside id="sandwich-order-card" class="sandwich-card hidden" aria-label="Left-Wall Sandwich Kitchen Order Ticket">
     <div class="sandwich-head">
-      <span class="sandwich-badge">SANDWICH KITCHEN</span>
+      <span class="sandwich-badge">LEFT-WALL SANDWICH</span>
       <span id="sandwich-served-count" class="served-pill">Served: 0</span>
     </div>
     <h3 id="sandwich-order-title">Order: Classic Club</h3>
-    <p class="sandwich-hint">Grab ingredients with 5 fingers &amp; stack bottom-to-top on the center wooden cutting board. Pinch open air to orbit camera!</p>
+    <p class="sandwich-hint">Grab ingredients on the Left Wall counter &amp; stack bottom-to-top on the wooden cutting board. Thumb+Index pinch open air to orbit!</p>
     <ul id="sandwich-layer-list" class="sandwich-list"></ul>
     <div class="btn-row" style="margin-top:4px;">
       <button id="btn-serve-sandwich" class="primary-btn" disabled>Serve &amp; Next Order</button>
@@ -682,6 +683,14 @@
             <code id="hud-boost-val">0.0 PSI / 0.00 BAR</code>
           </div>
           <div class="boost-track"><div id="hud-boost-fill" class="boost-fill"></div></div>
+        </div>
+
+        <div class="boost-box">
+          <div class="boost-head">
+            <span>NOS (SHIFT)</span>
+            <code id="hud-nos-val">100% · 0 PTS</code>
+          </div>
+          <div class="boost-track"><div id="hud-nos-fill" class="nos-fill"></div></div>
         </div>
       </div>
     </div>

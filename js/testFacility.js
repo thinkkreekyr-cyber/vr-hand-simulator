@@ -26,7 +26,7 @@ export const FACILITY_HALF_SIZE = 2800;
 export const DISTRICT_SPAWNS = {
   hub:       { label: 'Central Hub & Loops', x: 0,     z: 135,   yaw: 0 },
   speedway:  { label: '4km Superspeedway',   x: 1200,  z: 282,   yaw: -Math.PI / 2 },
-  touge:     { label: 'North Mountain Touge',x: 0,     z: -560,  yaw: 0 },
+  touge:     { label: 'North Mountain Touge',x: 0,     z: -512,  yaw: 0 },
   friction:  { label: '8-Friction Complex',  x: -367,  z: 270,   yaw: 0 },
   supergrip: { label: 'μ=10.00 Super-Grip',  x: -540,  z: 250,   yaw: 0 },
   jumps:     { label: 'Mega-Jumps & Moguls', x: -730,  z: 260,   yaw: 0 },
@@ -273,6 +273,10 @@ export class TestFacility {
     this.cones = [];
     this.speedTraps = [];
     this.flags = [];
+    this.boostPads = [];
+    this.stuntRings = [];
+    this.bowlingPins = [];
+    this.rampGuardrails = []; // { xMin, xMax, zMin, zMax, minY } for solid physical ramp guardrails!
     this._flagPhase = 0;
 
     // === A. CENTRAL HUB BIDIRECTIONAL LOOP-DE-LOOPS (μ = 1.00, 14m WIDE DECKS, SYMMETRIC -0.05m CLOTHOIDS) ===
@@ -471,35 +475,55 @@ export class TestFacility {
     return 0;
   }
 
-  _evalTougeHeight(x, z) {
+  /**
+   * Evaluates elevated North Touge / Canyon Bridge / Summit Plaza / Runaway Escape Ramp deck height
+   * strictly inside the actual paved deck footprint (ZERO invisible ground-level side cliffs!).
+   */
+  _evalElevatedTougeDeck(x, z) {
     const tg = this.touge;
-    if (z > tg.zStart || z < tg.zSummit - tg.summitR - 20) return 0.0;
+    if (z > tg.zStart || z < tg.zSummit - tg.summitR - 4) return null;
 
-    // Summit Turnaround Plaza (flat at y = 56m)
+    // 1. Summit Turnaround Plaza (flat at y = 56m)
     const dSum = Math.hypot(x, z - tg.zSummit);
-    if (dSum <= tg.summitR + 14) {
-      const blend = dSum <= tg.summitR ? 1.0 : Math.max(0, 1 - (dSum - tg.summitR) / 14);
-      return tg.summitY * blend;
+    if (dSum <= tg.summitR + 1.5) {
+      return { height: tg.summitY, mu: 1.00, crr: 0.013, zone: 'MOUNTAIN SUMMIT PLAZA', cx: 0, halfW: tg.summitR };
     }
 
-    // Runaway Truck Escape Ramps (uphill gravel arrestor beds off downhill zones)
+    // 2. Runaway Truck Escape Ramps (uphill gravel arrestor beds)
     for (const er of tg.escapeRamps) {
-      if (Math.abs(x - er.cx) <= er.halfW && z <= er.zEnd && z >= er.zStart) {
-        const s = (er.zEnd - z) / (er.zEnd - er.zStart); // climbs uphill as you enter
-        return this._tougeBaseY(er.zEnd) + er.height * (0.65 * s + 0.35 * s * s);
+      if (Math.abs(x - er.cx) <= er.halfW + 0.5 && z <= er.zEnd && z >= er.zStart) {
+        const s = (er.zEnd - z) / (er.zEnd - er.zStart);
+        const h = this._tougeBaseY(er.zEnd) + er.height * (0.65 * s + 0.35 * s * s);
+        return { height: h, mu: er.mu, crr: er.crr, zone: er.name, cx: er.cx, halfW: er.halfW };
       }
     }
 
+    // 3. Elevated Mountain Touge Viaduct & Canyon Suspension Bridge (strictly inside 24m paved deck!)
     const cx = this._tougeCenterX(z);
-    const halfRoad = 12.5;
-    const dx = Math.abs(x - cx);
-    if (dx > halfRoad + 16) return 0.0;
+    const halfRoad = 12.2;
+    if (Math.abs(x - cx) <= halfRoad) {
+      const baseY = this._tougeBaseY(z);
+      const bank = ((x - cx) / halfRoad) * (cx !== 0 ? Math.sign(cx) * 0.45 : 0);
+      const isBridge = z <= tg.zBridgeStart && z >= tg.zBridgeEnd;
+      return {
+        height: Math.max(0, baseY + bank),
+        mu: 1.00,
+        crr: 0.013,
+        zone: isBridge ? 'CANYON SUSPENSION BRIDGE' : 'MOUNTAIN TOUGE PASS',
+        cx,
+        halfW: halfRoad,
+      };
+    }
+    return null;
+  }
 
-    const baseY = this._tougeBaseY(z);
-    // Subtle inside-apex banking on switchback curves!
-    const bank = dx <= halfRoad ? ((x - cx) / halfRoad) * (cx !== 0 ? Math.sign(cx) * 0.45 : 0) : 0;
-    const lateralBlend = dx <= halfRoad ? 1.0 : Math.max(0, 1 - (dx - halfRoad) / 16);
-    return Math.max(0, (baseY + bank) * lateralBlend);
+  _evalTougeHeight(x, z) {
+    // Ground-level heightfield ONLY includes the smooth entry ramp (z ∈ [-520, -610] where y < 3.0m)!
+    // Everything higher is resolved cleanly via multi-level elevated deck contact so ground below is 100% open!
+    if (z > this.touge.zStart || z < -610) return 0.0;
+    const deck = this._evalElevatedTougeDeck(x, z);
+    if (!deck || deck.height > 3.2) return 0.0;
+    return deck.height;
   }
 
   _tougeBaseY(z) {
@@ -788,6 +812,39 @@ export class TestFacility {
       }
     }
 
+    // 2B. Elevated North Mountain Touge Viaduct, Canyon Suspension Bridge, Summit Plaza & Escape Ramps!
+    //     Active ONLY when car is riding near/above the elevated deck -> ZERO invisible walls on open ground below!
+    if (chassisUp.y > 0.22 && worldMount.z <= this.touge.zStart) {
+      const probe = worldMount.clone().addScaledVector(chassisDown, restLen);
+      const tDeck = this._evalElevatedTougeDeck(probe.x, probe.z);
+      if (tDeck && worldMount.y >= tDeck.height - 2.2) {
+        const eps = 0.25;
+        const dXp = this._evalElevatedTougeDeck(probe.x + eps, probe.z);
+        const dXm = this._evalElevatedTougeDeck(probe.x - eps, probe.z);
+        const dZp = this._evalElevatedTougeDeck(probe.x, probe.z + eps);
+        const dZm = this._evalElevatedTougeDeck(probe.x, probe.z - eps);
+        const dhdx = dXp && dXm ? (dXp.height - dXm.height) / (2 * eps) : 0;
+        const dhdz = dZp && dZm ? (dZp.height - dZm.height) / (2 * eps) : 0;
+        const nDeck = new THREE.Vector3(-dhdx, 1.0, -dhdz).normalize();
+        const align = chassisUp.dot(nDeck);
+        if (align > 0.22) {
+          const dist = (worldMount.y - tDeck.height) / align;
+          if (dist <= maxRay && dist >= -1.2 && (!best || dist < best.dist)) {
+            best = {
+              hit: true,
+              dist: Math.max(0.02, dist),
+              contactPoint: new THREE.Vector3(probe.x, tDeck.height, probe.z),
+              normal: nDeck,
+              mu: tDeck.mu,
+              crr: tDeck.crr,
+              zone: tDeck.zone,
+              isLoop: false,
+            };
+          }
+        }
+      }
+    }
+
     // 3. Ground / Speedway / Touge / Ramps / 8-Friction Lanes
     if (chassisUp.y > 0.22) {
       const probe = worldMount.clone().addScaledVector(chassisDown, restLen);
@@ -866,17 +923,60 @@ export class TestFacility {
         }
       }
 
-      // Solid Exterior Shell (never ghost!)
-      if (position.y > 2.0 && m.th > 0.35 && m.th < Math.PI * 2 - 0.35 && m.radial > lp.radius + 0.6 && m.radial < lp.radius + 2.2 && chassisUp.dot(inwardN) <= -0.1) {
+      // Solid Exterior Shell (ZERO passive areas AND ZERO ground-level invisible barriers underneath!)
+      // Strictly active only when car physically touches the actual 3D loop deck height (|y - deckY| <= 1.45m)!
+      const deckY = m.cy - Math.cos(m.th) * lp.radius;
+      if (
+        m.th > 0.16 &&
+        m.th < Math.PI * 2 - 0.16 &&
+        m.radial > lp.radius + 0.30 &&
+        m.radial < lp.radius + 2.6 &&
+        Math.abs(position.y - deckY) <= 1.45
+      ) {
         const outwardN = inwardN.clone().negate();
-        const push = (lp.radius + 2.2) - m.radial;
+        const push = (lp.radius + 2.6) - m.radial;
         position.addScaledVector(outwardN, push);
         const vn = velocity.dot(outwardN);
         if (vn < 0) {
           maxImpactDv = Math.max(maxImpactDv, -vn);
-          velocity.addScaledVector(outwardN, -1.20 * vn);
+          velocity.addScaledVector(outwardN, -1.24 * vn);
           angularVelocity.multiplyScalar(0.75);
           hitWall = true;
+        }
+      }
+    }
+
+    // 1B. Solid Ramp & Elevated Road Side Guardrails (prevents sliding off the sides of ramps & viaducts!)
+    for (const gr of this.rampGuardrails) {
+      if (position.z < gr.zMin || position.z > gr.zMax) continue;
+      if (position.y < gr.minY || position.y > gr.maxY) continue;
+      const halfSpan = gr.halfW - 1.15;
+      const dx = position.x - gr.cx;
+      if (Math.abs(dx) > halfSpan && Math.abs(dx) < gr.halfW + 1.4) {
+        const sign = Math.sign(dx);
+        position.x = gr.cx + sign * halfSpan;
+        if (velocity.x * sign > 0) {
+          maxImpactDv = Math.max(maxImpactDv, Math.abs(velocity.x));
+          velocity.x *= -0.25;
+          hitWall = true;
+        }
+      }
+    }
+
+    // Elevated Touge / Canyon Bridge side guardrails (when riding on the elevated mountain road!)
+    if (position.z <= this.touge.zStart && position.z >= this.touge.zSummit + 40) {
+      const tDeck = this._evalElevatedTougeDeck(position.x, position.z);
+      if (tDeck && Math.abs(position.y - tDeck.height) < 2.2) {
+        const halfSpan = tDeck.halfW - 1.2;
+        const dx = position.x - tDeck.cx;
+        if (Math.abs(dx) > halfSpan) {
+          const sign = Math.sign(dx);
+          position.x = tDeck.cx + sign * halfSpan;
+          if (velocity.x * sign > 0) {
+            maxImpactDv = Math.max(maxImpactDv, Math.abs(velocity.x));
+            velocity.x *= -0.25;
+            hitWall = true;
+          }
         }
       }
     }
@@ -968,7 +1068,81 @@ export class TestFacility {
       f.rotation.z = Math.cos(this._flagPhase * 1.4 + i * 0.5) * 0.08;
     }
 
-    return { triggeredTrap, lapEvent };
+    // 4. Interactive Speed-Boost Pads (instant exhilarating speed burst!)
+    let boostTriggered = null;
+    for (const bp of this.boostPads) {
+      if (bp.cooldown > 0) bp.cooldown = Math.max(0, bp.cooldown - dt);
+      bp.glowMat.opacity = 0.55 + 0.35 * Math.sin(this._flagPhase * 2.2);
+      if (
+        bp.cooldown <= 0 &&
+        Math.abs(carPos.x - bp.x) <= bp.halfW &&
+        Math.abs(carPos.z - bp.z) <= bp.halfD &&
+        Math.abs(carPos.y - bp.y) <= 2.4
+      ) {
+        bp.cooldown = 2.2;
+        boostTriggered = { name: bp.name, boostMps: bp.boostMps };
+      }
+    }
+
+    // 5. Giant Floating Stunt Score Rings (fly through for +500 PTS!)
+    let ringTriggered = null;
+    for (const ring of this.stuntRings) {
+      ring.mesh.rotation.z += dt * 1.2;
+      if (ring.cooldown > 0) ring.cooldown = Math.max(0, ring.cooldown - dt);
+      if (ring.cooldown <= 0 && carPos.distanceTo(ring.pos) < ring.radius + 1.8) {
+        ring.cooldown = 6.0;
+        ring.pulse = 1.0;
+        ringTriggered = { name: ring.name, points: 500 };
+      }
+      if (ring.pulse > 0) {
+        ring.pulse = Math.max(0, ring.pulse - dt * 2.5);
+        ring.mesh.scale.setScalar(1.0 + ring.pulse * 0.38);
+      }
+    }
+
+    // 6. Giant 3.6m Physics Bowling Pins (plow through for STRIKE!)
+    let pinsKnockedNow = 0;
+    let totalKnockedGroup = 0;
+    for (const pin of this.bowlingPins) {
+      const dx = pin.mesh.position.x - carPos.x;
+      const dz = pin.mesh.position.z - carPos.z;
+      const dy = pin.mesh.position.y - carPos.y;
+      if (dx * dx + dz * dz < 4.8 && Math.abs(dy) < 2.6) {
+        if (!pin.knocked) pinsKnockedNow += 1;
+        const dist = Math.max(0.3, Math.hypot(dx, dz));
+        const kick = Math.max(10, carVel.length() * 1.25);
+        pin.vel.set((dx / dist) * kick + carVel.x * 0.5, 4.5 + Math.random() * 3.5, (dz / dist) * kick + carVel.z * 0.5);
+        pin.angVel.set((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 10);
+        pin.knocked = true;
+        pin.resetTimer = 8.0;
+      }
+      if (pin.knocked) {
+        totalKnockedGroup += 1;
+        pin.vel.y -= 9.81 * dt;
+        pin.mesh.position.addScaledVector(pin.vel, dt);
+        pin.mesh.rotation.x += pin.angVel.x * dt;
+        pin.mesh.rotation.y += pin.angVel.y * dt;
+        pin.mesh.rotation.z += pin.angVel.z * dt;
+        const gY = this._heightOnly(pin.mesh.position.x, pin.mesh.position.z) + 0.5;
+        if (pin.mesh.position.y < gY) {
+          pin.mesh.position.y = gY;
+          pin.vel.y = Math.abs(pin.vel.y) * 0.32;
+          pin.vel.x *= Math.exp(-3.2 * dt);
+          pin.vel.z *= Math.exp(-3.2 * dt);
+          pin.angVel.multiplyScalar(Math.exp(-3.5 * dt));
+        }
+        pin.resetTimer -= dt;
+        if (pin.resetTimer <= 0 && pin.home.distanceTo(carPos) > 10.0) {
+          pin.mesh.position.copy(pin.home);
+          pin.mesh.rotation.set(0, 0, 0);
+          pin.vel.set(0, 0, 0);
+          pin.angVel.set(0, 0, 0);
+          pin.knocked = false;
+        }
+      }
+    }
+
+    return { triggeredTrap, lapEvent, boostTriggered, ringTriggered, pinsKnockedNow, totalKnockedPins: totalKnockedGroup };
   }
 
   _paintSpeedTrapBoard(trap, mph, kmh) {
@@ -1043,6 +1217,138 @@ export class TestFacility {
     this._buildSouthGymkhanaAndOverpassVisual();
     this._buildSpeedTrapsAndPerimeter();
     this._buildSlalomAndTestCones();
+    this._buildFunStuntElements();
+  }
+
+  /**
+   * Builds crisp dual-beam steel side guardrails (visual + solid physical rails) along any Z-aligned ramp!
+   */
+  _addRampGuardrails(cx, halfW, zMin, zMax, accentHex = '#f59e0b', evalHeightFn = null, registerPhysics = true) {
+    const hFn = evalHeightFn || ((x, z) => this._heightOnly(x, z));
+    const postMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.45, metalness: 0.75 });
+    const railMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.32, metalness: 0.80 });
+    const accentMat = new THREE.MeshBasicMaterial({ color: accentHex });
+
+    let maxH = 0;
+    const segs = Math.max(8, Math.round((zMax - zMin) / 4));
+    for (const side of [-1, 1]) {
+      const gx = cx + side * (halfW - 0.15);
+      const ptsLow = [];
+      const ptsHigh = [];
+      for (let i = 0; i <= segs; i++) {
+        const z = THREE.MathUtils.lerp(zMin, zMax, i / segs);
+        const y = hFn(gx, z);
+        if (y > maxH) maxH = y;
+        ptsLow.push(new THREE.Vector3(gx, y + 0.48, z));
+        ptsHigh.push(new THREE.Vector3(gx, y + 0.92, z));
+        if (i % 2 === 0) {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.02, 0.14), postMat);
+          post.position.set(gx, y + 0.50, z);
+          this.scene.add(post);
+        }
+      }
+      this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ptsLow), segs * 2, 0.085, 6, false), railMat));
+      this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ptsHigh), segs * 2, 0.07, 6, false), accentMat));
+    }
+
+    if (registerPhysics) {
+      this.rampGuardrails.push({ cx, halfW, zMin, zMax, minY: 0.45, maxY: maxH + 2.2 });
+    }
+  }
+
+  /** Builds Boost Pads, Giant Stunt Sky-Rings & Giant 3.6m Bowling Pin Pyramids for maximum fun! */
+  _buildFunStuntElements() {
+    // 1. Glowing Neon Speed-Boost Pads
+    const padSpecs = [
+      { name: 'LOOP #1 LAUNCH PAD',  x: 0,     z: 45,    halfW: 6, halfD: 11, boostMps: 22 },
+      { name: 'LOOP #2 HYPER BOOST', x: 18,    z: -210,  halfW: 6, halfD: 11, boostMps: 26 },
+      { name: '25° JUMP BOOSTER',    x: -730,  z: 225,   halfW: 7, halfD: 12, boostMps: 24 },
+      { name: '35° MEGA BOOSTER',    x: -800,  z: 225,   halfW: 7, halfD: 12, boostMps: 28 },
+      { name: 'SALT FLAT AFTERBURN', x: -1320, z: 1200,  halfW: 12, halfD: 16, boostMps: 30 },
+      { name: 'SPEEDWAY BACK BOOST', x: 1280,  z: -282,  halfW: 16, halfD: 10, boostMps: 24 },
+      { name: 'GYMKHANA LAUNCH',     x: 0,     z: 420,   halfW: 7, halfD: 11, boostMps: 20 },
+    ];
+    for (const ps of padSpecs) {
+      const y = this._heightOnly(ps.x, ps.z) + 0.065;
+      const glowMat = new THREE.MeshBasicMaterial({ color: '#00f5d4', transparent: true, opacity: 0.78, side: THREE.DoubleSide });
+      const base = new THREE.Mesh(new THREE.PlaneGeometry(ps.halfW * 2, ps.halfD * 2), glowMat);
+      base.rotation.x = -Math.PI / 2;
+      base.position.set(ps.x, y, ps.z);
+      const border = new THREE.Mesh(
+        new THREE.BoxGeometry(ps.halfW * 2 + 0.6, 0.14, ps.halfD * 2 + 0.6),
+        new THREE.MeshBasicMaterial({ color: '#fbbf24', wireframe: true })
+      );
+      border.position.set(ps.x, y + 0.06, ps.z);
+      this.scene.add(base, border);
+      this.boostPads.push({ ...ps, y, glowMat, cooldown: 0 });
+    }
+
+    // 2. Giant Floating Stunt Sky-Rings (+500 PTS when flown through!)
+    const ringSpecs = [
+      { name: 'LOOP #1 APEX RING',    pos: new THREE.Vector3(9, 46, -65),      radius: 7.5, color: '#38bdf8', rotY: 0 },
+      { name: 'LOOP #2 APEX RING',    pos: new THREE.Vector3(27, 76, -340),    radius: 8.5, color: '#fbbf24', rotY: 0 },
+      { name: '15° JUMP SKY RING',    pos: new THREE.Vector3(-660, 16, 118),   radius: 7.0, color: '#34d399', rotY: 0 },
+      { name: '25° JUMP SKY RING',    pos: new THREE.Vector3(-730, 26, 112),   radius: 7.5, color: '#38bdf8', rotY: 0 },
+      { name: '35° EXTREME SKY RING', pos: new THREE.Vector3(-800, 38, 102),   radius: 8.5, color: '#f59e0b', rotY: 0 },
+      { name: 'CANYON BRIDGE RING',   pos: new THREE.Vector3(0, 31, -1070),    radius: 7.0, color: '#f472b6', rotY: 0 },
+      { name: 'SALT FLAT MACH RING',  pos: new THREE.Vector3(-1320, 4.5, -500),radius: 8.0, color: '#38bdf8', rotY: 0 },
+      { name: 'SPEEDWAY TURN 2 RING', pos: new THREE.Vector3(1780 + 282, 9, 0),radius: 8.0, color: '#fbbf24', rotY: 0 },
+    ];
+    for (const rs of ringSpecs) {
+      const mesh = new THREE.Mesh(
+        new THREE.TorusGeometry(rs.radius, 0.42, 10, 36),
+        new THREE.MeshBasicMaterial({ color: rs.color })
+      );
+      mesh.position.copy(rs.pos);
+      mesh.rotation.y = rs.rotY;
+      this.scene.add(mesh);
+      this.stuntRings.push({ ...rs, mesh, cooldown: 0, pulse: 0 });
+    }
+
+    // 3. Giant 3.6m Physics Bowling Pin Pyramids (Hub & Gymkhana!)
+    const bodyMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.28, metalness: 0.08 });
+    const stripeMat = new THREE.MeshBasicMaterial({ color: '#ef4444' });
+    const makeBowlingPin = (x, z) => {
+      const g = new THREE.Group();
+      const belly = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.58, 2.2, 12), bodyMat);
+      belly.position.y = 1.1;
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.30, 0.9, 12), stripeMat);
+      neck.position.y = 2.55;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), bodyMat);
+      head.position.y = 3.25;
+      g.add(belly, neck, head);
+      const y = this._heightOnly(x, z);
+      g.position.set(x, y, z);
+      this.scene.add(g);
+      this.bowlingPins.push({
+        mesh: g, home: new THREE.Vector3(x, y, z), vel: new THREE.Vector3(), angVel: new THREE.Vector3(), knocked: false, resetTimer: 0,
+      });
+    };
+    for (const [bx, bz] of [[38, 42], [0, 495]]) {
+      for (let row = 0; row < 4; row++) {
+        for (let col = 0; col <= row; col++) {
+          const px = bx + (col - row * 0.5) * 2.2;
+          const pz = bz - row * 2.2;
+          makeBowlingPin(px, pz);
+        }
+      }
+    }
+  }
+
+  _addSupportColumn(x, z, topY, radius = 0.85, addCollider = false) {
+    if (topY < 0.7) return;
+    if (!this._colMat) {
+      this._colMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.72, metalness: 0.22 });
+      this._capMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.65, metalness: 0.35 });
+    }
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.88, radius, topY, 10), this._colMat);
+    shaft.position.set(x, topY * 0.5, z);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(radius * 2.5, 0.55, radius * 2.5), this._capMat);
+    cap.position.set(x, topY - 0.25, z);
+    this.scene.add(shaft, cap);
+    if (addCollider) {
+      this.staticBlocks.push({ cx: x, cz: z, hx: radius, hz: radius, h: topY });
+    }
   }
 
   _addFlatRoad(x, z, w, l, rotY = 0, y = 0.03, offset = -2, tex = null) {
@@ -1090,10 +1396,12 @@ export class TestFacility {
     hubRing.position.set(0, 0.04, 135);
     this.scene.add(hubRing);
 
-    // Central N-S Highway Spine (South Hub -> Loop #1 -> Loop #2 -> North Touge)
+    // Central N-S Highway Spine (South Hub -> Loop #1 -> Loop #2 -> Smooth Connector into North Touge!)
     this._addFlatRoad(0, 145, 20, 420, 0, 0.032, -2);        // z = -65 .. +355
     this._addFlatRoad(18, -202, 20, 275, 0, 0.032, -2);      // Connector Loop #1 North -> Loop #2 South
-    this._addFlatRoad(36, -430, 20, 180, 0, 0.032, -2);      // Loop #2 North -> Touge Artery
+    this._addFlatRoad(36, -420, 20, 160, 0, 0.032, -2);      // Loop #2 North Exit
+    // Smooth wide connector curving cleanly from Loop #2 North Exit (x=36, z=-455) to North Touge Base (x=0, z=-520)
+    this._addFlatRoad(18, -488, 22, 92, Math.atan2(36, 85), 0.028, -2);
     this._addFlatRoad(0, 860, 20, 1020, 0, 0.032, -2);       // South Artery -> Gymkhana & Cloverleaf
 
     // East & West Highway Arteries (y = 0.024 so zero Z-fighting with N-S at y = 0.032!)
@@ -1180,21 +1488,19 @@ export class TestFacility {
     buildClothoidApron(lp.entryX, cz + lp.clothoidLen, cz);               // South Mouth Clothoid
     buildClothoidApron(lp.entryX + lp.shiftX, cz - lp.clothoidLen, cz);   // North Mouth Clothoid
 
-    // External Support Trusses cleanly outside BOTH lanes
+    // External Support Columns to floor (y = 0) strictly outside BOTH 14m lanes — with solid colliders!
     const strutMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.45, metalness: 0.72 });
-    const minX = lp.entryX - lp.halfW - 2.2;
-    const maxX = lp.entryX + lp.shiftX + lp.halfW + 2.2;
-    for (const frac of [0.24, 0.50, 0.76]) {
+    const minX = lp.entryX - lp.halfW - 2.4;
+    const maxX = lp.entryX + lp.shiftX + lp.halfW + 2.4;
+    for (const frac of [0.16, 0.28, 0.42, 0.58, 0.72, 0.84]) {
       const th = frac * Math.PI * 2;
       const y = cy - Math.cos(th) * lp.radius;
       const z = cz - Math.sin(th) * lp.radius;
-      if (y > 3.5) {
+      if (y > 2.2) {
         for (const px of [minX, maxX]) {
-          const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.58, y, 8), strutMat);
-          pil.position.set(px, y * 0.5, z);
-          this.scene.add(pil);
+          this._addSupportColumn(px, z, y + 0.3, 0.7, true);
         }
-        const beam = new THREE.Mesh(new THREE.BoxGeometry(maxX - minX, 0.58, 0.58), strutMat);
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(maxX - minX, 0.62, 0.62), strutMat);
         beam.position.set((minX + maxX) * 0.5, y + 0.5, z);
         this.scene.add(beam);
       }
@@ -1319,8 +1625,32 @@ export class TestFacility {
       this.flags.push(cloth);
     }
 
-    // East Highway Elevation Crest visual strip connecting Central Hub -> Speedway
+    // Structural Stadium Support Columns down to y = 0 under the entire elevated 4.0 km Speedway Banking!
+    for (let is = 0; is < spineSegs; is += 3) {
+      const sp = sampleCapsulePoint(is / spineSegs);
+      for (const rCol of [sw.rInner + 24, sw.rOuter - 2]) {
+        const cx = sp.x + sp.nx * rCol;
+        const cz = sp.z + sp.nz * rCol;
+        const hCol = this._heightOnly(cx, cz);
+        if (hCol > 1.2) this._addSupportColumn(cx, cz, hCol, 1.05, false);
+      }
+    }
+
+    // East Highway Elevation Crest visual strip + twin support columns + side guardrails!
     this._buildHeightPatch(220, 620, -13, 13, 32, 8, '#232934', '#f59e0b');
+    const crestRailMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.8, roughness: 0.35 });
+    for (const gz of [-12.6, 12.6]) {
+      const pts = [];
+      for (let x = 220; x <= 620; x += 12) pts.push(new THREE.Vector3(x, this._heightOnly(x, 0) + 0.72, gz));
+      this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 64, 0.10, 6, false), crestRailMat));
+    }
+    for (let x = 260; x <= 580; x += 40) {
+      const hCrest = this._heightOnly(x, 0);
+      if (hCrest > 1.0) {
+        this._addSupportColumn(x, -9.5, hCrest, 0.85, false);
+        this._addSupportColumn(x, 9.5, hCrest, 0.85, false);
+      }
+    }
   }
 
   _buildNorthTougeVisual() {
@@ -1333,13 +1663,17 @@ export class TestFacility {
     const chevronMat = new THREE.MeshBasicMaterial({ color: '#f59e0b' });
     const postMat = new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.7, roughness: 0.4 });
 
+    const tougeLeftPts = [];
+    const tougeRightPts = [];
     for (let i = 0; i <= steps; i++) {
       const z = THREE.MathUtils.lerp(tg.zStart, tg.zSummit, i / steps);
       const cx = this._tougeCenterX(z);
-      const sL = this.sampleSurface(cx - halfW, z);
-      const sR = this.sampleSurface(cx + halfW, z);
-      pos.push(cx - halfW, sL.height + 0.05, z, cx + halfW, sR.height + 0.05, z);
-      norm.push(sL.normal.x, sL.normal.y, sL.normal.z, sR.normal.x, sR.normal.y, sR.normal.z);
+      const dL = this._evalElevatedTougeDeck(cx - halfW, z) || { height: 0 };
+      const dR = this._evalElevatedTougeDeck(cx + halfW, z) || { height: 0 };
+      pos.push(cx - halfW, dL.height + 0.05, z, cx + halfW, dR.height + 0.05, z);
+      norm.push(0, 1, 0, 0, 1, 0);
+      tougeLeftPts.push(new THREE.Vector3(cx - halfW, dL.height + 0.82, z));
+      tougeRightPts.push(new THREE.Vector3(cx + halfW, dR.height + 0.82, z));
       if (i < steps) {
         const b = i * 2;
         idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
@@ -1349,7 +1683,7 @@ export class TestFacility {
       if (i % 10 === 0 && Math.abs(cx) > 35) {
         const outSign = Math.sign(cx);
         const sx = cx + outSign * (halfW + 2.5);
-        const sy = this._heightOnly(cx, z);
+        const sy = dL.height;
         const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.8, 6), postMat);
         pole.position.set(sx, sy + 1.4, z);
         const board = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.3, 0.18), chevronMat);
@@ -1361,7 +1695,24 @@ export class TestFacility {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
     geo.setIndex(idx);
+    geo.computeVertexNormals();
     this.scene.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#222833', roughness: 0.82, side: THREE.DoubleSide })));
+
+    // Continuous Steel Side Guardrails along the ENTIRE North Mountain Touge & Canyon Suspension Bridge!
+    const tRailMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.35, metalness: 0.78 });
+    this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(tougeLeftPts), 200, 0.14, 6, false), tRailMat));
+    this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(tougeRightPts), 200, 0.14, 6, false), tRailMat));
+
+    // Concrete Viaduct Support Columns down to floor (y = 0) along the ENTIRE climbing Mountain Touge!
+    for (let z = tg.zStart - 30; z >= tg.zSummit + 40; z -= 38) {
+      const cx = this._tougeCenterX(z);
+      const td = this._evalElevatedTougeDeck(cx, z);
+      const hy = td ? td.height : 0;
+      if (hy > 1.5) {
+        this._addSupportColumn(cx - 9.0, z, hy, 1.05, false);
+        this._addSupportColumn(cx + 9.0, z, hy, 1.05, false);
+      }
+    }
 
     // Canyon Suspension Bridge Towers & Cables (z ∈ [-1180, -960], y = 26m)
     const steelMat = new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.42, metalness: 0.65 });
@@ -1395,12 +1746,30 @@ export class TestFacility {
     sumMesh.rotation.x = -Math.PI / 2;
     sumMesh.position.set(0, tg.summitY + 0.05, tg.zSummit);
     this.scene.add(sumMesh);
+    // Support columns under the +56m Mountain Summit Turnaround Plaza down to y = 0!
+    this._addSupportColumn(0, tg.zSummit, tg.summitY, 4.2, false);
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      this._addSupportColumn(Math.cos(a) * (tg.summitR - 8), tg.zSummit + Math.sin(a) * (tg.summitR - 8), tg.summitY, 1.6, false);
+    }
     this._buildSignGantry(0, tg.zSummit, 'MOUNTAIN SUMMIT · +56M', 'TURNAROUND PLAZA · ESCAPE RAMPS ON DESCENT', '#38bdf8', 0, 26);
 
-    // Runaway Truck Gravel Escape Ramps (μ = 0.45, high drag)
+    // Runaway Truck Gravel Escape Ramps (μ = 0.45, high drag) + Support Columns + Guardrails!
     const gravTex = createGravelTexture();
     for (const er of tg.escapeRamps) {
-      this._buildHeightPatch(er.cx - er.halfW, er.cx + er.halfW, er.zStart, er.zEnd, 8, 24, '#7c5d3f', '#f59e0b', gravTex);
+      const erH = (x, z) => {
+        const d = this._evalElevatedTougeDeck(er.cx, z);
+        return d ? d.height : 0;
+      };
+      this._buildHeightPatch(er.cx - er.halfW, er.cx + er.halfW, er.zStart, er.zEnd, 8, 24, '#7c5d3f', '#f59e0b', gravTex, erH);
+      this._addRampGuardrails(er.cx, er.halfW, er.zStart, er.zEnd, '#f59e0b', erH, true);
+      for (let z = er.zStart + 8; z <= er.zEnd - 4; z += 18) {
+        const hy = erH(er.cx, z);
+        if (hy > 1.2) {
+          this._addSupportColumn(er.cx - er.halfW + 1.5, z, hy, 0.85, false);
+          this._addSupportColumn(er.cx + er.halfW - 1.5, z, hy, 0.85, false);
+        }
+      }
       this._buildSignGantry(er.cx, er.zEnd, 'RUNAWAY TRUCK RAMP', 'LOOSE GRAVEL ARRESTOR (μ=0.45)', '#f59e0b', Math.PI, 18);
     }
   }
@@ -1438,13 +1807,30 @@ export class TestFacility {
       this._buildSignGantry(ln.cx, ln.cz + 260, `μ = ${ln.mu.toFixed(2)}`, ln.name, ln.accent, 0, Math.min(34, ln.hx * 2));
     }
 
-    // 2. Graduated 15° / 25° / 35° Mega-Jumps + Matched Landing Aprons + 15m (50ft) Distance Markers!
+    // 2. Graduated 15° / 25° / 35° Mega-Jumps + Matched Landing Aprons + Guardrails + Support Columns to y = 0!
     for (const j of this.megaJumps) {
       this._buildHeightPatch(j.cx - j.halfW, j.cx + j.halfW, j.zLaunchPeak, j.zLaunchStart, 10, 28, '#2d3a4f', j.accent);
       this._buildHeightPatch(j.cx - (j.halfW + 3), j.cx + (j.halfW + 3), j.zLandEnd, j.zLandPeak, 12, 32, '#243447', '#34d399');
-      this._buildSignGantry(j.cx, j.zLaunchStart + 18, j.name, 'MATCHED LANDING APRON · JUMP HUD ACTIVE', j.accent, 0, j.halfW * 2 + 2);
+      // Solid visual + physical side guardrails on BOTH Launch Ramps AND Landing Aprons!
+      this._addRampGuardrails(j.cx, j.halfW, j.zLaunchPeak, j.zLaunchStart, j.accent, null, true);
+      this._addRampGuardrails(j.cx, j.halfW + 3, j.zLandEnd, j.zLandPeak, '#34d399', null, true);
+      // Columns to y = 0 under launch & landing ramps!
+      for (let z = j.zLaunchPeak + 2; z <= j.zLaunchStart - 6; z += 12) {
+        const hy = this._heightOnly(j.cx, z);
+        if (hy > 1.2) {
+          this._addSupportColumn(j.cx - j.halfW + 1.5, z, hy, 0.8, false);
+          this._addSupportColumn(j.cx + j.halfW - 1.5, z, hy, 0.8, false);
+        }
+      }
+      for (let z = j.zLandEnd + 6; z <= j.zLandPeak - 2; z += 14) {
+        const hy = this._heightOnly(j.cx, z);
+        if (hy > 1.2) {
+          this._addSupportColumn(j.cx - j.halfW, z, hy, 0.8, false);
+          this._addSupportColumn(j.cx + j.halfW, z, hy, 0.8, false);
+        }
+      }
+      this._buildSignGantry(j.cx, j.zLaunchStart + 18, j.name, 'MATCHED LANDING APRON · GUARDRAILS · JUMP HUD', j.accent, 0, j.halfW * 2 + 2);
 
-      // Roadside 50 ft / 15m distance markers alongside landing zone!
       for (let d = 15; d <= 150; d += 15) {
         const mz = j.zLaunchPeak - d;
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 2.2, 0.5), new THREE.MeshBasicMaterial({ color: j.accent }));
@@ -1453,12 +1839,20 @@ export class TestFacility {
       }
     }
 
-    // 3. Suspension Moguls, Washboard & 20° / 30° / 40° Hill Climbs
+    // 3. Suspension Moguls, Washboard & 20° / 30° / 40° Hill Climbs + Guardrails + Support Columns to y = 0!
     this._buildHeightPatch(this.moguls.cx - this.moguls.halfW, this.moguls.cx + this.moguls.halfW, this.moguls.zMin, this.moguls.zMax, 14, 90, '#334155', '#a855f7');
     this._buildHeightPatch(this.washboard.cx - this.washboard.halfW, this.washboard.cx + this.washboard.halfW, this.washboard.zMin, this.washboard.zMax, 12, 90, '#3b4252', '#f97316');
     for (const hc of this.hillClimbs) {
       this._buildHeightPatch(hc.cx - hc.halfW, hc.cx + hc.halfW, hc.zEnd, hc.zStart, 10, 42, '#1e3a5f', '#38bdf8');
-      this._buildSignGantry(hc.cx, hc.zStart + 10, hc.name, `GRADE TEST · μ=${hc.mu.toFixed(2)}`, '#38bdf8', 0, 18);
+      this._addRampGuardrails(hc.cx, hc.halfW, hc.zEnd, hc.zStart, '#38bdf8', null, true);
+      for (let z = hc.zEnd + 8; z <= hc.zStart - 8; z += 18) {
+        const hy = this._heightOnly(hc.cx, z);
+        if (hy > 1.5) {
+          this._addSupportColumn(hc.cx - hc.halfW + 1.5, z, hy, 0.9, false);
+          this._addSupportColumn(hc.cx + hc.halfW - 1.5, z, hy, 0.9, false);
+        }
+      }
+      this._buildSignGantry(hc.cx, hc.zStart + 10, hc.name, `GRADE TEST · GUARDRAILS · μ=${hc.mu.toFixed(2)}`, '#38bdf8', 0, 18);
     }
 
     // 4. 3-Mile (4.8 km) Laser-Flat Top-Speed Salt Flat!
@@ -1496,35 +1890,55 @@ export class TestFacility {
       this.scene.add(f8);
     }
 
-    // Multi-Level Cloverleaf Elevated Overpass Deck (y = 8.5m!)
+    // Multi-Level Cloverleaf Elevated Overpass Deck (y = 8.5m!) + Steel Side Guardrails!
     const ov = this.overpass;
     const deckMat = new THREE.MeshStandardMaterial({ color: '#2b3342', roughness: 0.78, metalness: 0.14 });
     const deck = new THREE.Mesh(new THREE.BoxGeometry(ov.bridgeHalfX * 2, 0.7, ov.bridgeHalfZ * 2), deckMat);
     deck.position.set(ov.cx, ov.deckY - 0.35, ov.cz);
     this.scene.add(deck);
+    const ovRailMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.8, roughness: 0.3 });
+    for (const rz of [-ov.bridgeHalfZ + 0.25, ov.bridgeHalfZ - 0.25]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(ov.bridgeHalfX * 2, 0.95, 0.28), ovRailMat);
+      rail.position.set(ov.cx, ov.deckY + 0.45, ov.cz + rz);
+      this.scene.add(rail);
+    }
 
-    // Bridge Support Columns outside N-S underpass highway
-    const colMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.7 });
-    for (const px of [-24, 24, -75, 75]) {
+    // Bridge Support Columns outside N-S underpass highway + under E-W approach ramps + all 4 corkscrew loops!
+    for (const px of [-24, 24, -62, 62, -102, 102, -134, 134]) {
       for (const pz of [-ov.bridgeHalfZ + 1.5, ov.bridgeHalfZ - 1.5]) {
-        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.85, ov.deckY, 10), colMat);
-        col.position.set(ov.cx + px, ov.deckY * 0.5, ov.cz + pz);
-        this.scene.add(col);
+        this._addSupportColumn(ov.cx + px, ov.cz + pz, ov.deckY - 0.3, 0.85, Math.abs(px) === 24);
       }
     }
-    // Elevated Approach Ramps & Corkscrew Visual Patches
     this._buildHeightPatch(ov.cx + ov.bridgeHalfX, ov.cx + ov.bridgeHalfX + ov.rampLen, ov.cz - ov.bridgeHalfZ, ov.cz + ov.bridgeHalfZ, 24, 6, '#2b3342', '#38bdf8');
     this._buildHeightPatch(ov.cx - ov.bridgeHalfX - ov.rampLen, ov.cx - ov.bridgeHalfX, ov.cz - ov.bridgeHalfZ, ov.cz + ov.bridgeHalfZ, 24, 6, '#2b3342', '#38bdf8');
+    for (const sgn of [-1, 1]) {
+      for (let d = 18; d <= ov.rampLen - 14; d += 24) {
+        const rx = ov.cx + sgn * (ov.bridgeHalfX + d);
+        const hy = this._heightOnly(rx, ov.cz);
+        if (hy > 1.0) {
+          this._addSupportColumn(rx, ov.cz - ov.bridgeHalfZ + 1.5, hy, 0.78, false);
+          this._addSupportColumn(rx, ov.cz + ov.bridgeHalfZ - 1.5, hy, 0.78, false);
+        }
+      }
+    }
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
         const lcx = ov.cx + sx * 56;
         const lcz = ov.cz + sz * 56;
         this._buildHeightPatch(lcx - ov.loopR - 9, lcx + ov.loopR + 9, lcz - ov.loopR - 9, lcz + ov.loopR + 9, 24, 24, '#242c3a', '#f472b6');
+        // Columns down to y = 0 around every elevated corkscrew cloverleaf loop!
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2;
+          const px = lcx + Math.cos(a) * ov.loopR;
+          const pz = lcz + Math.sin(a) * ov.loopR;
+          const hy = this._heightOnly(px, pz);
+          if (hy > 1.2) this._addSupportColumn(px, pz, hy, 0.72, false);
+        }
       }
     }
   }
 
-  _buildHeightPatch(xMin, xMax, zMin, zMax, segX, segZ, bodyColor, stripeColor, mapTex = null) {
+  _buildHeightPatch(xMin, xMax, zMin, zMax, segX, segZ, bodyColor, stripeColor, mapTex = null, customHeightFn = null) {
     const positions = [];
     const normals = [];
     const uvs = [];
@@ -1535,9 +1949,14 @@ export class TestFacility {
       for (let ix = 0; ix <= segX; ix++) {
         const u = ix / segX;
         const x = THREE.MathUtils.lerp(xMin, xMax, u);
-        const s = this.sampleSurface(x, z);
-        positions.push(x, s.height + 0.048, z);
-        normals.push(s.normal.x, s.normal.y, s.normal.z);
+        if (customHeightFn) {
+          positions.push(x, customHeightFn(x, z) + 0.048, z);
+          normals.push(0, 1, 0);
+        } else {
+          const s = this.sampleSurface(x, z);
+          positions.push(x, s.height + 0.048, z);
+          normals.push(s.normal.x, s.normal.y, s.normal.z);
+        }
         uvs.push(u, v * 4);
       }
     }
@@ -1555,6 +1974,7 @@ export class TestFacility {
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geo.setIndex(indices);
+    if (customHeightFn) geo.computeVertexNormals();
     this.scene.add(new THREE.Mesh(
       geo,
       new THREE.MeshStandardMaterial({

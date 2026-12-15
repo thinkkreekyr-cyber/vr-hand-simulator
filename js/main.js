@@ -46,6 +46,7 @@ const btnResetSandwich = document.getElementById('btn-reset-sandwich');
 // Context-aware top actions
 const actionsWorkbench = document.getElementById('actions-workbench');
 const actionsDriving = document.getElementById('actions-driving');
+const btnSandwichStation = document.getElementById('btn-sandwich-station');
 const btnResetCube = document.getElementById('btn-reset-cube');
 const btnAddCube = document.getElementById('btn-add-cube');
 const btnRecenterView = document.getElementById('btn-recenter-view');
@@ -96,6 +97,8 @@ const hudGearBig = document.getElementById('hud-gear-big');
 const hudSelectorSpans = Array.from(document.querySelectorAll('#hud-selector-strip span'));
 const hudBoostVal = document.getElementById('hud-boost-val');
 const hudBoostFill = document.getElementById('hud-boost-fill');
+const hudNosVal = document.getElementById('hud-nos-val');
+const hudNosFill = document.getElementById('hud-nos-fill');
 const hudWeightVal = document.getElementById('hud-weight-val');
 const hudSteerVal = document.getElementById('hud-steer-val');
 const hudZoneBadge = document.getElementById('hud-zone-badge');
@@ -297,6 +300,9 @@ function updateChaseSpeedoHud(d) {
   hudBoostVal.textContent = `${d.boostPsi.toFixed(1)} PSI / ${d.boostBar.toFixed(2)} BAR`;
   const boostPct = d.maxBoostPsi > 0 ? Math.min(100, (d.boostPsi / d.maxBoostPsi) * 100) : 0;
   hudBoostFill.style.width = `${boostPct.toFixed(0)}%`;
+
+  hudNosVal.textContent = `${d.nosPct}% · ${d.stuntScore.toLocaleString()} PTS`;
+  hudNosFill.style.width = `${d.nosPct}%`;
 
   hudWeightVal.textContent = `${d.weightLbs.toLocaleString()} lb / ${d.massKg.toLocaleString()} kg`;
   hudSteerVal.textContent = `SW ${d.wheelDeg}° · TIRE ${d.centerTireDeg.toFixed(1)}°`;
@@ -532,7 +538,7 @@ function setEnvironment(envId) {
   actionsDriving.classList.toggle('hidden', !isDriving);
   hudDrivePill.classList.toggle('hidden', !isDriving);
   drivingDistrictBox.classList.toggle('hidden', !isDriving);
-  sandwichOrderCard.classList.toggle('hidden', isDriving);
+  sandwichOrderCard.classList.toggle('hidden', isDriving || envManager.workbench.activeStation !== 'sandwich');
   switchMapWorkbench.classList.toggle('hidden', isDriving);
   switchMapDriving.classList.toggle('hidden', !isDriving);
   keyMapWorkbench.classList.toggle('hidden', isDriving);
@@ -540,10 +546,10 @@ function setEnvironment(envId) {
 
   hudViewHint.textContent = isDriving
     ? '5.6 km Proving Grounds · μ=1.00 Default · Joy-Con/Keyboard Only · H: Reassemble · T: Customs'
-    : '5-Finger Sandwich Kitchen · Pinch Air to Orbit · Drag to Orbit · ESC: Menu';
+    : 'Workbench Cube (Default) · Left Wall: Sandwich Bar · Thumb+Index Pinch to Orbit · ESC: Menu';
 
   camEnvTip.textContent =
-    'Move hands & all 5 fingers naturally with zero clamps. Grab sandwich ingredients or pinch open air to orbit the 3D camera!';
+    'Move hands & all 5 fingers naturally. Default is Table Cube; click "Sandwich Wall" to play on the Left Wall! Thumb+Index pinch open air to orbit.';
 
   if (!isDriving) {
     setCustomsVisible(false);
@@ -575,9 +581,35 @@ collapseBtn.addEventListener('click', () => {
 });
 
 // Top actions
-btnResetCube.addEventListener('click', () => envManager.workbench.resetCubes());
-btnAddCube.addEventListener('click', () => envManager.workbench.spawnExtraCube());
-btnRecenterView.addEventListener('click', () => envManager.workbench.recenterCamera());
+function syncSandboxStationUi() {
+  const isSw = envManager.workbench.activeStation === 'sandwich';
+  btnSandwichStation.textContent = isSw ? 'Table Cube' : 'Sandwich Wall';
+  btnSandwichStation.classList.toggle('active-chip', isSw);
+  sandwichOrderCard.classList.toggle('hidden', envManager.activeEnvId !== 'workbench' || !isSw);
+  const rest = envManager.workbench.getRestPositions();
+  keyCtrl.state.left.position.copy(rest.left);
+  keyCtrl.state.right.position.copy(rest.right);
+  switchCtrl.state.left.position.copy(rest.left);
+  switchCtrl.state.right.position.copy(rest.right);
+  if (isSw) {
+    lastSandwichSig = '';
+    updateSandwichHud();
+  }
+}
+
+btnSandwichStation.addEventListener('click', () => {
+  const next = envManager.workbench.activeStation === 'sandwich' ? 'table' : 'sandwich';
+  envManager.workbench.focusStation(next);
+  syncSandboxStationUi();
+  btnSandwichStation.blur();
+});
+btnResetCube.addEventListener('click', () => { envManager.workbench.resetCubes(); btnResetCube.blur(); });
+btnAddCube.addEventListener('click', () => { envManager.workbench.spawnExtraCube(); btnAddCube.blur(); });
+btnRecenterView.addEventListener('click', () => {
+  envManager.workbench.focusStation('table');
+  syncSandboxStationUi();
+  btnRecenterView.blur();
+});
 
 btnCustoms.addEventListener('click', () => {
   setCustomsVisible(customsDrawer.classList.contains('hidden'));
@@ -851,7 +883,7 @@ function tick(now) {
     handTargets = switchCtrl.update(dt, true, envId);
     driveInputs = { mode: 'switch', ...switchCtrl.getDrivingInputs() };
   } else {
-    handTargets = keyCtrl.update(dt, true);
+    handTargets = keyCtrl.update(dt, true, bounds);
     driveInputs = { mode: 'keyboard', ...keyCtrl.getDrivingInputs() };
     switchCtrl.update(dt, false, envId);
   }
@@ -895,8 +927,14 @@ function tick(now) {
     hudDrivePill.textContent = `${driveRes.mph} MPH (${driveRes.kmh} KM/H) · ${driveRes.gear} · SW ${driveRes.wheelDeg}° · μ=${driveRes.muTotal.toFixed(2)} (${driveRes.muSurface.toFixed(2)}×${driveRes.muTire.toFixed(2)}) · ${driveRes.isFlipped ? 'FLIPPED! PRESS R' : driveRes.onLoop ? '360° LOOP!' : driveRes.airborne ? 'AIRBORNE!' : driveRes.zone}`;
     updateChaseSpeedoHud(driveRes);
 
-    // Instant World Event Popups (Mega-Jump Distance/Height/Airtime, Speed-Trap Radar, Speedway Lap Timer)
-    if (driveRes.newJump) {
+    // Instant World Event Popups (Boost Pads, Stunt Rings, Bowling Pins, Mega-Jump, Speed-Trap, Speedway Lap)
+    if (driveRes.boostTriggered) {
+      showWorldToast(`BOOST PAD! (${driveRes.boostTriggered.name}) · +150 PTS`, '#00f5d4');
+    } else if (driveRes.ringTriggered) {
+      showWorldToast(`STUNT RING! (${driveRes.ringTriggered.name}) · +${driveRes.ringTriggered.points} PTS`, '#fbbf24');
+    } else if (driveRes.pinsKnockedNow > 0) {
+      showWorldToast(`BOWLING PINS! +${driveRes.pinsKnockedNow * 100} PTS · TOTAL ${driveRes.stuntScore.toLocaleString()}`, '#f472b6');
+    } else if (driveRes.newJump) {
       const j = driveRes.newJump;
       showWorldToast(`MEGA JUMP · ${j.distFt} FT (${j.distM} M) · PEAK ${j.peakFt} FT · ${j.airtimeSec}s AIRTIME`, '#34d399');
     } else if (driveRes.triggeredTrap) {
