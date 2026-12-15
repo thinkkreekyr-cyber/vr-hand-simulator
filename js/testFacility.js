@@ -24,15 +24,16 @@ import * as THREE from 'three';
 export const FACILITY_HALF_SIZE = 2800;
 
 export const DISTRICT_SPAWNS = {
-  hub:       { label: 'Central Hub & Loops',  x: 0,     z: 135,   yaw: 0 },
-  speedway:  { label: '4km Superspeedway',    x: 1200,  z: 282,   yaw: -Math.PI / 2 },
-  touge:     { label: 'North Mountain Touge', x: 0,     z: -512,  yaw: 0 },
-  summit:    { label: 'Mountain Summit (+56m)',x: 0,    z: -1940, yaw: Math.PI },
-  friction:  { label: '8-Friction Complex',   x: -367,  z: 270,   yaw: 0 },
-  supergrip: { label: 'μ=10.00 Super-Grip',   x: -540,  z: 250,   yaw: 0 },
-  jumps:     { label: 'Mega-Jumps & Moguls',  x: -730,  z: 260,   yaw: 0 },
-  saltflat:  { label: '4.8km Salt Flat',      x: -1320, z: 1800,  yaw: 0 },
-  gymkhana:  { label: 'Gymkhana & Overpass',  x: 0,     z: 360,   yaw: Math.PI },
+  hub:       { label: 'Central Hub & Loops',         x: 0,     z: 135,   yaw: 0 },
+  arena:     { label: 'Boss Arena (OMEGA-TITAN)',    x: 760,   z: 942,   yaw: 0 },
+  speedway:  { label: '4km Superspeedway',           x: 1200,  z: 282,   yaw: -Math.PI / 2 },
+  touge:     { label: 'North Mountain Touge',        x: 0,     z: -512,  yaw: 0 },
+  summit:    { label: 'Mountain Summit (+56m)',      x: 0,     z: -1940, yaw: Math.PI },
+  friction:  { label: '8-Friction Complex',          x: -367,  z: 270,   yaw: 0 },
+  supergrip: { label: 'μ=10.00 Super-Grip',          x: -540,  z: 250,   yaw: 0 },
+  jumps:     { label: 'Mega-Jumps & Moguls',         x: -730,  z: 260,   yaw: 0 },
+  saltflat:  { label: '4.8km Salt Flat',             x: -1320, z: 1800,  yaw: 0 },
+  gymkhana:  { label: 'Gymkhana & Overpass',         x: 0,     z: 360,   yaw: Math.PI },
 };
 
 // === PROCEDURAL TEXTURES ===
@@ -408,6 +409,34 @@ export class TestFacility {
       loopR: 46, // 4 corkscrew cloverleaf connector loops in each quadrant
     };
 
+    // === F. COLOSSEUM BOSS BATTLE ARENA (250m DIAMETER, 4 OPEN 28m GATES, MULTI-TIERED PLATFORMS & DESTRUCTIBLE PILLARS) ===
+    this.bossArena = {
+      cx: 760,
+      cz: 840,
+      radius: 125,          // 250m diameter hollow Colosseum!
+      wallH: 15.0,          // Open sky dome above y = 15m so Jet flies freely in & out!
+      gateHalfAng: 0.145,   // ~36m wide open gates at N( -π/2 ), S( +π/2 ), E( 0 ), W( π )!
+      platforms: [],        // Multi-level walkable/jumpable decks (car/mecha can walk UNDER & ON TOP!)
+      coverPillars: [],     // Destructible cover pillars { id, x, z, r, h, hp, maxHp, destroyed, mesh, shards }
+      rechargePads: [],     // Glowing energy recharge pads { x, z, r, glowMat, cooldown }
+    };
+    // Populate 8 Multi-Tiered Jump Platforms & Elevated Catwalks (diagonal quadrants clear of 4 gates!)
+    for (let k = 0; k < 4; k++) {
+      const ang = (Math.PI / 4) + k * (Math.PI / 2);
+      // Tier 1 Jump Platform (y = 6.5m, R = 68m)
+      this.bossArena.platforms.push({
+        cx: 760 + Math.cos(ang) * 68,
+        cz: 840 + Math.sin(ang) * 68,
+        hx: 11.5, hz: 11.5, deckY: 6.5, label: `ARENA PLATFORM T1-${k + 1}`,
+      });
+      // Tier 2 Elevated Catwalk (y = 13.0m, R = 96m)
+      this.bossArena.platforms.push({
+        cx: 760 + Math.cos(ang) * 96,
+        cz: 840 + Math.sin(ang) * 96,
+        hx: 13.0, hz: 9.5, deckY: 13.0, label: `ARENA CATWALK T2-${k + 1}`,
+      });
+    }
+
     this._buildVisuals();
   }
 
@@ -600,6 +629,25 @@ export class TestFacility {
     return 0.0;
   }
 
+  /** Boss Arena perimeter strafing banking ramps (smooth 0 -> 5.2m bowl rim, cleanly flat at all 4 wide entry gates!) */
+  _evalBossArenaRimHeight(x, z) {
+    const ba = this.bossArena;
+    const dx = x - ba.cx;
+    const dz = z - ba.cz;
+    const r = Math.hypot(dx, dz);
+    if (r < 98 || r > ba.radius - 1) return 0.0;
+    // Smooth flat gate openings at N, S, E, W so cars/mechas enter flush at y = 0!
+    const ang = Math.atan2(dz, dx);
+    let minGateDist = Math.PI;
+    for (const ga of [0, Math.PI / 2, Math.PI, -Math.PI, -Math.PI / 2]) {
+      minGateDist = Math.min(minGateDist, Math.abs(ang - ga));
+    }
+    if (minGateDist < ba.gateHalfAng + 0.04) return 0.0;
+    const gateFade = THREE.MathUtils.clamp((minGateDist - (ba.gateHalfAng + 0.04)) / 0.14, 0, 1);
+    const u = (r - 98) / (ba.radius - 1 - 98);
+    return 5.2 * (u * u) * gateFade;
+  }
+
   /** Ground-layer heightfield (excludes elevated loops & overpass span above underpass) */
   _heightOnly(x, z) {
     let y = 0.0;
@@ -657,6 +705,9 @@ export class TestFacility {
 
     // 6. South Cloverleaf Overpass Approach Ramps & Corkscrews
     y = Math.max(y, this._evalOverpassGroundRampHeight(x, z));
+
+    // 7. Boss Battle Arena Perimeter Strafing Ramps (flat at all 4 wide gates!)
+    y = Math.max(y, this._evalBossArenaRimHeight(x, z));
 
     return y;
   }
@@ -733,6 +784,11 @@ export class TestFacility {
       return { height: h, normal, mu: 1.00, crr: 0.014, zone: 'CLOVERLEAF INTERCHANGE' };
     }
 
+    // 8B. Check Boss Battle Arena (250m Colosseum, μ = 1.00)
+    if (Math.hypot(x - this.bossArena.cx, z - this.bossArena.cz) <= this.bossArena.radius + 8) {
+      return { height: h, normal, mu: 1.00, crr: 0.013, zone: 'BOSS BATTLE ARENA' };
+    }
+
     // 9. Default Standard Public Asphalt / Central Hub / Highways (strictly μ = 1.00!)
     return { height: h, normal, mu: 1.00, crr: 0.014, zone: 'CENTRAL PROVING HUB' };
   }
@@ -804,6 +860,23 @@ export class TestFacility {
           mu: tDeck.mu,
           crr: tDeck.crr,
           zone: tDeck.zone,
+        };
+      }
+    }
+
+    // 2B. Boss Battle Arena Multi-Tiered Jump Platforms & Elevated Catwalks (walk UNDER or ON TOP!)
+    for (const pl of this.bossArena.platforms) {
+      if (
+        y >= pl.deckY - 1.6 &&
+        Math.abs(x - pl.cx) <= pl.hx &&
+        Math.abs(z - pl.cz) <= pl.hz
+      ) {
+        return {
+          height: pl.deckY,
+          normal: new THREE.Vector3(0, 1, 0),
+          mu: 1.15,
+          crr: 0.013,
+          zone: pl.label,
         };
       }
     }
@@ -903,6 +976,31 @@ export class TestFacility {
               mu: tDeck.mu,
               crr: tDeck.crr,
               zone: tDeck.zone,
+              isLoop: false,
+            };
+          }
+        }
+      }
+    }
+
+    // 2C. Boss Battle Arena Multi-Tiered Jump Platforms & Catwalks (wheels land cleanly on top!)
+    if (chassisUp.y > 0.25) {
+      for (const pl of this.bossArena.platforms) {
+        if (
+          worldMount.y >= pl.deckY - 1.4 &&
+          Math.abs(worldMount.x - pl.cx) <= pl.hx &&
+          Math.abs(worldMount.z - pl.cz) <= pl.hz
+        ) {
+          const dist = (worldMount.y - pl.deckY) / chassisUp.y;
+          if (dist <= maxRay && dist >= -0.8 && (!best || dist < best.dist)) {
+            best = {
+              hit: true,
+              dist: Math.max(0.02, dist),
+              contactPoint: new THREE.Vector3(worldMount.x, pl.deckY, worldMount.z),
+              normal: new THREE.Vector3(0, 1, 0),
+              mu: 1.15,
+              crr: 0.013,
+              zone: pl.label,
               isLoop: false,
             };
           }
@@ -1020,10 +1118,11 @@ export class TestFacility {
       }
     }
 
-    // 1B. Solid Ramp & Elevated Road Side Guardrails (prevents sliding off the sides of ramps & viaducts!)
+    // 1B. Solid Ramp & Elevated Road Side Guardrails — EXACT height-matched to rendered steel rail (ZERO sky curtains!)
     for (const gr of this.rampGuardrails) {
       if (position.z < gr.zMin || position.z > gr.zMax) continue;
-      if (position.y < gr.minY || position.y > gr.maxY) continue;
+      const localRampY = gr.heightFn ? gr.heightFn(gr.cx, position.z) : this._heightOnly(gr.cx, position.z);
+      if (position.y < localRampY - 0.3 || position.y > localRampY + 1.95) continue;
       const halfSpan = gr.halfW - 1.15;
       const dx = position.x - gr.cx;
       if (Math.abs(dx) > halfSpan && Math.abs(dx) < gr.halfW + 1.4) {
@@ -1097,13 +1196,15 @@ export class TestFacility {
       }
     }
 
-    // 2. Speedway Outside SAFER Barrier Wall Containment (keeps high-speed oval runners cleanly on banking!)
+    // 2. Speedway Outside SAFER Barrier Wall Containment — HOLLOW at West Highway Access Tunnel (|z|<18) & exact wall height!
     const sw = this.speedway;
     const xClamp = THREE.MathUtils.clamp(position.x, sw.xMin, sw.xMax);
     const dx = position.x - xClamp;
     const dz = position.z - sw.cz;
     const rSw = Math.hypot(dx, dz);
-    if (rSw > sw.rOuter - 1.8 && rSw < sw.rOuter + 2.6 && position.y < 22) {
+    const inWestAccessTunnel = position.x < sw.xMin && Math.abs(dz) < 18.0;
+    const bankWallTop = this._evalSpeedwayHeight(position.x, position.z) + 3.4;
+    if (!inWestAccessTunnel && rSw > sw.rOuter - 1.8 && rSw < sw.rOuter + 2.6 && position.y < bankWallTop) {
       const inv = 1 / Math.max(rSw, 0.01);
       const nx = -dx * inv;
       const nz = -dz * inv;
@@ -1119,6 +1220,64 @@ export class TestFacility {
         velocity.x += nx * (-1.18 * vn);
         velocity.z += nz * (-1.18 * vn);
         hitWall = true;
+      }
+    }
+
+    // 3. Boss Battle Arena Hollow Colosseum Perimeter Wall (open at all 4 36m Gates & open sky dome above y = 15m!)
+    const ba = this.bossArena;
+    const bdx = position.x - ba.cx;
+    const bdz = position.z - ba.cz;
+    const bR = Math.hypot(bdx, bdz);
+    if (bR > ba.radius - 2.2 && bR < ba.radius + 3.2 && position.y < ba.wallH) {
+      const ang = Math.atan2(bdz, bdx);
+      let inGate = false;
+      for (const ga of [0, Math.PI / 2, Math.PI, -Math.PI, -Math.PI / 2]) {
+        if (Math.abs(ang - ga) < ba.gateHalfAng) { inGate = true; break; }
+      }
+      if (!inGate) {
+        const inv = 1 / Math.max(bR, 0.01);
+        const inside = bR < ba.radius + 0.5;
+        const nx = (inside ? -bdx : bdx) * inv;
+        const nz = (inside ? -bdz : bdz) * inv;
+        const targetR = inside ? ba.radius - 2.2 : ba.radius + 3.2;
+        position.x = ba.cx + (bdx * inv) * targetR;
+        position.z = ba.cz + (bdz * inv) * targetR;
+        const vn = velocity.x * nx + velocity.z * nz;
+        if (vn < 0) {
+          if (-vn > maxImpactDv) {
+            maxImpactDv = -vn;
+            impactNormal = new THREE.Vector3(nx, 0, nz);
+          }
+          velocity.x += nx * (-1.18 * vn);
+          velocity.z += nz * (-1.18 * vn);
+          hitWall = true;
+        }
+      }
+    }
+
+    // 4. Boss Arena Destructible Cover Pillars (only solid while NOT destroyed!)
+    for (const pil of ba.coverPillars) {
+      if (pil.destroyed || position.y > pil.h + 1.2) continue;
+      const pdx = position.x - pil.x;
+      const pdz = position.z - pil.z;
+      const dist = Math.hypot(pdx, pdz);
+      const minD = pil.r + 1.5;
+      if (dist < minD) {
+        const inv = 1 / Math.max(dist, 0.01);
+        const nx = pdx * inv;
+        const nz = pdz * inv;
+        position.x = pil.x + nx * minD;
+        position.z = pil.z + nz * minD;
+        const vn = velocity.x * nx + velocity.z * nz;
+        if (vn < 0) {
+          if (-vn > maxImpactDv) {
+            maxImpactDv = -vn;
+            impactNormal = new THREE.Vector3(nx, 0, nz);
+          }
+          velocity.x += nx * (-1.22 * vn);
+          velocity.z += nz * (-1.22 * vn);
+          hitWall = true;
+        }
       }
     }
 
@@ -1334,6 +1493,7 @@ export class TestFacility {
     this._buildNorthTougeVisual();
     this._buildWestFrictionAndStuntsVisual();
     this._buildSouthGymkhanaAndOverpassVisual();
+    this._buildBossBattleArenaVisual();
     this._buildSpeedTrapsAndPerimeter();
     this._buildSlalomAndTestCones();
     this._buildFunStuntElements();
@@ -1341,6 +1501,7 @@ export class TestFacility {
 
   /**
    * Builds crisp dual-beam steel side guardrails (visual + solid physical rails) along any Z-aligned ramp!
+   * Stores heightFn so the physical collider exists strictly at the actual rendered steel rail height (ZERO sky curtains!).
    */
   _addRampGuardrails(cx, halfW, zMin, zMax, accentHex = '#f59e0b', evalHeightFn = null, registerPhysics = true) {
     const hFn = evalHeightFn || ((x, z) => this._heightOnly(x, z));
@@ -1371,7 +1532,7 @@ export class TestFacility {
     }
 
     if (registerPhysics) {
-      this.rampGuardrails.push({ cx, halfW, zMin, zMax, minY: 0.45, maxY: maxH + 2.2 });
+      this.rampGuardrails.push({ cx, halfW, zMin, zMax, heightFn: hFn, maxH });
     }
   }
 
@@ -1534,6 +1695,10 @@ export class TestFacility {
     this._buildSignGantry(115, 0, 'EAST · 4KM SUPERSPEEDWAY', '30° PROGRESSIVE BANKING · PIT & LAP TIMER', '#fbbf24', Math.PI / 2, 22);
     this._buildSignGantry(-135, 135, 'WEST · FRICTION & JUMPS', 'μ 0.01–10.00 LANES · 35° JUMPS · SALT FLAT', '#34d399', -Math.PI / 2, 22);
     this._buildSignGantry(0, 250, 'SOUTH · GYMKHANA & OVERPASS', '50M/100M SKIDPADS · SLALOM · CLOVERLEAF', '#f472b6', Math.PI, 22);
+    // Arterial Boulevards connecting directly into the 250m Boss Battle Arena West & North Gates!
+    this._addFlatRoad(318, 840, 24, 635, Math.PI / 2, 0.026, -1); // West Boulevard (x=0..635 -> Boss Arena West Gate!)
+    this._addFlatRoad(760, 515, 24, 410, 0, 0.026, -1);           // North Boulevard (Speedway South -> Boss Arena North Gate!)
+    this._buildSignGantry(480, 840, 'EAST · BOSS BATTLE ARENA', 'OMEGA-TITAN MK-IV · 250M COLOSSEUM', '#ef4444', Math.PI / 2, 24);
   }
 
   _buildBidirectionalLoopVisual(lp) {
@@ -1758,6 +1923,23 @@ export class TestFacility {
 
     // East Highway Elevation Crest visual strip + twin support columns + side guardrails!
     this._buildHeightPatch(220, 620, -13, 13, 32, 8, '#232934', '#f59e0b');
+    // Hollow Open-Front Speedway Pit-Lane Garage Stalls (drive & walk right inside every stall — ZERO closed AABB!)
+    const stallRoofMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.65, metalness: 0.35 });
+    const stallPostMat = new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.4, metalness: 0.7 });
+    const stallBayMat = new THREE.MeshBasicMaterial({ color: '#fbbf24', wireframe: true });
+    for (let sx = 940; sx <= 1620; sx += 95) {
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(26, 0.45, 14), stallRoofMat);
+      canopy.position.set(sx, 5.2, 228);
+      this.scene.add(canopy);
+      for (const px of [-12.5, 12.5]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 5.2, 8), stallPostMat);
+        post.position.set(sx + px, 2.6, 221.5);
+        this.scene.add(post);
+      }
+      const bayOutline = new THREE.Mesh(new THREE.BoxGeometry(22, 0.08, 12), stallBayMat);
+      bayOutline.position.set(sx, 0.08, 229);
+      this.scene.add(bayOutline);
+    }
     const crestRailMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.8, roughness: 0.35 });
     for (const gz of [-12.6, 12.6]) {
       const pts = [];
@@ -2069,6 +2251,328 @@ export class TestFacility {
         }
       }
     }
+  }
+
+  /**
+   * Builds the 250m Diameter Hollow Cyber-Mechanical Boss Battle Arena Colosseum:
+   *   - 4 Open 36m Wide × 18m Tall Entry Gates (N, S, E, W) + Open Sky Dome above y = 15m
+   *   - Perimeter Banking Strafing Ramps for Car Mode
+   *   - 8 Multi-Tiered Jump Platforms & Elevated Catwalks (y = 6.5m & y = 13.0m) with floor columns
+   *   - 8 Destructible Cyber-Mechanical Cover Pillars & 4 Glowing Energy Recharge Pads
+   */
+  _buildBossBattleArenaVisual() {
+    const ba = this.bossArena;
+    const cx = ba.cx;
+    const cz = ba.cz;
+    const R = ba.radius;
+
+    // 1. Cyber-Colosseum Floor Disc & Concentric Battle Rings
+    const floorDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(R + 3, 72),
+      new THREE.MeshStandardMaterial({ color: '#171e2b', roughness: 0.72, metalness: 0.22, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
+    );
+    floorDisc.rotation.x = -Math.PI / 2;
+    floorDisc.position.set(cx, 0.045, cz);
+    this.scene.add(floorDisc);
+
+    for (const [rad, col] of [[24, '#ef4444'], [58, '#38bdf8'], [96, '#f59e0b']]) {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(rad - 0.55, rad + 0.55, 64),
+        new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(cx, 0.06, cz);
+      this.scene.add(ring);
+    }
+
+    // 2. Perimeter Strafing Banking Ramps (smooth bowl walls between the 4 open gates!)
+    const rimPos = [];
+    const rimIdx = [];
+    const segs = 128;
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const x0 = cx + ca * 98;
+      const z0 = cz + sa * 98;
+      const x1 = cx + ca * (R - 1);
+      const z1 = cz + sa * (R - 1);
+      const y0 = this._evalBossArenaRimHeight(x0, z0);
+      const y1 = this._evalBossArenaRimHeight(x1, z1);
+      rimPos.push(x0, y0 + 0.055, z0, x1, y1 + 0.055, z1);
+      if (i < segs) {
+        const b = i * 2;
+        rimIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+      }
+    }
+    const rimGeo = new THREE.BufferGeometry();
+    rimGeo.setAttribute('position', new THREE.Float32BufferAttribute(rimPos, 3));
+    rimGeo.setIndex(rimIdx);
+    rimGeo.computeVertexNormals();
+    this.scene.add(new THREE.Mesh(rimGeo, new THREE.MeshStandardMaterial({ color: '#222b3a', roughness: 0.68, metalness: 0.25, side: THREE.DoubleSide })));
+
+    // 3. Hollow Segmented Colosseum Perimeter Wall (OPEN at N, S, E, W Gates & OPEN Sky Dome above y = 15m!)
+    const wallMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.55, metalness: 0.45 });
+    const neonTrimMat = new THREE.MeshBasicMaterial({ color: '#ef4444' });
+    const gateAngles = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
+    const wallSegs = 48;
+    for (let i = 0; i < wallSegs; i++) {
+      const aMid = ((i + 0.5) / wallSegs) * Math.PI * 2 - Math.PI;
+      let isGate = false;
+      for (const ga of [...gateAngles, -Math.PI]) {
+        if (Math.abs(aMid - ga) < ba.gateHalfAng + 0.01) { isGate = true; break; }
+      }
+      if (isGate) continue;
+      const segArc = (Math.PI * 2 * R) / wallSegs;
+      const wMesh = new THREE.Mesh(new THREE.BoxGeometry(segArc + 0.8, ba.wallH, 3.2), wallMat);
+      wMesh.position.set(cx + Math.cos(aMid) * R, ba.wallH * 0.5, cz + Math.sin(aMid) * R);
+      wMesh.rotation.y = -aMid + Math.PI / 2;
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(segArc + 0.8, 0.5, 3.4), neonTrimMat);
+      trim.position.set(cx + Math.cos(aMid) * R, ba.wallH + 0.25, cz + Math.sin(aMid) * R);
+      trim.rotation.y = -aMid + Math.PI / 2;
+      this.scene.add(wMesh, trim);
+    }
+
+    // 4 Wide Hollow Entry Gate Archways (36m wide × 18m tall — Drive, Walk & Fly right through!)
+    const gateLabels = [
+      { ang:  Math.PI / 2, rotY: 0,           title: 'SOUTH GATE · BOSS ARENA' },
+      { ang: -Math.PI / 2, rotY: Math.PI,     title: 'NORTH GATE · BOSS ARENA' },
+      { ang:  Math.PI,     rotY: Math.PI / 2, title: 'WEST GATE · BOSS ARENA' },
+      { ang:  0,           rotY: -Math.PI / 2,title: 'EAST GATE · BOSS ARENA' },
+    ];
+    for (const gl of gateLabels) {
+      const gx = cx + Math.cos(gl.ang) * (R + 1.5);
+      const gz = cz + Math.sin(gl.ang) * (R + 1.5);
+      const g = new THREE.Group();
+      g.position.set(gx, 0, gz);
+      g.rotation.y = gl.rotY;
+      for (const sx of [-18.5, 18.5]) {
+        const pylon = new THREE.Mesh(new THREE.BoxGeometry(2.6, 18.5, 3.6), wallMat);
+        pylon.position.set(sx, 9.25, 0);
+        g.add(pylon);
+      }
+      const header = new THREE.Mesh(
+        new THREE.BoxGeometry(39.6, 3.4, 2.2),
+        new THREE.MeshBasicMaterial({ map: createSignTexture(gl.title, 'OMEGA-TITAN MK-IV · OPEN GATE', '#ef4444') })
+      );
+      header.position.set(0, 18.5, 0);
+      g.add(header);
+      this.scene.add(g);
+    }
+
+    // 4. Multi-Tiered Jump Platforms & Elevated Catwalks (with floor columns down to y = 0!)
+    const platMat = new THREE.MeshStandardMaterial({ color: '#273449', roughness: 0.62, metalness: 0.35 });
+    const platEdgeMat = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
+    for (const pl of ba.platforms) {
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(pl.hx * 2, 0.75, pl.hz * 2), platMat);
+      slab.position.set(pl.cx, pl.deckY - 0.38, pl.cz);
+      const glow = new THREE.Mesh(new THREE.BoxGeometry(pl.hx * 2 + 0.3, 0.16, pl.hz * 2 + 0.3), platEdgeMat);
+      glow.position.set(pl.cx, pl.deckY - 0.05, pl.cz);
+      this.scene.add(slab, glow);
+      for (const sx of [-pl.hx + 1.5, pl.hx - 1.5]) {
+        for (const sz of [-pl.hz + 1.5, pl.hz - 1.5]) {
+          this._addSupportColumn(pl.cx + sx, pl.cz + sz, pl.deckY - 0.5, 0.55, false);
+        }
+      }
+    }
+
+    // 5. 8 Destructible Cyber-Mechanical Cover Pillars (R = 54m)
+    const pillarMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.45, metalness: 0.6 });
+    const coreBandMat = new THREE.MeshBasicMaterial({ color: '#f59e0b' });
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
+      const px = cx + Math.cos(a) * 54;
+      const pz = cz + Math.sin(a) * 54;
+      const grp = new THREE.Group();
+      grp.position.set(px, 0, pz);
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.4, 9.0, 8), pillarMat);
+      col.position.y = 4.5;
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(2.22, 2.22, 0.55, 8), coreBandMat);
+      band.position.y = 4.5;
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.2, 0.8, 8), pillarMat);
+      cap.position.y = 9.2;
+      grp.add(col, band, cap);
+      this.scene.add(grp);
+      ba.coverPillars.push({
+        id: `arena_pillar_${k}`,
+        x: px, z: pz, r: 2.4, h: 9.5,
+        hp: 120, maxHp: 120, destroyed: false, mesh: grp,
+      });
+    }
+
+    // 6. 4 Glowing Energy Recharge Pads (R = 40m — refills NOS, Jump-Jet Fuel & Player Shield!)
+    for (let k = 0; k < 4; k++) {
+      const a = k * (Math.PI / 2) + Math.PI / 4;
+      const rx = cx + Math.cos(a) * 40;
+      const rz = cz + Math.sin(a) * 40;
+      const glowMat = new THREE.MeshBasicMaterial({ color: '#34d399', transparent: true, opacity: 0.8, side: THREE.DoubleSide });
+      const pad = new THREE.Mesh(new THREE.CircleGeometry(4.8, 24), glowMat);
+      pad.rotation.x = -Math.PI / 2;
+      pad.position.set(rx, 0.08, rz);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(4.8, 5.5, 24), new THREE.MeshBasicMaterial({ color: '#00f5d4', side: THREE.DoubleSide }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(rx, 0.09, rz);
+      this.scene.add(pad, ring);
+      ba.rechargePads.push({ x: rx, z: rz, r: 5.5, glowMat, cooldown: 0 });
+    }
+  }
+
+  /** Damages a destructible Boss Arena cover pillar (from player lasers/sword or Boss beam!) */
+  damageCoverPillar(pillar, dmg) {
+    if (!pillar || pillar.destroyed) return false;
+    pillar.hp -= dmg;
+    if (pillar.hp <= 0) {
+      pillar.hp = 0;
+      pillar.destroyed = true;
+      pillar.mesh.visible = false;
+      return true;
+    }
+    return false;
+  }
+
+  regenerateArenaCoverPillars() {
+    for (const pil of this.bossArena.coverPillars) {
+      pil.hp = pil.maxHp;
+      pil.destroyed = false;
+      pil.mesh.visible = true;
+    }
+  }
+
+  checkArenaRechargePads(dt, pos) {
+    let recharged = false;
+    for (const rp of this.bossArena.rechargePads) {
+      if (rp.cooldown > 0) rp.cooldown = Math.max(0, rp.cooldown - dt);
+      rp.glowMat.opacity = rp.cooldown > 0 ? 0.22 : (0.55 + 0.3 * Math.sin(this._flagPhase * 2.5));
+      if (rp.cooldown <= 0 && Math.hypot(pos.x - rp.x, pos.z - rp.z) <= rp.r && pos.y < 5.0) {
+        rp.cooldown = 6.0;
+        recharged = true;
+      }
+    }
+    return recharged;
+  }
+
+  /**
+   * Mandatory Automated Physical Traversal Audit across ALL 7 World Structures & Destinations
+   * in Car Mode (y=0.6), Mecha Mode (y=2.25), and Jet Mode (y=12..60)!
+   * Verifies ZERO accidental invisible walls blocking entrances, tunnels, bridges, overpasses, pit stalls, loops, or arena gates.
+   */
+  runPhysicalTraversalAudit() {
+    const qIdent = new THREE.Quaternion();
+    const probeBlocked = (x, y, z, vx, vy, vz) => {
+      const p = new THREE.Vector3(x, y, z);
+      const v = new THREE.Vector3(vx, vy, vz);
+      const w = new THREE.Vector3();
+      const res = this.resolveLoopSolidContainment(p, v, w, qIdent);
+      let blockHit = false;
+      for (const b of this.staticBlocks) {
+        if (y <= b.h + 0.8 && Math.abs(x - b.cx) < b.hx + 1.5 && Math.abs(z - b.cz) < b.hz + 1.5) {
+          blockHit = true;
+        }
+      }
+      return res.hitWall || blockHit;
+    };
+
+    const checks = [];
+    const runSweep = (name, samples) => {
+      let blocked = 0;
+      const blockedPts = [];
+      for (const [x, y, z, vx, vy, vz] of samples) {
+        if (probeBlocked(x, y, z, vx, vy, vz)) {
+          blocked += 1;
+          if (blockedPts.length < 3) blockedPts.push({ x: Math.round(x), y: Number(y.toFixed(1)), z: Math.round(z) });
+        }
+      }
+      checks.push({ name, tested: samples.length, blocked, pass: blocked === 0, blockedPts });
+    };
+
+    // 1. Central Hub & Garage Pad (Car + Mecha)
+    runSweep('1. Central Hub & Spawn Plaza (Car/Mecha)', [
+      [0, 0.6, 135, 0, 0, -20], [0, 2.25, 135, 0, 0, -10], [18, 0.6, 100, 0, 0, -20], [-18, 2.25, 100, 0, 0, -10],
+    ]);
+
+    // 2. Both North & South Entrances of Loop #1 (25m) & Loop #2 (40m) + Jet Center Fly-Through
+    const loopPts = [];
+    for (const lp of this.loops) {
+      // South mouth drive/walk in
+      for (let dz = 35; dz >= 2; dz -= 4) loopPts.push([lp.entryX, 0.65, lp.centerZ + dz, 0, 0, -30]);
+      // North mouth drive/walk in (bidirectional!)
+      for (let dz = 35; dz >= 2; dz -= 4) loopPts.push([lp.entryX + lp.shiftX, 0.65, lp.centerZ - dz, 0, 0, 30]);
+      // Jet fly cleanly through center hole of loop
+      loopPts.push([lp.entryX + lp.shiftX * 0.5, lp.radius, lp.centerZ, 0, 0, -60]);
+    }
+    runSweep('2. Bidirectional Loop-de-Loops (S->N, N->S & Jet Center)', loopPts);
+
+    // 3. East Highway -> Hollow Speedway West Access Tunnel, Banked Oval & Open Pit-Lane Stalls!
+    const swPts = [];
+    for (let x = 220; x <= 620; x += 12) swPts.push([x, this._heightOnly(x, 0) + 0.65, 0, 30, 0, 0]);
+    // Open Pit-Lane Stalls interiors (Car & Mecha!)
+    for (let sx = 940; sx <= 1620; sx += 95) {
+      swPts.push([sx, 0.65, 229, 0, 0, -10], [sx, 2.25, 229, 0, 0, -10]);
+    }
+    // Jet flying over Speedway outer wall
+    swPts.push([1280, 18.0, 304, 0, 0, 60], [1780 + 304, 22.0, 0, 60, 0, 0]);
+    runSweep('3. East Highway -> Speedway Tunnel, Banked Oval & Pit Stalls', swPts);
+
+    // 4. North Mountain Touge, +26m Canyon Bridge (Over + Jet Fly Under!) & +56m Summit Plaza
+    const tougePts = [];
+    for (let z = -520; z >= -1940; z -= 24) {
+      const cx = this._tougeCenterX(z);
+      const y = this._tougeBaseY(z);
+      tougePts.push([cx, y + 0.65, z, 0, 0, -25]);
+    }
+    // Jet flying underneath +26m Canyon Bridge (y = 8..18m) & driving on open ground underneath Touge!
+    for (let z = -700; z >= -1600; z -= 80) tougePts.push([0, 10.0, z, 0, 0, -50]);
+    runSweep('4. North Touge, +26m Bridge (Over & Under) & +56m Summit', tougePts);
+
+    // 5. West 8 Friction Lanes, Guardrailed Mega-Jumps (On Ramp + Jet Fly Over!) & 4.8km Salt Flat
+    const westPts = [];
+    for (const ln of this.frictionLanes) westPts.push([ln.cx, 0.65, 0, 0, 0, -30]);
+    for (const j of this.megaJumps) {
+      westPts.push([j.cx, this._heightOnly(j.cx, j.zLaunchStart - 10) + 0.65, j.zLaunchStart - 10, 0, 0, -40]);
+      // Jet flying 8m above ramp entry (must NOT hit sky curtain!)
+      westPts.push([j.cx + j.halfW - 0.5, 12.0, j.zLaunchStart - 4, 0, 0, -50]);
+    }
+    westPts.push([-1320, 0.65, 0, 0, 0, -80]);
+    runSweep('5. West 8-Friction Lanes, Mega-Jumps (Drive + Low Flyover) & Salt Flat', westPts);
+
+    // 6. South Gymkhana & Cloverleaf Overpass (Drive OVER y=8.5m AND Drive/Fly UNDERNEATH!)
+    const southPts = [
+      [0, 0.65, 560, 0, 0, 20],
+      // Underpass N-S highway underneath y=8.5m bridge!
+      [0, 0.65, 1040, 0, 0, 30], [0, 0.65, 1060, 0, 0, 30], [0, 2.25, 1060, 0, 0, 15], [0, 4.5, 1060, 0, 0, 40],
+      // Overpass E-W bridge deck ON TOP (y=8.5m)!
+      [-80, 9.15, 1060, 30, 0, 0], [0, 9.15, 1060, 30, 0, 0], [80, 9.15, 1060, 30, 0, 0],
+    ];
+    runSweep('6. South Gymkhana & Cloverleaf Overpass (Over + Under)', southPts);
+
+    // 7. Boss Battle Arena (All 4 Open Gates, Interior Bowl, Multi-Tiered Platforms, Open Sky Dome!)
+    const ba = this.bossArena;
+    const arenaPts = [
+      // South Gate drive/walk in
+      [ba.cx, 0.65, ba.cz + ba.radius + 10, 0, 0, -30],
+      [ba.cx, 0.65, ba.cz + ba.radius, 0, 0, -30],
+      [ba.cx, 2.25, ba.cz + ba.radius - 2, 0, 0, -15],
+      // North Gate
+      [ba.cx, 0.65, ba.cz - ba.radius, 0, 0, 30],
+      // West Gate (from Boulevard)
+      [ba.cx - ba.radius, 0.65, ba.cz, 30, 0, 0],
+      // East Gate
+      [ba.cx + ba.radius, 0.65, ba.cz, -30, 0, 0],
+      // Jet flying over open sky dome (y = 22..50m)
+      [ba.cx, 22.0, ba.cz + ba.radius, 0, 0, -60],
+      [ba.cx, 45.0, ba.cz, 0, 0, -60],
+      // Walking/jumping on Tier 1 & Tier 2 platforms
+      ...ba.platforms.map((pl) => [pl.cx, pl.deckY + 2.25, pl.cz, 10, 0, 0]),
+    ];
+    runSweep('7. Boss Battle Arena (4 Open Gates, Sky Dome & Multi-Tier Platforms)', arenaPts);
+
+    const totalBlocked = checks.reduce((s, c) => s + c.blocked, 0);
+    return {
+      allPassed: totalBlocked === 0,
+      totalBlocked,
+      totalSamples: checks.reduce((s, c) => s + c.tested, 0),
+      checks,
+    };
   }
 
   _buildHeightPatch(xMin, xMax, zMin, zMax, segX, segZ, bodyColor, stripeColor, mapTex = null, customHeightFn = null) {

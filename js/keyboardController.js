@@ -9,7 +9,7 @@ const PREVENT_DEFAULT_CODES = new Set([
 const DRIVE_BLUR_CODES = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-  'Space', 'KeyQ', 'KeyE', 'KeyH', 'KeyV', 'KeyG', 'KeyB',
+  'Space', 'KeyQ', 'KeyE', 'KeyH', 'KeyV', 'KeyG', 'KeyB', 'KeyF', 'Enter',
 ]);
 
 /**
@@ -121,12 +121,14 @@ export class KeyboardController {
         this.onAction('flipCar');
       }
       if (envId === 'driving') {
-        // Explicit Keyboard Tri-Form & Driving Actions:
-        // V / Tab = Transform (Car <-> Jet <-> Mecha), G = Landing Gear, Q/E = Gear -/+ (Car) or Rudder/Strafe,
-        // H = Ring-Free Mystical Reassembly, L = Lights, Z/X = Signals
+        // Explicit Keyboard Tri-Form, Weapons & Driving Actions:
+        // V / Tab = Transform (Car <-> Jet <-> Mecha), F = Deploy/Stow Weapons, E = Gear+ (Car) OR Sword Slash (Mecha),
+        // G = Landing Gear, Q = Gear-, H = Ring-Free Reassembly, L = Lights, Z/X = Signals
         if (code === 'KeyV') this.onAction('cycleForm');
+        if (code === 'KeyF') this.onAction('toggleWeapons');
         if (code === 'KeyG') this.onAction('toggleLandingGear');
-        if (code === 'KeyE' || code === 'BracketRight' || code === 'Equal') this.onAction('gearUp');
+        if (code === 'KeyE') this.onAction('gearUpOrSlash');
+        if (code === 'BracketRight' || code === 'Equal') this.onAction('gearUp');
         if (code === 'KeyQ' || code === 'BracketLeft' || code === 'Minus') this.onAction('gearDown');
         if (code === 'KeyH') this.onAction('reassembleCar');
         if (code === 'KeyL') this.onAction('toggleHeadlights');
@@ -179,6 +181,7 @@ export class KeyboardController {
     const airbrake = this.activeKeys.has('KeyB') || this.activeKeys.has('ControlLeft');
     const walkSlow = this.activeKeys.has('AltLeft') || this.activeKeys.has('AltRight');
     const dashKey = this.activeKeys.has('ControlLeft') || this.activeKeys.has('ControlRight') || this.activeKeys.has('KeyC');
+    const fireWeapon = this.activeKeys.has('Enter');
 
     return {
       keyboardSteer,
@@ -191,6 +194,7 @@ export class KeyboardController {
       airbrake,
       walkSlow,
       dashKey,
+      fireWeapon,
     };
   }
 

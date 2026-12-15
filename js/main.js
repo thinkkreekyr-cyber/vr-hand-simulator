@@ -27,29 +27,56 @@ const modePanels = {
 const panelBody = document.getElementById('panel-body');
 const collapseBtn = document.getElementById('btn-collapse');
 
-// Driving District & Mystical Reassembly UI
+// Driving District, Weapons, Audit & Mystical Reassembly UI
 const drivingDistrictBox = document.getElementById('driving-district-box');
 const selectDistrict = document.getElementById('select-district');
 const btnReassemble = document.getElementById('btn-reassemble');
 const btnHeadlights = document.getElementById('btn-headlights');
+const btnPanelWeapons = document.getElementById('btn-panel-weapons');
+const btnPanelSlash = document.getElementById('btn-panel-slash');
+const btnAuditWorld = document.getElementById('btn-audit-world');
+const weaponsStatusBadge = document.getElementById('weapons-status-badge');
 const partsStatusBadge = document.getElementById('parts-status-badge');
 const worldEventToast = document.getElementById('world-event-toast');
 
-// Sandbox Sandwich Kitchen UI
-const sandwichOrderCard = document.getElementById('sandwich-order-card');
-const sandwichOrderTitle = document.getElementById('sandwich-order-title');
-const sandwichServedCount = document.getElementById('sandwich-served-count');
-const sandwichLayerList = document.getElementById('sandwich-layer-list');
+// Boss Battle Arena HUD (OMEGA-TITAN MK-IV)
+const bossHud = document.getElementById('boss-hud');
+const bossNameLbl = document.getElementById('boss-name-lbl');
+const bossPhaseBadge = document.getElementById('boss-phase-badge');
+const bossArmorBadge = document.getElementById('boss-armor-badge');
+const bossShieldBadge = document.getElementById('boss-shield-badge');
+const bossHpFill = document.getElementById('boss-hp-fill');
+const bossStateLbl = document.getElementById('boss-state-lbl');
+const bossHpNum = document.getElementById('boss-hp-num');
+const bossVictoryBar = document.getElementById('boss-victory-bar');
+const btnBossRematch = document.getElementById('btn-boss-rematch');
+
+// Dedicated Tab 3: Sandwich Shop Customer Queue, Patience & Persistent Wallet HUD
+const sandwichShopHud = document.getElementById('sandwich-shop-hud');
+const shopCashVal = document.getElementById('shop-cash-val');
+const shopTipsVal = document.getElementById('shop-tips-val');
+const shopStreakVal = document.getElementById('shop-streak-val');
+const shopServedVal = document.getElementById('shop-served-val');
+const shopAccuracyPill = document.getElementById('shop-accuracy-pill');
+const shopQueueList = document.getElementById('shop-queue-list');
+const shopActiveTitle = document.getElementById('shop-active-title');
+const shopActivePay = document.getElementById('shop-active-pay');
+const shopLayerList = document.getElementById('shop-layer-list');
+const shopIngredientBtns = document.getElementById('shop-ingredient-btns');
 const btnServeSandwich = document.getElementById('btn-serve-sandwich');
 const btnResetSandwich = document.getElementById('btn-reset-sandwich');
 
 // Context-aware top actions
 const actionsWorkbench = document.getElementById('actions-workbench');
+const actionsSandwich = document.getElementById('actions-sandwich');
 const actionsDriving = document.getElementById('actions-driving');
-const btnSandwichStation = document.getElementById('btn-sandwich-station');
+const btnGotoSandwich = document.getElementById('btn-goto-sandwich');
+const btnShopResetBoard = document.getElementById('btn-shop-reset-board');
+const btnShopRecenter = document.getElementById('btn-shop-recenter');
 const btnResetCube = document.getElementById('btn-reset-cube');
 const btnAddCube = document.getElementById('btn-add-cube');
 const btnRecenterView = document.getElementById('btn-recenter-view');
+const btnWeaponsToggle = document.getElementById('btn-weapons-toggle');
 const btnCustoms = document.getElementById('btn-customs');
 const btnFormCycle = document.getElementById('btn-form-cycle');
 const formPickButtons = Array.from(document.querySelectorAll('[data-form]'));
@@ -114,6 +141,7 @@ const jetGVal = document.getElementById('jet-g-val');
 const jetThrVal = document.getElementById('jet-thr-val');
 const jetGearVal = document.getElementById('jet-gear-val');
 const jetWingVal = document.getElementById('jet-wing-val');
+const jetLeadReticle = document.getElementById('jet-lead-reticle');
 
 const chaseSpeedoHud = document.getElementById('chase-speedo-hud');
 const speedoDialCanvas = document.getElementById('speedo-dial-canvas');
@@ -211,19 +239,84 @@ function showWorldToast(text, borderHex = '#fbbf24') {
   toastTimer = setTimeout(() => worldEventToast.classList.add('hidden'), 4200);
 }
 
-function updateSandwichHud() {
-  if (envManager.activeEnvId !== 'workbench') return;
-  const st = envManager.workbench.getSandwichStatus();
-  const sig = `${st.orderName}:${st.ordersServed}:${st.complete}:${st.layers.map((l) => l.done ? '1' : '0').join('')}`;
+let shopButtonsInitialized = false;
+function updateSandwichShopHud() {
+  if (envManager.activeEnvId !== 'sandwich') return;
+  const st = envManager.sandwich.getShopStatus();
+
+  if (!shopButtonsInitialized && shopIngredientBtns) {
+    shopButtonsInitialized = true;
+    shopIngredientBtns.innerHTML = st.catalog
+      .map((c) => `<button type="button" data-stack-ing="${c.id}">+ ${c.label}</button>`)
+      .join('');
+    shopIngredientBtns.querySelectorAll('[data-stack-ing]').forEach((b) => {
+      b.addEventListener('click', () => {
+        envManager.sandwich.stackIngredientOnBoard(b.dataset.stackIng);
+        lastSandwichSig = '';
+        updateSandwichShopHud();
+        b.blur();
+      });
+    });
+  }
+
+  const qSig = st.queue.map((q) => `${q.orderId}:${q.patienceSec}`).join('|');
+  const lSig = st.activeLayers.map((l) => (l.exact ? '2' : l.done ? '1' : '0')).join('');
+  const sig = `${st.wallet.cash}:${st.wallet.tips}:${st.streak}:${st.accuracy}:${qSig}:${lSig}`;
   if (sig === lastSandwichSig) return;
   lastSandwichSig = sig;
 
-  sandwichOrderTitle.textContent = st.complete ? `READY! ${st.orderName}` : `Order: ${st.orderName}`;
-  sandwichServedCount.textContent = `Served: ${st.ordersServed}`;
-  btnServeSandwich.disabled = !st.complete;
-  sandwichLayerList.innerHTML = st.layers
-    .map((l, idx) => `<li class="${l.done ? 'done' : ''}"><span>${idx + 1}. ${l.label}</span><span>${l.done ? '✓' : '○'}</span></li>`)
+  shopCashVal.textContent = `$${st.wallet.cash}`;
+  shopTipsVal.textContent = `$${st.wallet.tips}`;
+  shopStreakVal.textContent = `${st.streak}×`;
+  shopServedVal.textContent = String(st.wallet.served);
+  shopAccuracyPill.textContent = `Accuracy: ${st.accuracy}%`;
+
+  shopQueueList.innerHTML = st.queue
+    .map((q, idx) => `
+      <div class="shop-queue-item ${idx === 0 ? 'active-cust' : ''}">
+        <div class="shop-queue-top">
+          <span>#${idx + 1} ${q.customer} · ${q.name}</span>
+          <span>${q.patienceSec}s</span>
+        </div>
+        <div class="shop-patience-track">
+          <div class="shop-patience-fill ${q.patiencePct < 30 ? 'low' : ''}" style="width:${q.patiencePct}%"></div>
+        </div>
+      </div>
+    `)
     .join('');
+
+  if (st.queue[0]) {
+    shopActiveTitle.textContent = `${st.queue[0].customer}: ${st.queue[0].name}`;
+    shopActivePay.textContent = `$${st.queue[0].basePay} + Tip`;
+  }
+  shopLayerList.innerHTML = st.activeLayers
+    .map((l, idx) => `<li class="${l.done ? 'done' : ''}"><span>${idx + 1}. ${l.label}</span><span>${l.exact ? '★' : l.done ? '✓' : '○'}</span></li>`)
+    .join('');
+}
+
+function updateBossHud(d) {
+  const b = d.boss;
+  const show = envManager.activeEnvId === 'driving' && b && b.inArena;
+  bossHud.classList.toggle('hidden', !show);
+  if (!show) return;
+
+  bossHud.classList.toggle('below-jet', d.form === 'jet');
+  bossNameLbl.textContent = b.name;
+  bossPhaseBadge.textContent = b.defeated ? 'DEFEATED' : b.stunned ? 'STUNNED 2×!' : `PHASE ${b.phase}`;
+  bossArmorBadge.textContent = `ARMOR ${b.armorIntact}/${b.armorTotal}`;
+  bossShieldBadge.textContent = `SHIELD ${b.playerShieldPct}%`;
+  bossHpFill.style.width = `${b.hpPct}%`;
+  bossHpNum.textContent = `${b.hp} / ${b.maxHp} HP`;
+  bossStateLbl.textContent = b.defeated
+    ? 'CORE OVERLOAD COMPLETE · CLAIM VICTORY OR REMATCH'
+    : b.stunned
+    ? 'STAGGERED STUN WINDOW! STRIKE WITH MECHA SWORD OR LASERS (2× DMG)'
+    : b.phase === 3
+    ? 'PHASE 3: AIRBORNE GUNSHIP HOVER · JET DOGFIGHT / MECHA HOVER DUEL'
+    : b.phase === 2
+    ? 'PHASE 2: SWEEPING PLASMA BEAM · JUMP / OUTRUN / BARREL-ROLL'
+    : 'PHASE 1: SIEGE WALKER · BREAK ARMOR & HIT SHOULDER CORES (2.5× CRIT)';
+  bossVictoryBar.classList.toggle('hidden', !b.defeated);
 }
 
 function setMenuVisible(visible) {
@@ -338,6 +431,20 @@ function updateJetFlightHud(d) {
   // Rotate Artificial Horizon by -roll and translate vertically by pitch (2.2 px per degree)
   const pitchPx = Math.max(-54, Math.min(54, f.pitchDeg * 2.2));
   jetHorizonGroup.setAttribute('transform', `rotate(${(-f.rollDeg).toFixed(1)}) translate(0, ${pitchPx.toFixed(1)})`);
+
+  // Live Boss Targeting Lead Reticle on Jet HUD when OMEGA-TITAN MK-IV is within range!
+  if (jetLeadReticle && d.boss && d.boss.inArena && !d.boss.defeated) {
+    const drv = envManager.driving;
+    const targetPt = drv.boss.getAimTargetWorld().project(drv.camera);
+    if (targetPt.z < 1 && Math.abs(targetPt.x) < 1.1 && Math.abs(targetPt.y) < 1.1) {
+      jetLeadReticle.setAttribute('visibility', 'visible');
+      jetLeadReticle.setAttribute('transform', `translate(${(targetPt.x * 78).toFixed(1)}, ${(-targetPt.y * 58).toFixed(1)})`);
+    } else {
+      jetLeadReticle.setAttribute('visibility', 'hidden');
+    }
+  } else if (jetLeadReticle) {
+    jetLeadReticle.setAttribute('visibility', 'hidden');
+  }
 }
 
 function updateChaseSpeedoHud(d) {
@@ -497,6 +604,31 @@ function handleGlobalAction(action) {
     setMenuVisible(envMenuOverlay.classList.contains('hidden'));
   } else if (action === 'cycleForm') {
     if (envManager.activeEnvId === 'driving') setVehicleForm(null);
+  } else if (action === 'toggleWeapons') {
+    if (envManager.activeEnvId === 'driving') {
+      const dep = envManager.driving.toggleWeapons();
+      syncWeaponsUi(dep);
+      showWorldToast(
+        dep ? 'WEAPONS DEPLOYED (0.4s) · L-CLICK/ENTER FIRE · MECHA R-CLICK/E SWORD' : 'WEAPONS STOWED FLUSH INTO CHASSIS',
+        dep ? '#38bdf8' : '#94a3b8'
+      );
+    }
+  } else if (action === 'gearUpOrSlash') {
+    if (envManager.activeEnvId === 'driving') {
+      if (envManager.driving.getForm() === 'mecha') {
+        if (envManager.driving.triggerSwordSlash()) syncWeaponsUi(true);
+      } else if (envManager.driving.getForm() === 'car') {
+        envManager.driving.shiftGear(1);
+      }
+    }
+  } else if (action === 'gearDriveOrSlash') {
+    if (envManager.activeEnvId === 'driving') {
+      if (envManager.driving.getForm() === 'mecha') {
+        if (envManager.driving.triggerSwordSlash()) syncWeaponsUi(true);
+      } else {
+        envManager.driving.setDriveMode('D');
+      }
+    }
   } else if (action === 'toggleLandingGear') {
     if (envManager.activeEnvId === 'driving' && envManager.driving.getForm() === 'jet') {
       const down = envManager.driving.toggleLandingGear();
@@ -608,8 +740,14 @@ const keyCtrl = new KeyboardController({
   getEnvId: () => envManager.activeEnvId,
 });
 
+function syncWeaponsUi(deployed) {
+  btnWeaponsToggle.textContent = deployed ? 'Arms: ON' : 'Arms: OFF';
+  btnWeaponsToggle.classList.toggle('active-chip', deployed);
+  btnPanelWeapons.textContent = deployed ? 'Stow Arms (F)' : 'Deploy Arms (F)';
+}
+
 function syncManualControllersFromHands() {
-  if (envManager.activeEnvId !== 'workbench') return;
+  if (envManager.activeEnvId === 'driving') return;
   const hands = envManager.getActiveHands();
   switchCtrl.state.left.position.copy(hands.left.root.position);
   switchCtrl.state.right.position.copy(hands.right.root.position);
@@ -642,43 +780,54 @@ function setEnvironment(envId) {
   cameraTracker.resetFilters();
 
   const isDriving = envId === 'driving';
+  const isWorkbench = envId === 'workbench';
+  const isSandwich = envId === 'sandwich';
+
   envButtons.forEach((btn) => {
     const selected = btn.dataset.env === envId;
     btn.classList.toggle('active', selected);
     btn.setAttribute('aria-pressed', String(selected));
   });
 
-  // Hide Camera control option in Driving Sim & auto-switch to Keyboard for zero webcam overhead!
+  // Hide Camera control option in Proving Grounds (locked high-FPS physics); allow Camera in Sandbox & Sandwich Shop!
   btnCamMode.classList.toggle('hidden', isDriving);
   if (isDriving && activeMode === 'camera') {
     setControlMode('keyboard');
   }
 
-  actionsWorkbench.classList.toggle('hidden', isDriving);
+  actionsWorkbench.classList.toggle('hidden', !isWorkbench);
+  actionsSandwich.classList.toggle('hidden', !isSandwich);
   actionsDriving.classList.toggle('hidden', !isDriving);
   hudDrivePill.classList.toggle('hidden', !isDriving);
   drivingDistrictBox.classList.toggle('hidden', !isDriving);
-  sandwichOrderCard.classList.toggle('hidden', isDriving || envManager.workbench.activeStation !== 'sandwich');
+  sandwichShopHud.classList.toggle('hidden', !isSandwich);
   switchMapWorkbench.classList.toggle('hidden', isDriving);
   switchMapDriving.classList.toggle('hidden', !isDriving);
   keyMapWorkbench.classList.toggle('hidden', isDriving);
   keyMapDriving.classList.toggle('hidden', !isDriving);
 
   hudViewHint.textContent = isDriving
-    ? '5.6 km Proving Grounds · μ=1.00 Default · Joy-Con/Keyboard Only · H: Reassemble · T: Customs'
-    : 'Workbench Cube (Default) · Left Wall: Sandwich Bar · Thumb+Index Pinch to Orbit · ESC: Menu';
+    ? 'Tab 1: 5.6 km Proving Grounds & Boss Arena · V: Transform · F: Weapons · L-Click: Laser · R-Click/E: Mecha Sword'
+    : isSandwich
+    ? 'Tab 3: Sandwich Shop · Stack Ingredients & Serve Customers for Cash + Tips · Thumb+Index Pinch to Orbit'
+    : 'Tab 2: 5-Finger Hand Sandbox · Table Cube 01 · Thumb+Index Pinch to Orbit · ESC: Menu';
 
-  camEnvTip.textContent =
-    'Move hands & all 5 fingers naturally. Default is Table Cube; click "Sandwich Wall" to play on the Left Wall! Thumb+Index pinch open air to orbit.';
+  camEnvTip.textContent = isSandwich
+    ? 'Grab ingredients with 5-finger hands (or click directly on counter/buttons) and stack them onto the center maple board!'
+    : 'Move hands & all 5 fingers naturally in open space. Thumb+Index pinch open air to orbit!';
 
   if (!isDriving) {
     setCustomsVisible(false);
     chaseSpeedoHud.classList.add('hidden');
     jetFlightHud.classList.add('hidden');
-    lastSandwichSig = '';
-    updateSandwichHud();
+    bossHud.classList.add('hidden');
+    if (isSandwich) {
+      lastSandwichSig = '';
+      updateSandwichShopHud();
+    }
   } else {
     syncFormUi();
+    syncWeaponsUi(envManager.driving.weapons.deployed);
   }
 
   updateCruiseButton();
@@ -703,35 +852,56 @@ collapseBtn.addEventListener('click', () => {
   collapseBtn.textContent = collapsed ? '+' : '–';
 });
 
-// Top actions
-function syncSandboxStationUi() {
-  const isSw = envManager.workbench.activeStation === 'sandwich';
-  btnSandwichStation.textContent = isSw ? 'Table Cube' : 'Sandwich Wall';
-  btnSandwichStation.classList.toggle('active-chip', isSw);
-  sandwichOrderCard.classList.toggle('hidden', envManager.activeEnvId !== 'workbench' || !isSw);
-  const rest = envManager.workbench.getRestPositions();
-  keyCtrl.state.left.position.copy(rest.left);
-  keyCtrl.state.right.position.copy(rest.right);
-  switchCtrl.state.left.position.copy(rest.left);
-  switchCtrl.state.right.position.copy(rest.right);
-  if (isSw) {
-    lastSandwichSig = '';
-    updateSandwichHud();
-  }
-}
-
-btnSandwichStation.addEventListener('click', () => {
-  const next = envManager.workbench.activeStation === 'sandwich' ? 'table' : 'sandwich';
-  envManager.workbench.focusStation(next);
-  syncSandboxStationUi();
-  btnSandwichStation.blur();
+// Top actions — Tab 2 (Hand Sandbox) & Tab 3 (Dedicated Sandwich Shop)
+btnGotoSandwich.addEventListener('click', () => {
+  setEnvironment('sandwich');
+  btnGotoSandwich.blur();
+});
+btnShopResetBoard.addEventListener('click', () => {
+  envManager.sandwich.resetBoardIngredients();
+  lastSandwichSig = '';
+  updateSandwichShopHud();
+  btnShopResetBoard.blur();
+});
+btnShopRecenter.addEventListener('click', () => {
+  envManager.sandwich.recenterCamera();
+  btnShopRecenter.blur();
 });
 btnResetCube.addEventListener('click', () => { envManager.workbench.resetCubes(); btnResetCube.blur(); });
 btnAddCube.addEventListener('click', () => { envManager.workbench.spawnExtraCube(); btnAddCube.blur(); });
 btnRecenterView.addEventListener('click', () => {
   envManager.workbench.focusStation('table');
-  syncSandboxStationUi();
   btnRecenterView.blur();
+});
+
+btnWeaponsToggle.addEventListener('click', () => {
+  handleGlobalAction('toggleWeapons');
+  btnWeaponsToggle.blur();
+});
+btnPanelWeapons.addEventListener('click', () => {
+  handleGlobalAction('toggleWeapons');
+  btnPanelWeapons.blur();
+});
+btnPanelSlash.addEventListener('click', () => {
+  if (envManager.driving.getForm() !== 'mecha') setVehicleForm('mecha');
+  envManager.driving.triggerSwordSlash();
+  syncWeaponsUi(true);
+  btnPanelSlash.blur();
+});
+btnAuditWorld.addEventListener('click', () => {
+  const report = envManager.driving.facility.runPhysicalTraversalAudit();
+  showWorldToast(
+    report.allPassed
+      ? `TRAVERSAL AUDIT PASS: ${report.totalSamples}/${report.totalSamples} CLEAR (0 INVISIBLE WALLS)`
+      : `TRAVERSAL AUDIT: ${report.totalBlocked} BLOCKED SAMPLES`,
+    report.allPassed ? '#34d399' : '#ef4444'
+  );
+  btnAuditWorld.blur();
+});
+btnBossRematch.addEventListener('click', () => {
+  const tier = envManager.driving.rematchBoss();
+  showWorldToast(`OMEGA-TITAN MK-IV RESPAWNED · DIFFICULTY TIER ${tier}!`, '#ef4444');
+  btnBossRematch.blur();
 });
 
 btnFormCycle.addEventListener('click', () => {
@@ -838,16 +1008,23 @@ btnHeadlights.addEventListener('click', () => {
   btnHeadlights.blur();
 });
 btnServeSandwich.addEventListener('click', () => {
-  envManager.workbench.serveAndNextOrder();
+  const res = envManager.sandwich.serveCurrentOrder();
   lastSandwichSig = '';
-  updateSandwichHud();
-  showWorldToast('SANDWICH SERVED! NEXT ORDER READY', '#34d399');
+  updateSandwichShopHud();
+  if (res) {
+    showWorldToast(
+      `SERVED ${res.customer.toUpperCase()} (${res.accuracy}% ACC) · +$${res.earnedCash} CASH + $${res.earnedTip} TIP!`,
+      res.accuracy >= 75 ? '#34d399' : '#fbbf24'
+    );
+  } else {
+    showWorldToast('STACK INGREDIENTS ON BOARD BEFORE SERVING!', '#f59e0b');
+  }
   btnServeSandwich.blur();
 });
 btnResetSandwich.addEventListener('click', () => {
-  envManager.workbench.resetSandwich();
+  envManager.sandwich.resetBoardIngredients();
   lastSandwichSig = '';
-  updateSandwichHud();
+  updateSandwichShopHud();
   btnResetSandwich.blur();
 });
 
@@ -891,7 +1068,10 @@ chkDualCam.addEventListener('change', async () => {
 
 chkHandRot.addEventListener('change', () => { cameraTracker.rotationEnabled = chkHandRot.checked; });
 chkMirror.addEventListener('change', () => { cameraTracker.mirror = chkMirror.checked; });
-chkPinchOrbit.addEventListener('change', () => { envManager.workbench.pinchOrbitEnabled = chkPinchOrbit.checked; });
+chkPinchOrbit.addEventListener('change', () => {
+  envManager.workbench.pinchOrbitEnabled = chkPinchOrbit.checked;
+  envManager.sandwich.pinchOrbitEnabled = chkPinchOrbit.checked;
+});
 chkInvertDepth.addEventListener('change', () => { cameraTracker.invertDepth = chkInvertDepth.checked; });
 chkSwapHands.addEventListener('change', () => { cameraTracker.swapHands = chkSwapHands.checked; });
 chkInvertZ.addEventListener('change', () => { cameraTracker.invertBottomZ = chkInvertZ.checked; });
@@ -914,9 +1094,9 @@ chkPitchPedals.addEventListener('change', () => { switchCtrl.motionPedalAssist =
 btnSwitchRecenter.addEventListener('click', () => switchCtrl.recenter());
 btnKeyRecenter.addEventListener('click', () => keyCtrl.recenter());
 
-// Initial setup
-setEnvironment('workbench');
-setControlMode('camera');
+// Initial setup (Tab 1 Proving Grounds & Boss Arena active cleanly behind Launch Overlay!)
+setEnvironment('driving');
+setControlMode('keyboard');
 cameraTracker.refreshDevices();
 
 function formatHandState(label, state, extra = '') {
@@ -966,7 +1146,7 @@ function tick(now) {
   let trackedCam = null;
   let driveInputs = { mode: activeMode, steerInput: 0, throttle: 0, brake: 0, handbrake: false, directWheelAngle: null };
 
-  if (activeMode === 'camera' && envId === 'workbench') {
+  if (activeMode === 'camera' && envId !== 'driving') {
     trackedCam = cameraTracker.update(now, bounds);
     if (cameraTracker.running) {
       handTargets = {
@@ -1028,28 +1208,29 @@ function tick(now) {
     switchCtrl.update(dt, false, envId);
   }
 
-  // Step active environment
-  if (envId === 'workbench') {
+  // Step active environment (Tab 1: Driving/Boss, Tab 2: Hand Sandbox, Tab 3: Sandwich Shop)
+  if (envId === 'workbench' || envId === 'sandwich') {
+    const worldObj = envId === 'sandwich' ? envManager.sandwich : envManager.workbench;
     const smoothRate = activeMode === 'camera' ? 16 : 22;
     leftHand.setTarget(handTargets.left);
     rightHand.setTarget(handTargets.right);
     leftHand.update(dt, smoothRate);
     rightHand.update(dt, smoothRate);
 
-    const leftRes = envManager.workbench.syncHandInteraction('left', leftHand, dt);
-    const rightRes = envManager.workbench.syncHandInteraction('right', rightHand, dt);
+    const leftRes = worldObj.syncHandInteraction('left', leftHand, dt);
+    const rightRes = worldObj.syncHandInteraction('right', rightHand, dt);
 
-    // Pinch-to-Orbit Camera when open-air pinching (not holding an ingredient/cube!)
+    // Thumb+Index ONLY Pinch-to-Orbit Camera when open-air pinching!
     if (trackedCam && cameraTracker.running) {
-      envManager.workbench.updatePinchOrbit(trackedCam, Boolean(leftRes.grabbedCube), Boolean(rightRes.grabbedCube));
+      worldObj.updatePinchOrbit(trackedCam, Boolean(leftRes.grabbedCube), Boolean(rightRes.grabbedCube));
     }
 
     const hoveredIds = new Set();
     if (leftRes.hoveredCube) hoveredIds.add(leftRes.hoveredCube.id);
     if (rightRes.hoveredCube) hoveredIds.add(rightRes.hoveredCube.id);
 
-    envManager.workbench.step(dt, hoveredIds);
-    updateSandwichHud();
+    worldObj.step(dt, hoveredIds);
+    if (envId === 'sandwich') updateSandwichShopHud();
 
     hudLeftState.textContent = formatHandState('LEFT HAND', leftRes.state, (leftRes.grabbedCube?.label || leftRes.grabbedCube?.id)?.toUpperCase());
     hudLeftState.dataset.state = leftRes.state;
@@ -1060,6 +1241,10 @@ function tick(now) {
 
     btnFlipCar.classList.toggle('active-chip', driveRes.isFlipped);
     partsStatusBadge.textContent = driveRes.partsStatus;
+    if (driveRes.weapons) {
+      syncWeaponsUi(driveRes.weapons.deployed);
+      weaponsStatusBadge.textContent = `${driveRes.weapons.deployed ? 'DEPLOYED' : 'STOWED'} · HEAT ${driveRes.weapons.heatPct}%${driveRes.weapons.comboStep ? ` · COMBO ${driveRes.weapons.comboStep}/3` : ''}`;
+    }
     hudLeftState.textContent = formatHandState('LEFT HAND', driveRes.leftState);
     hudLeftState.dataset.state = driveRes.leftState;
     hudRightState.textContent = formatHandState('RIGHT HAND', driveRes.rightState);
@@ -1071,9 +1256,14 @@ function tick(now) {
       : `${driveRes.mph} MPH (${driveRes.kmh} KM/H) · ${driveRes.gear} · SW ${driveRes.wheelDeg}° · μ=${driveRes.muTotal.toFixed(2)} (${driveRes.muSurface.toFixed(2)}×${driveRes.muTire.toFixed(2)}) · ${driveRes.isFlipped ? 'FLIPPED! PRESS R' : driveRes.onLoop ? '360° LOOP!' : driveRes.airborne ? 'AIRBORNE!' : driveRes.zone}`;
     updateChaseSpeedoHud(driveRes);
     updateJetFlightHud(driveRes);
+    updateBossHud(driveRes);
 
-    // Instant World Event Popups (Shockwave, Boost Pads, Stunt Rings, Bowling Pins, Mega-Jump, Speed-Trap, Speedway Lap)
-    if (driveRes.shockwaveEvent) {
+    // Instant World Event Popups (Boss Victory/Armor Break, Shockwave, Boost Pads, Stunt Rings, Bowling Pins, Mega-Jump, Speed-Trap, Speedway Lap)
+    if (driveRes.bossHit?.defeatedNow) {
+      showWorldToast(`OMEGA-TITAN MK-IV CORE OVERLOAD! VICTORY · +${5000 * driveRes.boss.tier} PTS`, '#34d399');
+    } else if (driveRes.bossHit?.armorBroken) {
+      showWorldToast(`BOSS ARMOR DESTROYED (${driveRes.bossHit.partId.toUpperCase()}) · WEAK POINT EXPOSED!`, '#f97316');
+    } else if (driveRes.shockwaveEvent) {
       showWorldToast(`MECHA GROUND-POUND SHOCKWAVE! (${driveRes.shockwaveEvent.dropM}M DROP) · +250 PTS`, '#a855f7');
     } else if (driveRes.boostTriggered) {
       showWorldToast(`BOOST PAD! (${driveRes.boostTriggered.name}) · +150 PTS`, '#00f5d4');

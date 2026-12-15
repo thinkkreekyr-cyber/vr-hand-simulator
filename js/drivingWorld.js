@@ -5,6 +5,8 @@ import { FlightPhysics } from './flightPhysics.js';
 import { MechaPhysics } from './mechaPhysics.js';
 import { SteeringSystem } from './steeringSystem.js';
 import { DetachablePartsSystem } from './partReassembly.js';
+import { WeaponsSystem } from './weaponsSystem.js';
+import { OmegaTitanBoss } from './bossArena.js';
 
 export { DEFAULT_CUSTOMS, CUSTOMS_PRESETS, DISTRICT_SPAWNS };
 export const VEHICLE_FORMS = ['car', 'jet', 'mecha'];
@@ -106,6 +108,9 @@ export class DrivingWorld {
     this.physics = new VehiclePhysics(this.facility);
     this.flight = new FlightPhysics(this.physics, this.facility);
     this.mecha = new MechaPhysics(this.physics, this.facility);
+    this.weapons = new WeaponsSystem(this.scene, this.facility);
+    this.boss = new OmegaTitanBoss(this.scene, this.facility);
+    this._mouseFiring = false;
     this.partsSystem = new DetachablePartsSystem(this.scene, this.facility, {
       onWheelDetachedChange: (wheelIndex, detached) => {
         if (this.physics.wheels[wheelIndex]) {
@@ -145,8 +150,28 @@ export class DrivingWorld {
     this._buildCarRig();
     this._buildJetSubAssemblies();
     this._buildMechaSubAssemblies();
+    this.weapons.attachToRig({
+      carBodyPivot: this.carBodyPivot,
+      jetGroup: this.jetGroup,
+      mechaArms: this.mechaArms,
+      trimMat: this.trimMat,
+      chromeMat: this.chromeMat,
+      bodyPaintMat: this.bodyPaintMat,
+    });
     this._syncVisualsFromPhysics();
     this._bindCanvasClick();
+  }
+
+  toggleWeapons() {
+    return this.weapons.toggleDeployed();
+  }
+
+  triggerSwordSlash() {
+    return this.weapons.triggerSwordSlash(this.form);
+  }
+
+  rematchBoss() {
+    return this.boss.respawnRematch();
   }
 
   getForm() {
@@ -1151,20 +1176,45 @@ export class DrivingWorld {
   }
 
   _bindCanvasClick() {
-    this.canvas.addEventListener('pointerdown', (e) => {
-      if (!this.active || this.getViewMode() === 'chase') return;
-      const rect = this.canvas.getBoundingClientRect();
-      const ndc = new THREE.Vector2(
-        ((e.clientX - rect.left) / rect.width) * 2 - 1,
-        -((e.clientY - rect.top) / rect.height) * 2 + 1
-      );
-      this._raycaster.setFromCamera(ndc, this.camera);
-      const hits = this._raycaster.intersectObjects(this.cockpitButtons.map((b) => b.mesh), false);
-      if (hits.length > 0) {
-        const btn = this.cockpitButtons.find((b) => b.mesh === hits[0].object);
-        if (btn) this._triggerCockpitButton(btn);
-      }
+    this.canvas.addEventListener('contextmenu', (e) => {
+      if (this.active) e.preventDefault();
     });
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (!this.active) return;
+      // Right Click -> Mecha Forearm-Folding Sword 3-Hit Combo Slash!
+      if (e.button === 2) {
+        if (this.form === 'mecha') {
+          this.weapons.triggerSwordSlash('mecha');
+        }
+        return;
+      }
+      if (e.button !== 0) return;
+
+      // In Cockpit View, check interactive 3D console buttons first before firing lasers!
+      if (this.getViewMode() !== 'chase') {
+        const rect = this.canvas.getBoundingClientRect();
+        const ndc = new THREE.Vector2(
+          ((e.clientX - rect.left) / rect.width) * 2 - 1,
+          -((e.clientY - rect.top) / rect.height) * 2 + 1
+        );
+        this._raycaster.setFromCamera(ndc, this.camera);
+        const hits = this._raycaster.intersectObjects(this.cockpitButtons.map((b) => b.mesh), false);
+        if (hits.length > 0) {
+          const btn = this.cockpitButtons.find((b) => b.mesh === hits[0].object);
+          if (btn) {
+            this._triggerCockpitButton(btn);
+            return;
+          }
+        }
+      }
+
+      // Left Click -> Auto-deploy & Fire Tri-Form Laser Blasters!
+      this._mouseFiring = true;
+    });
+    window.addEventListener('pointerup', (e) => {
+      if (e.button === 0) this._mouseFiring = false;
+    });
+    window.addEventListener('blur', () => { this._mouseFiring = false; });
   }
 
   _triggerCockpitButton(btn) {
@@ -1458,6 +1508,7 @@ export class DrivingWorld {
       airbrake = false,
       walkSlow = false,
       dashKey = false,
+      fireWeapon = false,
     } = driveInputs;
 
     // Advance 1.2-second smooth multi-stage mechanical skeletal transformation animation!
@@ -1637,8 +1688,27 @@ export class DrivingWorld {
       }
     }
 
-    // Sync Tri-Form rig, detachable parts, interactive landmarks & cones (ZERO smoke!)
+    // Sync Tri-Form rig, detachable parts, Tri-Form Weapons, OMEGA-TITAN Boss, interactive landmarks & cones (ZERO smoke!)
     this._syncVisualsFromPhysics();
+    const isFiring = Boolean(fireWeapon) || this._mouseFiring;
+    const weaponRes = this.weapons.update(clampedDt, {
+      activeForm: this.form,
+      firing: isFiring,
+      physics: this.physics,
+      mechaArms: this.mechaArms,
+      bossArena: this.boss,
+      onScore: (pts) => { this.stuntScore += pts; },
+    });
+    const bossTelemetry = this.boss.update(clampedDt, this.physics.position, this.physics.velocity, this.form);
+    if (weaponRes.bossHit?.defeatedNow) {
+      this.stuntScore += 5000 * this.boss.tier;
+    }
+    if (this.facility.checkArenaRechargePads(0, this.physics.position)) {
+      this.physics.nosFuel = 1.0;
+      this.mecha.jumpJetFuel = 1.0;
+      this.weapons.rechargeEnergy();
+    }
+
     this.partsSystem.update(clampedDt);
     this._updateCockpitButtons(clampedDt, leftHand, rightHand, false, false);
     this.facility.updateCones(clampedDt, this.physics.position, this.physics.velocity);
@@ -1728,6 +1798,9 @@ export class DrivingWorld {
       transformProgress: Number(this.transformT.toFixed(2)),
       flight: { ...this.flight.telemetry },
       mecha: { ...this.mecha.telemetry },
+      weapons: { ...this.weapons.telemetry },
+      boss: bossTelemetry,
+      bossHit: weaponRes.bossHit,
       planes: this.partsSystem.getPlaneIntegritySummary(),
       shockwaveEvent: shockEv,
       leftState,

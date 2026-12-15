@@ -31,35 +31,50 @@
         <p>Switch environments anytime from the top bar or press <kbd>ESC</kbd> to reopen this launcher.</p>
       </div>
 
-      <div class="env-card-grid">
+      <div class="env-card-grid env-card-grid-3">
+        <button class="env-card driving-card" data-select-env="driving">
+          <div class="env-card-top">
+            <span class="env-card-icon">🏎️</span>
+            <span class="env-card-tag">TAB 1</span>
+          </div>
+          <h3>Proving Grounds &amp; Boss Battle Arena</h3>
+          <p>Tri-Form Car / 6-DOF Jet / Bipedal Mecha simulator with deployable Laser Blasters, Mecha Forearm-Folding Sword, and the 250m OMEGA-TITAN MK-IV Colosseum Boss Fight.</p>
+          <ul class="env-card-specs">
+            <li>Joy-Con User-Relative IMU &amp; Zero-Drop Keyboard ONLY (locked FPS)</li>
+            <li>Hollow accessible world: Loops, 4km Speedway, +56m Touge &amp; Boss Arena</li>
+            <li>Omni-planar 51-part destruction + ring-free mystical reassembly</li>
+          </ul>
+          <span class="env-card-cta">Launch Proving Grounds →</span>
+        </button>
+
         <button class="env-card" data-select-env="workbench">
           <div class="env-card-top">
-            <span class="env-card-icon">🥪</span>
-            <span class="env-card-tag">MODE 1</span>
+            <span class="env-card-icon">🖐️</span>
+            <span class="env-card-tag">TAB 2</span>
           </div>
-          <h3>Free-Space Hand Sandbox &amp; Sandwich Kitchen</h3>
-          <p>Single-camera 21-landmark 5-finger articulated hands with unconstrained splay, forearm pronation/supination roll, pinhole Z-depth telemetry, Pinch-to-Orbit camera, and a physical 3D Sandwich-Making Mini-Game.</p>
+          <h3>Hand-Tracking Sandbox Studio</h3>
+          <p>Single-camera 21-landmark 5-finger articulated hands with unconstrained splay, forearm pronation/supination roll, pinhole Z-depth telemetry, Table Cube physics, and Thumb+Index Pinch-to-Orbit camera.</p>
           <ul class="env-card-specs">
-            <li>Pick up &amp; stack Bread, Lettuce, Tomato, Cheese, Patty &amp; Top Bun</li>
-            <li>Pinch-to-Orbit single-hand camera &amp; two-hand pinch zoom</li>
+            <li>Interactive Table Cube 01 + spawnable physics cubes</li>
+            <li>Live 5-finger flex, splay, forearm roll &amp; Z-depth readouts</li>
             <li>Single-Webcam + Switch Joy-Con IMU + Keyboard support</li>
           </ul>
           <span class="env-card-cta">Launch Hand Sandbox →</span>
         </button>
 
-        <button class="env-card driving-card" data-select-env="driving">
+        <button class="env-card sandwich-card-btn" data-select-env="sandwich">
           <div class="env-card-top">
-            <span class="env-card-icon">🏎️</span>
-            <span class="env-card-tag">MODE 2</span>
+            <span class="env-card-icon">🥪</span>
+            <span class="env-card-tag">TAB 3</span>
           </div>
-          <h3>Proving Grounds &amp; 4km Elliptical Superspeedway</h3>
-          <p>5.6 km × 5.6 km interconnected world: Bidirectional 25m/40m Clothoid Loops, 30° Banked Superspeedway, North Mountain Touge, 8 Friction Lanes (μ = 0.01–10.00), 15°/25°/35° Mega-Jumps, 4.8 km Salt Flat &amp; Cloverleaf Overpass.</p>
+          <h3>Sandwich Shop Customer Game</h3>
+          <p>Dedicated full-screen 5-finger Pinch-to-Orbit culinary game with ingredient prep station, 3-customer order queue, patience timers, accuracy scoring, combo streaks, and persistent cash/tip wallet.</p>
           <ul class="env-card-specs">
-            <li>Joy-Con User-Relative Roll &amp; Zero-Drop Keyboard ONLY (locked FPS)</li>
-            <li>μ = 1.00 default, zero-slip lateral bite &amp; weight-coupled rollover</li>
-            <li>Mystical detachable crash parts + levitating magnetic self-reassembly</li>
+            <li>Stack Bottom Bun, Patty, Cheese, Lettuce, Tomato, Bacon &amp; Top Bun</li>
+            <li>Live patience timers, 0–100% accuracy scoring &amp; tip combos</li>
+            <li>Persistent Cash &amp; Tip Wallet saved across sessions</li>
           </ul>
-          <span class="env-card-cta">Launch Driving Simulator →</span>
+          <span class="env-card-cta">Open Sandwich Shop →</span>
         </button>
       </div>
 
@@ -81,44 +96,52 @@
     </div>
 
     <div class="switch-cluster">
-      <!-- Environment Selection Interface -->
-      <div class="pill-switch env-switch" role="group" aria-label="Environment Selector">
-        <button class="env-btn active" data-env="workbench" aria-pressed="true" title="Mode 1: Free-Space Articulated Hand Sandbox">
-          <span>🖐️</span> Sandbox
+      <!-- 3 Clean Top-Level Isolated Application Tabs -->
+      <div class="pill-switch env-switch" role="group" aria-label="Application Tabs">
+        <button class="env-btn active" data-env="driving" aria-pressed="true" title="Tab 1: Proving Grounds & Boss Battle Arena (Car / Jet / Mecha)">
+          <span>🏎️</span> Proving Grounds
         </button>
-        <button class="env-btn" data-env="driving" aria-pressed="false" title="Mode 2: Proving Grounds Driving Simulator">
-          <span>🏎️</span> Driving Sim
+        <button class="env-btn" data-env="workbench" aria-pressed="false" title="Tab 2: Hand-Tracking Sandbox Studio">
+          <span>🖐️</span> Hand Sandbox
+        </button>
+        <button class="env-btn" data-env="sandwich" aria-pressed="false" title="Tab 3: Dedicated Sandwich Shop Customer Game">
+          <span>🥪</span> Sandwich Shop
         </button>
       </div>
 
-      <!-- Control Mode Toggle Switch (Camera available strictly in Mode 1 Sandbox; Joy-Con + Keyboard in Mode 2 Driving) -->
+      <!-- Control Mode Toggle Switch (Camera in Sandbox & Sandwich Shop; Switch + Keyboard ONLY in Proving Grounds) -->
       <div class="pill-switch mode-switch" role="group" aria-label="Control Mode Toggle">
-        <button id="btn-cam-mode" class="mode-btn active" data-mode="camera" aria-pressed="true" title="Single-Camera 5-Finger Hand Tracking (Sandbox Mode)">
-          <span>📷</span> Camera
+        <button id="btn-cam-mode" class="mode-btn" data-mode="camera" aria-pressed="false" title="Single-Camera 5-Finger Hand Tracking">
+          <span>📷</span> Cam
         </button>
-        <button class="mode-btn" data-mode="switch" aria-pressed="false" title="Nintendo Switch Bluetooth + User-Relative 6-Axis IMU (Tab)">
+        <button class="mode-btn" data-mode="switch" aria-pressed="false" title="Nintendo Switch Bluetooth + User-Relative 6-Axis IMU">
           <span>🎮</span> Switch
         </button>
-        <button class="mode-btn" data-mode="keyboard" aria-pressed="false" title="Zero-Drop Multi-Key Keyboard Controls (Tab)">
-          <span>⌨️</span> Keyboard
+        <button class="mode-btn active" data-mode="keyboard" aria-pressed="true" title="Zero-Drop Multi-Key Keyboard Controls">
+          <span>⌨️</span> Keys
         </button>
       </div>
     </div>
 
     <!-- Context-Aware Actions -->
-    <div id="actions-workbench" class="top-actions">
-      <button id="btn-sandwich-station" class="action-btn" title="Turn camera to the Left-Wall Sandwich Kitchen (or back to Table Cube)">Sandwich Wall</button>
+    <div id="actions-workbench" class="top-actions hidden">
+      <button id="btn-goto-sandwich" class="action-btn form-chip" title="Open Dedicated Sandwich Shop Game Tab">Sandwich Shop →</button>
       <button id="btn-reset-cube" class="action-btn" title="Reset cube onto center table (R)">Reset Cube</button>
       <button id="btn-add-cube" class="action-btn" title="Spawn an extra physics cube">+ Cube</button>
       <button id="btn-recenter-view" class="action-btn" title="Recenter 3D camera onto Table Cube">Recenter</button>
     </div>
 
-    <div id="actions-driving" class="top-actions hidden">
+    <div id="actions-sandwich" class="top-actions hidden">
+      <button id="btn-shop-reset-board" class="action-btn" title="Return all ingredients to prep trays">Clear Board</button>
+      <button id="btn-shop-recenter" class="action-btn" title="Recenter camera on cutting board">Recenter</button>
+    </div>
+
+    <div id="actions-driving" class="top-actions">
       <button id="btn-form-cycle" class="action-btn form-chip" title="Transform Form: Car <-> Jet <-> Mecha (V / Tab)">Form: Car</button>
+      <button id="btn-weapons-toggle" class="action-btn" title="Deploy / Stow Tri-Form Laser Blasters & Mecha Sword (F)">Arms: OFF</button>
       <button id="btn-customs" class="action-btn customs-chip" title="Open Live Vehicle Customs & Tuning Garage (T)">Customs</button>
       <button id="btn-hud-toggle" class="action-btn" title="Toggle Speedometer & Gear HUD in Cockpit View">HUD</button>
-      <button id="btn-flip-car" class="action-btn" title="Flip car upright in place (R / U / Cockpit FLIP UP)">Flip</button>
-      <button id="btn-cruise" class="action-btn" title="Toggle Auto-Cruise (C)">Cruise</button>
+      <button id="btn-flip-car" class="action-btn" title="Flip car upright in place (R)">Flip</button>
       <button id="btn-reset-car" class="action-btn" title="Reset to proving ground spawn (Shift+R)">Reset</button>
       <button id="btn-drive-cam" class="action-btn" title="Cycle Cockpit / Wide / Chase Cam">View: Cockpit</button>
     </div>
@@ -139,6 +162,7 @@
           <span>World District / Facility Teleport</span>
           <select id="select-district">
             <option value="hub" selected>Central Hub &amp; Bidirectional Loops (25m / 40m)</option>
+            <option value="arena">SE · Boss Battle Arena (OMEGA-TITAN MK-IV Colosseum)</option>
             <option value="speedway">East · 4.0 km Banked Elliptical Superspeedway</option>
             <option value="touge">North · Mountain Touge, Canyon Bridge &amp; Escape Ramps</option>
             <option value="summit">North · Mountain Summit Turnaround Plaza (+56m)</option>
@@ -155,8 +179,20 @@
           <button id="btn-form-mecha" class="mini-chip" data-form="mecha">Mecha</button>
         </div>
         <div class="btn-row">
+          <button id="btn-panel-weapons" class="secondary-btn" title="Deploy / Stow Laser Blasters & Mecha Sword (F)">Deploy Arms (F)</button>
+          <button id="btn-panel-slash" class="secondary-btn" title="Mecha Forearm-Folding Sword Combo (E / Right-Click)">Sword (E)</button>
+        </div>
+        <div class="btn-row">
           <button id="btn-reassemble" class="secondary-btn" title="Trigger mystical cyan-gold part reassembly (H)">Reassemble (H)</button>
           <button id="btn-headlights" class="secondary-btn" title="Cycle Headlights Low / High / Off (L)">Lights: LOW</button>
+        </div>
+        <div class="btn-row">
+          <button id="btn-cruise" class="secondary-btn" title="Toggle Auto-Cruise in Car Mode (C)">Cruise</button>
+          <button id="btn-audit-world" class="secondary-btn" title="Run Physical Accessibility Traversal Audit">Run Audit</button>
+        </div>
+        <div class="telemetry-row">
+          <span>Weapons / Heat</span>
+          <code id="weapons-status-badge">STOWED · 0%</code>
         </div>
         <div class="telemetry-row">
           <span>Chassis Body Parts</span>
@@ -454,17 +490,17 @@
             </div>
             <div class="key-meta">
               <span><kbd data-key="KeyV">V</kbd>/<kbd>Tab</kbd> Transform</span>
+              <span><kbd data-key="KeyF">F</kbd> Deploy Arms</span>
+              <span><kbd data-key="Enter">Enter</kbd>/L-Click Fire</span>
+              <span><kbd data-key="KeyE">E</kbd>/R-Click Sword</span>
               <span><kbd data-key="KeyG">G</kbd> Jet Gear</span>
               <span><kbd data-key="ShiftLeft">Shift</kbd> NOS/AB/Sprint</span>
               <span><kbd data-key="Space">Space</kbd> Drift/Jump/Hover</span>
               <span><kbd data-key="KeyT">T</kbd> Customs</span>
               <span><kbd data-key="KeyH">H</kbd> Reassemble</span>
-              <span><kbd data-key="KeyL">L</kbd> Lights</span>
-              <span><kbd data-key="KeyR">R</kbd> Flip</span>
-              <span><kbd>Shift+R</kbd> Spawn</span>
             </div>
           </div>
-          <p class="tip">Car: WASD + Q/E Gear + Shift NOS. Jet: W/S Pitch, A/D Roll, Q/E Rudder, Shift Afterburner, G Gear, B Airbrake. Mecha: WASD Move, Shift Sprint, Space Jump/Double-Jump/Hold Hover, Ctrl/C Dash.</p>
+          <p class="tip">Press F to deploy Car Hood Turrets, Jet Wing Cannons, or Mecha Forearm-Folding Blasters &amp; 2.2m Sword. Left-Click / Enter fires lasers; Right-Click / E executes 3-hit Mecha Sword combos!</p>
         </div>
       </section>
     </div>
@@ -694,20 +730,64 @@
     </div>
   </aside>
 
-  <!-- Left-Wall Sandwich-Making Mini-Game Ticket (Mode 1 Sandbox; hidden until focused on Left Wall or toggled!) -->
-  <aside id="sandwich-order-card" class="sandwich-card hidden" aria-label="Left-Wall Sandwich Kitchen Order Ticket">
-    <div class="sandwich-head">
-      <span class="sandwich-badge">LEFT-WALL SANDWICH</span>
-      <span id="sandwich-served-count" class="served-pill">Served: 0</span>
+  <!-- Tab 3: Dedicated Full-Screen Sandwich Shop Customer Queue, Patience Timers, Scoring & Persistent Wallet -->
+  <aside id="sandwich-shop-hud" class="sandwich-shop-hud hidden" aria-label="Sandwich Shop Customer Queue and Wallet">
+    <div class="shop-wallet-bar">
+      <div><span>CASH WALLET</span><strong id="shop-cash-val">$0</strong></div>
+      <div><span>TIPS</span><strong id="shop-tips-val">$0</strong></div>
+      <div><span>STREAK</span><strong id="shop-streak-val">0×</strong></div>
+      <div><span>SERVED</span><strong id="shop-served-val">0</strong></div>
     </div>
-    <h3 id="sandwich-order-title">Order: Classic Club</h3>
-    <p class="sandwich-hint">Grab ingredients on the Left Wall counter &amp; stack bottom-to-top on the wooden cutting board. Thumb+Index pinch open air to orbit!</p>
-    <ul id="sandwich-layer-list" class="sandwich-list"></ul>
-    <div class="btn-row" style="margin-top:4px;">
-      <button id="btn-serve-sandwich" class="primary-btn" disabled>Serve &amp; Next Order</button>
-      <button id="btn-reset-sandwich" class="secondary-btn">Reset</button>
+
+    <div class="shop-queue-section">
+      <div class="shop-sec-head">
+        <span>CUSTOMER QUEUE</span>
+        <span id="shop-accuracy-pill" class="served-pill">Accuracy: 0%</span>
+      </div>
+      <div id="shop-queue-list" class="shop-queue-list"></div>
+    </div>
+
+    <div class="shop-active-ticket">
+      <div class="shop-sec-head">
+        <span id="shop-active-title">Active Order</span>
+        <span id="shop-active-pay" class="shop-pay-tag">$14 + Tip</span>
+      </div>
+      <ul id="shop-layer-list" class="sandwich-list"></ul>
+      <div class="shop-quick-stack">
+        <span class="shop-quick-lbl">Click Ingredient on Board or Quick-Stack:</span>
+        <div id="shop-ingredient-btns" class="shop-ing-grid"></div>
+      </div>
+      <div class="btn-row" style="margin-top:6px;">
+        <button id="btn-serve-sandwich" class="primary-btn">Serve Order</button>
+        <button id="btn-reset-sandwich" class="secondary-btn">Clear</button>
+      </div>
     </div>
   </aside>
+
+  <!-- Boss Battle Arena HUD (OMEGA-TITAN MK-IV Segmented Health Bar, Phase, Armor, Stagger & Rematch) -->
+  <section id="boss-hud" class="boss-hud hidden" aria-label="Boss Battle Status">
+    <div class="boss-hud-top">
+      <strong id="boss-name-lbl">OMEGA-TITAN MK-IV (TIER 1)</strong>
+      <div class="boss-badges">
+        <span id="boss-phase-badge" class="boss-pill">PHASE 1</span>
+        <span id="boss-armor-badge" class="boss-pill">ARMOR 8/8</span>
+        <span id="boss-shield-badge" class="boss-pill shield">SHIELD 100%</span>
+      </div>
+    </div>
+    <div class="boss-hp-track">
+      <div id="boss-hp-fill" class="boss-hp-fill" style="width:100%;"></div>
+      <div class="boss-hp-seg" style="left:33.3%;"></div>
+      <div class="boss-hp-seg" style="left:66.6%;"></div>
+    </div>
+    <div class="boss-hud-foot">
+      <span id="boss-state-lbl">SIEGE WALKER · TARGET SHOULDER CORES (2.5× CRIT)</span>
+      <code id="boss-hp-num">2400 / 2400 HP</code>
+    </div>
+    <div id="boss-victory-bar" class="boss-victory-bar hidden">
+      <span>CORE OVERLOAD VICTORY!</span>
+      <button id="btn-boss-rematch" class="primary-btn">Rematch Next Tier →</button>
+    </div>
+  </section>
 
   <!-- World Event Toast Popup (Jump Distance, Speed-Trap Radar, Speedway Lap Timer, Reassembly, Transformation) -->
   <div id="world-event-toast" class="world-event-toast hidden" role="status" aria-live="polite"></div>
@@ -742,9 +822,13 @@
               <line x1="-26" y1="44" x2="-10" y2="44" stroke="#f59e0b" stroke-width="1.4" stroke-dasharray="4 3" />
               <line x1="10" y1="44" x2="26" y2="44" stroke="#f59e0b" stroke-width="1.4" stroke-dasharray="4 3" />
             </g>
-            <!-- Fixed Aircraft Watermark Reticle -->
+            <!-- Fixed Aircraft Watermark Reticle + Live Boss Targeting Lead Reticle -->
             <path d="M -22 0 L -8 0 L -4 6 L 0 0 L 4 6 L 8 0 L 22 0" fill="none" stroke="#f8fafc" stroke-width="2" />
             <circle cx="0" cy="0" r="2.2" fill="#34d399" />
+            <g id="jet-lead-reticle" visibility="hidden">
+              <circle cx="0" cy="0" r="8" fill="none" stroke="#ef4444" stroke-width="1.6" stroke-dasharray="3 2" />
+              <circle cx="0" cy="0" r="1.8" fill="#fbbf24" />
+            </g>
           </g>
         </svg>
         <div class="jet-hdg-strip">

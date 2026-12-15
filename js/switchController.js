@@ -56,6 +56,7 @@ export class SwitchController {
       brake: 0,
       handbrake: false,
       boostShift: false,
+      fireWeapon: false,
     };
 
     this._prevButtons = new Map();
@@ -167,6 +168,7 @@ export class SwitchController {
       brake: 0,
       handbrake: false,
       boostShift: false,
+      fireWeapon: false,
     };
 
     const moveSpeed = 0.85 * this.sensitivity;
@@ -278,19 +280,20 @@ export class SwitchController {
     this.drivingInput.brake = brake;
     this.drivingInput.handbrake = handbrake;
     this.drivingInput.boostShift = throttle > 0.85 && (b(5) || b(7));
+    this.drivingInput.fireWeapon = b(7); // ZR = Rapid-Fire Laser Blasters (when deployed / in Arena!)
 
-    if (this._justPressed(gp.index, 3, b(3))) this.onAction('gearDrive');      // X = Drive (D)
-    if (this._justPressed(gp.index, 2, b(2))) this.onAction('gearReverse');    // Y = Reverse (R) / Toggle Jet Gear
+    if (this._justPressed(gp.index, 3, b(3))) this.onAction('gearDriveOrSlash'); // X = Drive (D) / Mecha Sword Slash!
+    if (this._justPressed(gp.index, 2, b(2))) this.onAction('gearReverse');      // Y = Reverse (R) / Toggle Jet Gear
     if (this._justPressed(gp.index, 0, b(0)) || this._justPressed(gp.index, 8, b(8))) {
-      this.onAction('flipCar');                                                // B / Minus = Flip Upright
+      this.onAction('flipCar');                                                  // B / Minus = Flip Upright
     }
     if (this._justPressed(gp.index, 9, b(9))) {
-      this.onAction('cycleForm');                                              // Plus = Tri-Form Transform (Car <-> Jet <-> Mecha)!
+      this.onAction('cycleForm');                                                // Plus = Tri-Form Transform!
     }
     if (this._justPressed(gp.index, 10, b(10)) || this._justPressed(gp.index, 11, b(11))) {
-      this.zeroGyro(false);                                                    // L3 / R3 = Recenter Gyro
+      this.zeroGyro(false);                                                      // L3 / R3 = Recenter Gyro
     }
-    if (this._justPressed(gp.index, 12, b(12))) this.onAction('gearUp');
+    if (this._justPressed(gp.index, 12, b(12))) this.onAction('toggleWeapons');  // D-Up = Deploy/Stow Laser Weapons!
     if (this._justPressed(gp.index, 13, b(13))) this.onAction('gearDown');
     if (this._justPressed(gp.index, 14, b(14))) this.onAction('reassembleCar');    // D-Left = Mystical Reassemble
     if (this._justPressed(gp.index, 15, b(15))) this.onAction('toggleHeadlights'); // D-Right = Headlights High/Low
@@ -314,8 +317,9 @@ export class SwitchController {
       if (b.zl || b.l || b.sl) this.drivingInput.brake = 1;
       if (b.a) this.drivingInput.handbrake = true;
       if (b.zr && b.r) this.drivingInput.boostShift = true;
+      if (b.zr) this.drivingInput.fireWeapon = true;
 
-      if (this._justPressed(`hid-${dev.kind}`, 'x', b.x)) this.onAction('gearDrive');
+      if (this._justPressed(`hid-${dev.kind}`, 'x', b.x)) this.onAction('gearDriveOrSlash');
       if (this._justPressed(`hid-${dev.kind}`, 'y', b.y)) this.onAction('gearReverse');
       if (this._justPressed(`hid-${dev.kind}`, 'b', b.b) || this._justPressed(`hid-${dev.kind}`, 'minus', b.minus)) {
         this.onAction('flipCar');
@@ -323,7 +327,7 @@ export class SwitchController {
       if (this._justPressed(`hid-${dev.kind}`, 'plus', b.plus)) {
         this.onAction('cycleForm');
       }
-      if (this._justPressed(`hid-${dev.kind}`, 'dUp', b.dUp)) this.onAction('gearUp');
+      if (this._justPressed(`hid-${dev.kind}`, 'dUp', b.dUp)) this.onAction('toggleWeapons');
       if (this._justPressed(`hid-${dev.kind}`, 'dDown', b.dDown)) this.onAction('gearDown');
       if (this._justPressed(`hid-${dev.kind}`, 'dLeft', b.dLeft)) this.onAction('reassembleCar');
       if (this._justPressed(`hid-${dev.kind}`, 'dRight', b.dRight)) this.onAction('toggleHeadlights');

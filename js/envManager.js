@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { SceneWorld } from './sceneWorld.js';
 import { DrivingWorld } from './drivingWorld.js';
+import { SandwichShopWorld } from './sandwichShopWorld.js';
 import { HandRig } from './handRig.js';
 
 /**
- * Manages the shared WebGLRenderer and seamless switching between 3D VR Environments:
- *   - 'workbench': Studio Workbench Lab (Table, Interactive Cubes & 5-Finger Physics)
- *   - 'driving':   First-Person Driving Simulator (Cockpit, Grabbable Steering Wheel & Highway)
+ * Manages ONE shared WebGLRenderer and seamless zero-leak switching across 3 isolated top-level tabs:
+ *   - 'driving':   Tab 1 — Proving Grounds & Boss Battle Arena (Car / 6-DOF Jet / Bipedal Mecha, Joy-Con & Keyboard)
+ *   - 'workbench': Tab 2 — Hand-Tracking Sandbox (5-Finger Webcam Calibration, Table Cube & Thumb+Index Orbit)
+ *   - 'sandwich':  Tab 3 — Dedicated Sandwich Shop Game (Customer Order Queue, Patience Timers, Scoring & Persistent Wallet)
  */
 export class EnvironmentManager {
   constructor(canvas) {
@@ -25,26 +27,32 @@ export class EnvironmentManager {
 
     this.workbench = new SceneWorld(this.renderer, this.canvas);
     this.driving = new DrivingWorld(this.renderer, this.canvas);
+    this.sandwich = new SandwichShopWorld(this.renderer, this.canvas);
 
-    // Dedicated pair of 5-finger hands in each scene (keeps Three.js scene graphs clean & zero-stutter!)
+    // Dedicated pair of 5-finger hands in each scene (keeps Three.js scene graphs completely isolated & zero-leak!)
     this.hands = {
       workbench: { left: new HandRig('left'), right: new HandRig('right') },
       driving: { left: new HandRig('left'), right: new HandRig('right') },
+      sandwich: { left: new HandRig('left'), right: new HandRig('right') },
     };
 
     this.workbench.registerHand('left', this.hands.workbench.left);
     this.workbench.registerHand('right', this.hands.workbench.right);
     this.driving.registerHand('left', this.hands.driving.left);
     this.driving.registerHand('right', this.hands.driving.right);
+    this.sandwich.registerHand('left', this.hands.sandwich.left);
+    this.sandwich.registerHand('right', this.hands.sandwich.right);
 
-    this.activeEnvId = 'workbench';
-    this.setEnvironment('workbench');
+    this.activeEnvId = 'driving';
+    this.setEnvironment('driving');
 
     window.addEventListener('resize', () => this.resize());
   }
 
   getActiveWorld() {
-    return this.activeEnvId === 'driving' ? this.driving : this.workbench;
+    if (this.activeEnvId === 'driving') return this.driving;
+    if (this.activeEnvId === 'sandwich') return this.sandwich;
+    return this.workbench;
   }
 
   getActiveHands() {
@@ -52,10 +60,11 @@ export class EnvironmentManager {
   }
 
   setEnvironment(envId) {
-    if (envId !== 'workbench' && envId !== 'driving') return;
+    if (envId !== 'workbench' && envId !== 'driving' && envId !== 'sandwich') return;
     this.activeEnvId = envId;
     this.workbench.setActive(envId === 'workbench');
     this.driving.setActive(envId === 'driving');
+    this.sandwich.setActive(envId === 'sandwich');
   }
 
   resize() {
@@ -64,5 +73,6 @@ export class EnvironmentManager {
     this.renderer.setSize(w, h);
     this.workbench.resize(w, h);
     this.driving.resize(w, h);
+    this.sandwich.resize(w, h);
   }
 }
