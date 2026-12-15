@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { TestFacility, FACILITY_HALF_SIZE, DISTRICT_SPAWNS } from './testFacility.js';
 import { VehiclePhysics, DEFAULT_CUSTOMS, CUSTOMS_PRESETS } from './vehiclePhysics.js';
+import { FlightPhysics } from './flightPhysics.js';
+import { MechaPhysics } from './mechaPhysics.js';
 import { SteeringSystem } from './steeringSystem.js';
 import { DetachablePartsSystem } from './partReassembly.js';
 
 export { DEFAULT_CUSTOMS, CUSTOMS_PRESETS, DISTRICT_SPAWNS };
+export const VEHICLE_FORMS = ['car', 'jet', 'mecha'];
 
 function createCarbonWeaveTexture() {
   const c = document.createElement('canvas');
@@ -101,6 +104,8 @@ export class DrivingWorld {
     this._initScene();
     this.facility = new TestFacility(this.scene);
     this.physics = new VehiclePhysics(this.facility);
+    this.flight = new FlightPhysics(this.physics, this.facility);
+    this.mecha = new MechaPhysics(this.physics, this.facility);
     this.partsSystem = new DetachablePartsSystem(this.scene, this.facility, {
       onWheelDetachedChange: (wheelIndex, detached) => {
         if (this.physics.wheels[wheelIndex]) {
@@ -113,6 +118,24 @@ export class DrivingWorld {
       trackWidth: this.physics.trackWidth,
     });
 
+    // Tri-Form Transformation State Machine ('car' <-> 'jet' <-> 'mecha', 1.2s skeletal animation!)
+    this.form = 'car';
+    this.prevForm = 'car';
+    this.transformT = 1.0;        // 0..1 progress of 1.2s mechanical articulation
+    this.transformDuration = 1.2; // Exact 1.2s mechanical transformation animation
+    this.jetBlend = 0.0;          // 0..1 jet wing/tail/nozzle deployment
+    this.mechaBlend = 0.0;        // 0..1 bipedal mecha upright transformation
+
+    // Ground-Pound Shockwave visual ring (expands on terrain upon heavy Mecha landing)
+    this._shockwaveTimer = 0;
+    this._shockwaveMesh = new THREE.Mesh(
+      new THREE.RingGeometry(0.8, 1.8, 40),
+      new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0, side: THREE.DoubleSide })
+    );
+    this._shockwaveMesh.rotation.x = -Math.PI / 2;
+    this._shockwaveMesh.visible = false;
+    this.scene.add(this._shockwaveMesh);
+
     // Functional Automotive Lighting & Fun Stunt Score state
     this.headlightMode = 'low'; // 'low' | 'high' | 'off'
     this.turnSignal = 'off';    // 'off' | 'left' | 'right'
@@ -120,8 +143,68 @@ export class DrivingWorld {
     this.stuntScore = 0;
 
     this._buildCarRig();
+    this._buildJetSubAssemblies();
+    this._buildMechaSubAssemblies();
     this._syncVisualsFromPhysics();
     this._bindCanvasClick();
+  }
+
+  getForm() {
+    return this.form;
+  }
+
+  /**
+   * Seamless Tri-Form Transformation ('car' <-> 'jet' <-> 'mecha') at ANY speed (ground, jump, or mid-air!)
+   * Preserves exact world position and momentum cleanly while running the 1.2s mechanical articulation.
+   */
+  setForm(nextForm) {
+    if (!VEHICLE_FORMS.includes(nextForm) || nextForm === this.form) return this.form;
+    this.prevForm = this.form;
+    this.form = nextForm;
+    this.transformT = 0.0;
+
+    if (nextForm === 'jet') {
+      this.flight.enterFromVehicle();
+      // Auto-switch to dynamic Chase Cam when transforming to Jet or Mecha so full transformation is visible!
+      if (this.getViewMode() !== 'chase') {
+        this.viewIndex = 2;
+        this._applyCameraMode();
+      }
+    } else if (nextForm === 'mecha') {
+      this.mecha.enterFromVehicle();
+      if (this.getViewMode() !== 'chase') {
+        this.viewIndex = 2;
+        this._applyCameraMode();
+      }
+    } else {
+      // Returning to Car Mode: preserve position & velocity cleanly, level pitch/roll slightly if near ground!
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.physics.quaternion);
+      const yaw = Math.atan2(-fwd.x, -fwd.z);
+      const surf = this.facility.sampleSupportSurface(this.physics.position.x, this.physics.position.y, this.physics.position.z);
+      const agl = this.physics.position.y - surf.height;
+      if (this.prevForm === 'mecha') {
+        this.physics.position.y = Math.max(surf.height + 0.65, this.physics.position.y - 1.55);
+      } else if (agl < 1.2) {
+        this.physics.position.y = surf.height + 0.65;
+      }
+      if (agl < 4.0) {
+        this.physics.quaternion.setFromEuler(new THREE.Euler(0, yaw, 0, 'YXZ'));
+        this.physics.angularVelocity.multiplyScalar(0.25);
+      }
+      this.steering.reset();
+    }
+
+    this._applyCameraMode();
+    return this.form;
+  }
+
+  cycleForm() {
+    const idx = VEHICLE_FORMS.indexOf(this.form);
+    return this.setForm(VEHICLE_FORMS[(idx + 1) % VEHICLE_FORMS.length]);
+  }
+
+  toggleLandingGear() {
+    return this.flight.toggleLandingGear();
   }
 
   getWorkspaceBounds() {
@@ -206,6 +289,11 @@ export class DrivingWorld {
     this.physics.applyCustoms(partial);
     const c = this.physics.customs;
 
+    this.partsSystem.setTuning({
+      fragilityMult: c.panelFragility,
+      settleDelaySec: c.reassemblyDelaySec,
+    });
+
     this.steering.setTuning({
       maxSlewDegPerSec: c.wheelTurnSpeedDeg,
       maxFrontTireDeg: c.maxFrontTireDeg,
@@ -276,6 +364,12 @@ export class DrivingWorld {
 
   resetCar() {
     this.partsSystem.resetAllAttached();
+    this.flight.resetDamage();
+    this.form = 'car';
+    this.prevForm = 'car';
+    this.transformT = 1.0;
+    this.jetBlend = 0.0;
+    this.mechaBlend = 0.0;
     this.physics.reset(0, 135, 0);
     this.steering.reset();
     this.facility.resetCones();
@@ -286,7 +380,10 @@ export class DrivingWorld {
   warpToDistrict(districtId) {
     const d = DISTRICT_SPAWNS[districtId] || DISTRICT_SPAWNS.hub;
     this.partsSystem.resetAllAttached();
+    this.flight.resetDamage();
     this.physics.reset(d.x, d.z, d.yaw);
+    if (this.form === 'jet') this.flight.enterFromVehicle();
+    else if (this.form === 'mecha') this.mecha.enterFromVehicle();
     this.steering.reset();
     this._syncVisualsFromPhysics();
     this._applyCameraMode();
@@ -374,6 +471,8 @@ export class DrivingWorld {
       opacity: 0.72,
     });
     this.bodyPaintMat = bodyPaintMat;
+    this.trimMat = trimMat;
+    this.chromeMat = chromeMat;
     this.glassMat = glassMat;
     this.brakeLightMat = new THREE.MeshStandardMaterial({
       color: '#ef4444',
@@ -381,51 +480,99 @@ export class DrivingWorld {
       emissiveIntensity: 0.45,
     });
 
+    // Core articulating chassis pivot (tilts +90 deg upright into Mecha torso during 1.2s transformation!)
+    this.carBodyPivot = new THREE.Group();
+    this.carRig.add(this.carBodyPivot);
+
     const lowerTub = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.38, 4.02), bodyPaintMat);
     lowerTub.position.set(0, 0.04, 0.05);
-    this.carRig.add(lowerTub);
+    this.carBodyPivot.add(lowerTub);
 
-    // === 25 INDIVIDUALLY DETACHABLE EXTERIOR PARTS (Wheels, Windows, Doors, Roof, Hood, Bumpers, Lights, Mirrors, Skirts, Trunk, Spoiler) ===
+    // === OMNI-PLANAR 6-PLANE DESTRUCTIBLE CAR & SHARED PANELS (FRONT / REAR / LEFT / RIGHT / TOP / BOTTOM) ===
     const hood = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.14, 1.45), bodyPaintMat);
     hood.position.set(0, 0.34, -1.40);
     hood.rotation.x = 0.05;
-    this.carRig.add(hood);
-    this.partsSystem.registerPart('hood', hood, this.carRig);
+    this.carBodyPivot.add(hood);
+    this.partsSystem.registerPart('hood', hood, this.carBodyPivot, { plane: 'top', form: 'all' });
 
     const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.30, 0.24), trimMat);
     frontBumper.position.set(0, 0.02, -2.14);
-    this.carRig.add(frontBumper);
-    this.partsSystem.registerPart('frontBumper', frontBumper, this.carRig);
+    this.carBodyPivot.add(frontBumper);
+    this.partsSystem.registerPart('frontBumper', frontBumper, this.carBodyPivot, { plane: 'front', form: 'all' });
+
+    const frontSplitter = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.06, 0.34), trimMat);
+    frontSplitter.position.set(0, -0.16, -2.18);
+    this.carBodyPivot.add(frontSplitter);
+    this.partsSystem.registerPart('frontSplitter', frontSplitter, this.carBodyPivot, { plane: 'front', form: 'all' });
 
     const grille = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.20, 0.10), trimMat);
     grille.position.set(0, 0.16, -2.10);
-    this.carRig.add(grille);
-    this.partsSystem.registerPart('grille', grille, this.carRig);
+    this.carBodyPivot.add(grille);
+    this.partsSystem.registerPart('grille', grille, this.carBodyPivot, { plane: 'front', form: 'all' });
 
     const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.30, 0.24), trimMat);
     rearBumper.position.set(0, 0.02, 2.22);
-    this.carRig.add(rearBumper);
-    this.partsSystem.registerPart('rearBumper', rearBumper, this.carRig);
+    this.carBodyPivot.add(rearBumper);
+    this.partsSystem.registerPart('rearBumper', rearBumper, this.carBodyPivot, { plane: 'rear', form: 'all' });
+
+    const rearDiffuser = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.12, 0.28), trimMat);
+    rearDiffuser.position.set(0, -0.15, 2.20);
+    this.carBodyPivot.add(rearDiffuser);
+    this.partsSystem.registerPart('rearDiffuser', rearDiffuser, this.carBodyPivot, { plane: 'rear', form: 'all' });
 
     const leftDoor = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.46, 1.56), bodyPaintMat);
     leftDoor.position.set(-0.88, 0.14, 0.08);
-    this.carRig.add(leftDoor);
-    this.partsSystem.registerPart('leftDoor', leftDoor, this.carRig);
+    this.carBodyPivot.add(leftDoor);
+    this.partsSystem.registerPart('leftDoor', leftDoor, this.carBodyPivot, { plane: 'left', form: 'all' });
 
     const rightDoor = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.46, 1.56), bodyPaintMat);
     rightDoor.position.set(0.88, 0.14, 0.08);
-    this.carRig.add(rightDoor);
-    this.partsSystem.registerPart('rightDoor', rightDoor, this.carRig);
+    this.carBodyPivot.add(rightDoor);
+    this.partsSystem.registerPart('rightDoor', rightDoor, this.carBodyPivot, { plane: 'right', form: 'all' });
+
+    // Front & Rear Fenders (Left & Right Lateral Planes)
+    for (const sx of [-1, 1]) {
+      const side = sx < 0 ? 'left' : 'right';
+      const tag = sx < 0 ? 'L' : 'R';
+      const fFender = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.34, 1.05), bodyPaintMat);
+      fFender.position.set(sx * 0.89, 0.18, -1.32);
+      this.carBodyPivot.add(fFender);
+      this.partsSystem.registerPart(`frontFender${tag}`, fFender, this.carBodyPivot, { plane: side, form: 'all' });
+
+      const rFender = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.34, 1.05), bodyPaintMat);
+      rFender.position.set(sx * 0.89, 0.18, 1.42);
+      this.carBodyPivot.add(rFender);
+      this.partsSystem.registerPart(`rearFender${tag}`, rFender, this.carBodyPivot, { plane: side, form: 'all' });
+    }
 
     const sideSkirtL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 2.15), trimMat);
     sideSkirtL.position.set(-0.90, -0.14, 0.08);
-    this.carRig.add(sideSkirtL);
-    this.partsSystem.registerPart('sideSkirtL', sideSkirtL, this.carRig);
+    this.carBodyPivot.add(sideSkirtL);
+    this.partsSystem.registerPart('sideSkirtL', sideSkirtL, this.carBodyPivot, { plane: 'left', form: 'all' });
 
     const sideSkirtR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 2.15), trimMat);
     sideSkirtR.position.set(0.90, -0.14, 0.08);
-    this.carRig.add(sideSkirtR);
-    this.partsSystem.registerPart('sideSkirtR', sideSkirtR, this.carRig);
+    this.carBodyPivot.add(sideSkirtR);
+    this.partsSystem.registerPart('sideSkirtR', sideSkirtR, this.carBodyPivot, { plane: 'right', form: 'all' });
+
+    // Bottom Plane: Underbody Skid Plates & Side Steps!
+    const underSkidFront = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.06, 1.65), chromeMat);
+    underSkidFront.position.set(0, -0.19, -0.95);
+    this.carBodyPivot.add(underSkidFront);
+    this.partsSystem.registerPart('underSkidFront', underSkidFront, this.carBodyPivot, { plane: 'bottom', form: 'all' });
+
+    const underSkidRear = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.06, 1.65), chromeMat);
+    underSkidRear.position.set(0, -0.19, 1.05);
+    this.carBodyPivot.add(underSkidRear);
+    this.partsSystem.registerPart('underSkidRear', underSkidRear, this.carBodyPivot, { plane: 'bottom', form: 'all' });
+
+    for (const sx of [-1, 1]) {
+      const tag = sx < 0 ? 'L' : 'R';
+      const step = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 1.65), trimMat);
+      step.position.set(sx * 0.96, -0.20, 0.05);
+      this.carBodyPivot.add(step);
+      this.partsSystem.registerPart(`sideStep${tag}`, step, this.carBodyPivot, { plane: 'bottom', form: 'all' });
+    }
 
     const headMat = new THREE.MeshBasicMaterial({ color: '#e0f2fe' });
     this.headMat = headMat;
@@ -437,8 +584,8 @@ export class DrivingWorld {
       const sideTag = sx < 0 ? 'L' : 'R';
       const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.10), headMat);
       hl.position.set(sx, 0.18, -2.11);
-      this.carRig.add(hl);
-      this.partsSystem.registerPart(`headlight${sideTag}`, hl, this.carRig);
+      this.carBodyPivot.add(hl);
+      this.partsSystem.registerPart(`headlight${sideTag}`, hl, this.carBodyPivot, { plane: 'front', form: 'all' });
 
       const sigMat = sx < 0 ? this.signalLeftMat : this.signalRightMat;
       const fSig = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.08), sigMat);
@@ -447,7 +594,7 @@ export class DrivingWorld {
       rSig.position.set(sx * 1.24, 0.24, 2.21);
       const revL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.08), this.reverseLightMat);
       revL.position.set(sx * 0.48, 0.24, 2.21);
-      this.carRig.add(fSig, rSig, revL);
+      this.carBodyPivot.add(fSig, rSig, revL);
     }
 
     // Functional High-Beam / Low-Beam Headlight SpotLights!
@@ -461,7 +608,7 @@ export class DrivingWorld {
     this.headSpotR = new THREE.SpotLight('#e0f2fe', 11, 65, 0.44, 0.45, 1.2);
     this.headSpotR.position.set(0.66, 0.22, -2.12);
     this.headSpotR.target = headTargetR;
-    this.carRig.add(this.headSpotL, headTargetL, this.headSpotR, headTargetR);
+    this.carBodyPivot.add(this.headSpotL, headTargetL, this.headSpotR, headTargetR);
 
     // Clean Emissive Underglow Neon Strips + Point Light (Zero Smoke Particles!)
     this.underglowMat = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
@@ -475,7 +622,7 @@ export class DrivingWorld {
     ugB.position.set(0, -0.17, 2.08);
     this.underglowLight = new THREE.PointLight('#38bdf8', 2.8, 6.5);
     this.underglowLight.position.set(0, -0.22, 0.05);
-    this.carRig.add(ugL, ugR, ugF, ugB, this.underglowLight);
+    this.carBodyPivot.add(ugL, ugR, ugF, ugB, this.underglowLight);
 
     // Clean Twin Emissive Blue Nitrous Exhaust Flame Cones (zero smoke particles!)
     this.nosFlames = [];
@@ -485,14 +632,14 @@ export class DrivingWorld {
       cone.rotation.x = Math.PI / 2;
       cone.position.set(sx, -0.02, 2.74);
       cone.visible = false;
-      this.carRig.add(cone);
+      this.carBodyPivot.add(cone);
       this.nosFlames.push(cone);
     }
 
     const trunkLid = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.22, 0.95), bodyPaintMat);
     trunkLid.position.set(0, 0.36, 1.72);
-    this.carRig.add(trunkLid);
-    this.partsSystem.registerPart('trunkLid', trunkLid, this.carRig);
+    this.carBodyPivot.add(trunkLid);
+    this.partsSystem.registerPart('trunkLid', trunkLid, this.carBodyPivot, { plane: 'rear', form: 'all' });
 
     const spoilerGroup = new THREE.Group();
     spoilerGroup.position.set(0, 0.62, 2.08);
@@ -505,13 +652,13 @@ export class DrivingWorld {
       spoilerGroup.add(strut);
       const tail = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.09), this.brakeLightMat);
       tail.position.set(sx * 1.05, 0.24, 2.21);
-      this.carRig.add(tail);
-      this.partsSystem.registerPart(`taillight${sideTag}`, tail, this.carRig);
+      this.carBodyPivot.add(tail);
+      this.partsSystem.registerPart(`taillight${sideTag}`, tail, this.carBodyPivot, { plane: 'rear', form: 'all' });
     }
-    this.carRig.add(spoilerGroup);
-    this.partsSystem.registerPart('spoiler', spoilerGroup, this.carRig);
+    this.carBodyPivot.add(spoilerGroup);
+    this.partsSystem.registerPart('spoiler', spoilerGroup, this.carBodyPivot, { plane: 'rear', form: 'all' });
 
-    // === INDIVIDUALLY DETACHABLE WINDOWS (Windshield, Rear, Left, Right) + ROOF PANEL ===
+    // === INDIVIDUALLY DETACHABLE WINDOWS (Windshield/Canopy, Rear, Left, Right) + ROOF PANEL ===
     this.exteriorRoofGroup = new THREE.Group();
     const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.62, 0.05), glassMat);
     windshield.position.set(0, 0.62, -0.66);
@@ -527,13 +674,13 @@ export class DrivingWorld {
     roofCap.position.set(0, 0.91, 0.25);
 
     this.exteriorRoofGroup.add(windshield, rearWindow, leftWindow, rightWindow, roofCap);
-    this.carRig.add(this.exteriorRoofGroup);
+    this.carBodyPivot.add(this.exteriorRoofGroup);
 
-    this.partsSystem.registerPart('windshield', windshield, this.exteriorRoofGroup);
-    this.partsSystem.registerPart('rearWindow', rearWindow, this.exteriorRoofGroup);
-    this.partsSystem.registerPart('leftWindow', leftWindow, this.exteriorRoofGroup);
-    this.partsSystem.registerPart('rightWindow', rightWindow, this.exteriorRoofGroup);
-    this.partsSystem.registerPart('roofCap', roofCap, this.exteriorRoofGroup);
+    this.partsSystem.registerPart('windshield', windshield, this.exteriorRoofGroup, { plane: 'top', form: 'all' });
+    this.partsSystem.registerPart('rearWindow', rearWindow, this.exteriorRoofGroup, { plane: 'top', form: 'all' });
+    this.partsSystem.registerPart('leftWindow', leftWindow, this.exteriorRoofGroup, { plane: 'left', form: 'all' });
+    this.partsSystem.registerPart('rightWindow', rightWindow, this.exteriorRoofGroup, { plane: 'right', form: 'all' });
+    this.partsSystem.registerPart('roofCap', roofCap, this.exteriorRoofGroup, { plane: 'top', form: 'all' });
 
     // === 4 COMPLETE INDIVIDUALLY DETACHABLE WHEELS (Tire + Rim + Spokes + Hubcap!) ===
     this.wheelVisuals = [];
@@ -576,9 +723,13 @@ export class DrivingWorld {
 
       wheelAssembly.add(tire, rim, spoke1, spoke2, hubcap);
       spinGroup.add(wheelAssembly);
-      this.partsSystem.registerPart(`wheel_${wPhys.id}`, wheelAssembly, spinGroup, { wheelIndex: i });
+      this.partsSystem.registerPart(`wheel_${wPhys.id}`, wheelAssembly, spinGroup, {
+        wheelIndex: i,
+        plane: wPhys.localMount.x < 0 ? 'left' : 'right',
+        form: 'car',
+      });
 
-      this.carRig.add(steerPivot);
+      this.carBodyPivot.add(steerPivot);
       this.wheelVisuals.push({ steerPivot, spinGroup });
     }
 
@@ -626,14 +777,328 @@ export class DrivingWorld {
       const sideTag = sx < 0 ? 'L' : 'R';
       const housing = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.095, 0.08), bodyPaintMat);
       housing.position.set(sx, 0.52, -0.68);
-      this.carRig.add(housing);
-      this.partsSystem.registerPart(`mirror${sideTag}`, housing, this.carRig);
+      this.carBodyPivot.add(housing);
+      this.partsSystem.registerPart(`mirror${sideTag}`, housing, this.carBodyPivot, {
+        plane: sx < 0 ? 'left' : 'right',
+        form: 'all',
+      });
     }
 
     this._buildCockpitConsoleButtons(trimMat);
     this._buildSteeringWheel();
     this._applyCameraMode();
     this._renderDashboard({ wheelAngleDeg: 0, flDeg: 0, frDeg: 0, activeSource: 'CENTER' });
+  }
+
+  /**
+   * Form 2 Deployable Aerodynamic Jet Fighter Sub-Assemblies:
+   *   - Retractable Swept Wings + Articulated Ailerons + Wingtips (Left/Right planes -> asymmetric drag on loss!)
+   *   - Twin Horizontal Stabilizers (Elevators) + Vertical Tail Stabilizer & Rudder (Top plane)
+   *   - Nose Cone (Front plane) + Twin Afterburner Turbine Nozzles (Rear plane) + Retractable Tricycle Gear (Bottom plane)
+   */
+  _buildJetSubAssemblies() {
+    this.jetGroup = new THREE.Group();
+    this.jetGroup.visible = false;
+    this.carRig.add(this.jetGroup);
+
+    const paint = this.bodyPaintMat;
+    const trim = this.trimMat;
+    const chrome = this.chromeMat;
+    const accentMat = new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0284c7', emissiveIntensity: 0.45, roughness: 0.3, metalness: 0.6 });
+
+    // Front Plane: Aerodynamic Nose Cone
+    this.jetNosePivot = new THREE.Group();
+    this.jetNosePivot.position.set(0, 0.06, -2.05);
+    const noseCone = new THREE.Mesh(new THREE.ConeGeometry(0.68, 2.25, 16), paint);
+    noseCone.rotation.x = -Math.PI / 2;
+    noseCone.position.set(0, 0, -1.05);
+    this.jetNosePivot.add(noseCone);
+    this.jetGroup.add(this.jetNosePivot);
+    this.partsSystem.registerPart('jetNoseCone', noseCone, this.jetNosePivot, {
+      plane: 'front', form: 'jet',
+      onDetachChange: (lost) => this.flight.setDamageFlag('noseLost', lost),
+    });
+
+    // Left & Right Lateral Planes: Retractable Swept Delta Wings + Articulated Ailerons + Wingtips
+    this.jetWingPivots = {};
+    this.jetAilerons = {};
+    for (const sx of [-1, 1]) {
+      const side = sx < 0 ? 'left' : 'right';
+      const tag = sx < 0 ? 'L' : 'R';
+      const pivot = new THREE.Group();
+      pivot.position.set(sx * 0.85, 0.12, 0.15);
+
+      const wingAssembly = new THREE.Group();
+      const wingMain = new THREE.Mesh(new THREE.BoxGeometry(3.45, 0.10, 1.55), paint);
+      wingMain.position.set(sx * 1.72, 0, 0.32);
+      wingMain.rotation.y = sx * -0.34;
+      const wingStripe = new THREE.Mesh(new THREE.BoxGeometry(3.35, 0.11, 0.14), accentMat);
+      wingStripe.position.set(sx * 1.72, 0.01, -0.32);
+      wingStripe.rotation.y = sx * -0.34;
+
+      const aileron = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.07, 0.34), trim);
+      aileron.position.set(sx * 2.25, 0, 1.12);
+      aileron.rotation.y = sx * -0.28;
+      this.jetAilerons[side] = aileron;
+
+      const wingtip = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.42, 0.92), accentMat);
+      wingtip.position.set(sx * 3.38, 0.18, 0.86);
+
+      wingAssembly.add(wingMain, wingStripe, aileron, wingtip);
+      pivot.add(wingAssembly);
+      this.jetGroup.add(pivot);
+      this.jetWingPivots[side] = pivot;
+
+      this.partsSystem.registerPart(`jetWing${tag}`, wingAssembly, pivot, {
+        plane: side, form: 'jet',
+        onDetachChange: (lost) => this.flight.setDamageFlag(side === 'left' ? 'leftWingLost' : 'rightWingLost', lost),
+      });
+    }
+
+    // Top Plane: Vertical Tail Stabilizer & Articulated Rudder
+    this.jetTailPivot = new THREE.Group();
+    this.jetTailPivot.position.set(0, 0.42, 1.85);
+    const tailAssembly = new THREE.Group();
+    const vFin = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.65, 1.35), paint);
+    vFin.position.set(0, 0.82, 0.18);
+    vFin.rotation.x = -0.28;
+    const rudder = new THREE.Mesh(new THREE.BoxGeometry(0.10, 1.35, 0.44), trim);
+    rudder.position.set(0, 0.82, 0.88);
+    this.jetRudder = rudder;
+    tailAssembly.add(vFin, rudder);
+    this.jetTailPivot.add(tailAssembly);
+    this.jetGroup.add(this.jetTailPivot);
+    this.partsSystem.registerPart('jetTailFin', tailAssembly, this.jetTailPivot, {
+      plane: 'top', form: 'jet',
+      onDetachChange: (lost) => this.flight.setDamageFlag('tailLost', lost),
+    });
+
+    // Rear Plane: Twin Horizontal Stabilizers (Elevators) + Twin Afterburner Turbine Nozzles
+    this.jetElevators = [];
+    this.jetAfterburnerCones = [];
+    const abMat = new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.92 });
+    const abCoreMat = new THREE.MeshBasicMaterial({ color: '#fbbf24', transparent: true, opacity: 0.95 });
+    for (const sx of [-1, 1]) {
+      const tag = sx < 0 ? 'L' : 'R';
+      const stabPivot = new THREE.Group();
+      stabPivot.position.set(sx * 0.88, 0.22, 2.02);
+      const stab = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.08, 0.68), trim);
+      stab.position.set(sx * 0.72, 0, 0.12);
+      stab.rotation.y = sx * -0.22;
+      stabPivot.add(stab);
+      this.jetGroup.add(stabPivot);
+      this.jetElevators.push(stabPivot);
+      this.partsSystem.registerPart(`jetStab${tag}`, stab, stabPivot, { plane: 'rear', form: 'jet' });
+
+      const nozPivot = new THREE.Group();
+      nozPivot.position.set(sx * 0.48, 0.04, 2.25);
+      const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.32, 0.72, 16), chrome);
+      nozzle.rotation.x = Math.PI / 2;
+      nozzle.position.set(0, 0, 0.28);
+      nozPivot.add(nozzle);
+
+      const abOuter = new THREE.Mesh(new THREE.ConeGeometry(0.24, 2.1, 12), abMat);
+      abOuter.rotation.x = Math.PI / 2;
+      abOuter.position.set(0, 0, 1.55);
+      const abInner = new THREE.Mesh(new THREE.ConeGeometry(0.13, 1.25, 10), abCoreMat);
+      abInner.rotation.x = Math.PI / 2;
+      abInner.position.set(0, 0, 1.15);
+      abOuter.add(abInner);
+      abOuter.visible = false;
+      nozPivot.add(abOuter);
+      this.jetAfterburnerCones.push(abOuter);
+
+      this.jetGroup.add(nozPivot);
+      this.partsSystem.registerPart(`jetNozzle${tag}`, nozzle, nozPivot, { plane: 'rear', form: 'jet' });
+    }
+
+    // Bottom Plane: Retractable 3-Point Tricycle Landing Gear Struts (G Key!)
+    this.jetGearVisuals = [];
+    const gearSpecs = [
+      { id: 'nose',  flag: 'gearNoseLost',  pos: [ 0.00, -0.18, -2.05] },
+      { id: 'left',  flag: 'gearLeftLost',  pos: [-1.38, -0.18,  0.62] },
+      { id: 'right', flag: 'gearRightLost', pos: [ 1.38, -0.18,  0.62] },
+    ];
+    const gearTireMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.9 });
+    for (const gs of gearSpecs) {
+      const gPivot = new THREE.Group();
+      gPivot.position.set(gs.pos[0], gs.pos[1], gs.pos[2]);
+      const strutGroup = new THREE.Group();
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.66, 10), chrome);
+      leg.position.set(0, -0.33, 0);
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.14, 14), gearTireMat);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(0, -0.64, 0);
+      strutGroup.add(leg, wheel);
+      gPivot.add(strutGroup);
+      this.jetGroup.add(gPivot);
+      this.jetGearVisuals.push({ id: gs.id, pivot: gPivot, strutGroup });
+      this.partsSystem.registerPart(`landingGear_${gs.id}`, strutGroup, gPivot, {
+        plane: 'bottom', form: 'jet',
+        onDetachChange: (lost) => this.flight.setDamageFlag(gs.flag, lost),
+      });
+    }
+  }
+
+  /**
+   * Form 3 Articulated Bipedal Transformer Mecha Sub-Assemblies:
+   *   - Hydraulic IK Legs (Hip, Thigh, Knee, Shin, Calf Thruster, Ankle, Wide Hydraulic Foot)
+   *   - Armored Chest Core, Glowing Head Sensor Visor (Top Plane), Dorsal Jump-Jets
+   *   - Articulated Shoulder Pauldrons, Upper Arms, Forearm Plates (Left/Right Planes) & 5-Finger Articulated Mecha Hands!
+   */
+  _buildMechaSubAssemblies() {
+    this.mechaGroup = new THREE.Group();
+    this.mechaGroup.visible = false;
+    this.carRig.add(this.mechaGroup);
+
+    const paint = this.bodyPaintMat;
+    const trim = this.trimMat;
+    const chrome = this.chromeMat;
+    const visorMat = new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#38bdf8', emissiveIntensity: 1.5, roughness: 0.12 });
+    const thrusterMat = new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.9 });
+
+    // Pelvis & Articulated Upper Torso Group
+    this.mechaPelvis = new THREE.Group();
+    this.mechaGroup.add(this.mechaPelvis);
+    const pelvisBlock = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.44, 0.92), trim);
+    this.mechaPelvis.add(pelvisBlock);
+
+    this.mechaTorso = new THREE.Group();
+    this.mechaTorso.position.set(0, 0.35, 0);
+    this.mechaPelvis.add(this.mechaTorso);
+
+    // Armored Chest Core
+    const chestArmor = new THREE.Mesh(new THREE.BoxGeometry(1.88, 1.38, 1.08), paint);
+    chestArmor.position.set(0, 0.85, -0.04);
+    const reactorCore = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.14, 16), visorMat);
+    reactorCore.rotation.x = Math.PI / 2;
+    reactorCore.position.set(0, 0.96, -0.56);
+    this.mechaTorso.add(chestArmor, reactorCore);
+
+    // Top Plane: Head Sensor Helmet + Glowing Visor
+    this.mechaHeadPivot = new THREE.Group();
+    this.mechaHeadPivot.position.set(0, 1.65, -0.05);
+    const headUnit = new THREE.Group();
+    const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.56, 0.66), paint);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.18, 0.10), visorMat);
+    visor.position.set(0, 0.04, -0.32);
+    const crest = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.24, 0.54), chrome);
+    crest.position.set(0, 0.34, 0.02);
+    headUnit.add(helmet, visor, crest);
+    this.mechaHeadPivot.add(headUnit);
+    this.mechaTorso.add(this.mechaHeadPivot);
+    this.partsSystem.registerPart('mechaVisor', headUnit, this.mechaHeadPivot, { plane: 'top', form: 'mecha' });
+
+    // Dorsal Jump-Jet Pack + Emissive Plasma Thruster Cones (Zero Smoke!)
+    this.mechaThrusterCones = [];
+    const jetPack = new THREE.Mesh(new THREE.BoxGeometry(1.22, 1.05, 0.52), trim);
+    jetPack.position.set(0, 0.92, 0.68);
+    this.mechaTorso.add(jetPack);
+    for (const sx of [-0.38, 0.38]) {
+      const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.45, 12), chrome);
+      pod.position.set(sx, 0.55, 0.84);
+      pod.rotation.x = 0.25;
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.18, 1.35, 10), thrusterMat);
+      flame.position.set(0, -0.82, 0);
+      flame.rotation.x = Math.PI;
+      flame.visible = false;
+      pod.add(flame);
+      this.mechaTorso.add(pod);
+      this.mechaThrusterCones.push(flame);
+    }
+
+    // Articulated Left & Right Arms + Shoulder Pauldrons + Forearm Armor + 5-Finger Mecha Hands!
+    this.mechaArms = {};
+    for (const sx of [-1, 1]) {
+      const side = sx < 0 ? 'left' : 'right';
+      const tag = sx < 0 ? 'L' : 'R';
+      const shoulderPivot = new THREE.Group();
+      shoulderPivot.position.set(sx * 1.18, 1.32, 0);
+      this.mechaTorso.add(shoulderPivot);
+
+      // Destructible Shoulder Pauldron (Left/Right Plane)
+      const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.52, 0.88), paint);
+      pauldron.position.set(sx * 0.14, 0.16, 0);
+      shoulderPivot.add(pauldron);
+      this.partsSystem.registerPart(`mechaShoulder${tag}`, pauldron, shoulderPivot, { plane: side, form: 'mecha' });
+
+      const upperArm = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.95, 0.38), trim);
+      upperArm.position.set(sx * 0.12, -0.48, 0);
+      shoulderPivot.add(upperArm);
+
+      const elbowPivot = new THREE.Group();
+      elbowPivot.position.set(sx * 0.12, -0.96, 0);
+      shoulderPivot.add(elbowPivot);
+
+      const forearmCore = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.88, 0.36), chrome);
+      forearmCore.position.set(0, -0.44, 0);
+      elbowPivot.add(forearmCore);
+
+      // Destructible Forearm Armor Plate (Left/Right Plane)
+      const armPlate = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.78, 0.44), paint);
+      armPlate.position.set(sx * 0.22, -0.44, 0);
+      elbowPivot.add(armPlate);
+      this.partsSystem.registerPart(`mechaArmPlate${tag}`, armPlate, elbowPivot, { plane: side, form: 'mecha' });
+
+      // Articulated 5-Finger Mecha Hand (Palm + Thumb + 4 articulated fingers!)
+      const handGroup = new THREE.Group();
+      handGroup.position.set(0, -0.94, 0);
+      const palm = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.16), trim);
+      handGroup.add(palm);
+      for (let f = 0; f < 4; f++) {
+        const finger = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.05), chrome);
+        finger.position.set(-0.09 + f * 0.06, -0.22, -0.02);
+        finger.rotation.x = 0.22;
+        handGroup.add(finger);
+      }
+      const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.19, 0.055), chrome);
+      thumb.position.set(-sx * 0.16, -0.08, -0.08);
+      thumb.rotation.z = sx * 0.45;
+      handGroup.add(thumb);
+      elbowPivot.add(handGroup);
+
+      this.mechaArms[side] = { shoulderPivot, elbowPivot };
+    }
+
+    // Articulated Left & Right Hydraulic IK Legs (Thigh -> Knee -> Shin -> Calf Thruster -> Ankle -> Foot)
+    this.mechaLegs = {};
+    for (const sx of [-1, 1]) {
+      const side = sx < 0 ? 'left' : 'right';
+      const hipPivot = new THREE.Group();
+      hipPivot.position.set(sx * this.mecha.footStanceX, 0, 0);
+      this.mechaPelvis.add(hipPivot);
+
+      const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.48, this.mecha.thighLen, 0.56), paint);
+      thigh.position.set(0, -this.mecha.thighLen * 0.5, 0);
+      const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, this.mecha.thighLen * 0.85, 10), chrome);
+      piston.position.set(0, -this.mecha.thighLen * 0.5, -0.28);
+      hipPivot.add(thigh, piston);
+
+      const kneePivot = new THREE.Group();
+      kneePivot.position.set(0, -this.mecha.thighLen, 0);
+      hipPivot.add(kneePivot);
+
+      const kneeCap = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.32, 0.44), trim);
+      kneeCap.position.set(0, 0, -0.18);
+      const shin = new THREE.Mesh(new THREE.BoxGeometry(0.46, this.mecha.shinLen, 0.52), paint);
+      shin.position.set(0, -this.mecha.shinLen * 0.5, 0);
+      const calfFlame = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.95, 8), thrusterMat);
+      calfFlame.position.set(0, -this.mecha.shinLen * 0.65, 0.34);
+      calfFlame.rotation.x = Math.PI + 0.25;
+      calfFlame.visible = false;
+      this.mechaThrusterCones.push(calfFlame);
+      kneePivot.add(kneeCap, shin, calfFlame);
+
+      const anklePivot = new THREE.Group();
+      anklePivot.position.set(0, -this.mecha.shinLen, 0);
+      kneePivot.add(anklePivot);
+
+      const footSole = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.22, 1.05), trim);
+      footSole.position.set(0, 0.11, -0.16);
+      anklePivot.add(footSole);
+
+      this.mechaLegs[side] = { hipPivot, kneePivot, anklePivot };
+    }
   }
 
   /**
@@ -856,15 +1321,118 @@ export class DrivingWorld {
   _syncVisualsFromPhysics() {
     this.carRig.position.copy(this.physics.position);
     this.carRig.quaternion.copy(this.physics.quaternion);
-    this.carRig.updateMatrixWorld(true);
 
+    // === 1.2-SECOND MULTI-STAGE MECHANICAL SKELETAL TRANSFORMATION ANIMATION ===
+    const jb = this.jetBlend;
+    const mb = this.mechaBlend;
+    const carFactor = Math.max(0, 1.0 - Math.max(jb, mb));
+
+    // Car Chassis Core articulates smoothly upright (+90 deg) into Mecha Chest during Mecha transform!
+    if (this.carBodyPivot) {
+      this.carBodyPivot.rotation.x = mb * (Math.PI * 0.5);
+      this.carBodyPivot.position.set(0, mb * 0.92, mb * 0.12);
+      const carScale = 1.0 - mb * 0.42;
+      this.carBodyPivot.scale.set(carScale, carScale, carScale);
+    }
+
+    // 4 Car Wheels retract cleanly into fuselage in Jet Mode & onto back-pack in Mecha Mode!
+    const wheelVisScale = Math.max(0.01, carFactor);
     for (let i = 0; i < 4; i++) {
       const w = this.physics.wheels[i];
       const vis = this.wheelVisuals[i];
-      vis.steerPivot.position.set(w.localMount.x, w.hubLocalY, w.localMount.z);
+      vis.steerPivot.position.set(w.localMount.x * (0.45 + 0.55 * carFactor), w.hubLocalY, w.localMount.z);
       vis.steerPivot.rotation.y = -w.steerRad;
       vis.spinGroup.rotation.x = -w.spinAngle;
+      vis.steerPivot.scale.setScalar(wheelVisScale);
+      vis.steerPivot.visible = carFactor > 0.04;
     }
+
+    // Jet Fighter Sub-Assemblies: deploy swept wings, tail fin, nose cone, nozzles, control surfaces & landing gear!
+    if (this.jetGroup) {
+      this.jetGroup.visible = jb > 0.02;
+      if (jb > 0.02) {
+        const s = jb;
+        if (this.jetNosePivot) {
+          this.jetNosePivot.scale.set(s, s, s);
+          this.jetNosePivot.position.z = THREE.MathUtils.lerp(-1.2, -2.05, s);
+        }
+        if (this.jetWingPivots.left) {
+          this.jetWingPivots.left.scale.set(s, 1, s);
+          this.jetWingPivots.left.rotation.z = (1 - s) * 0.95;
+        }
+        if (this.jetWingPivots.right) {
+          this.jetWingPivots.right.scale.set(s, 1, s);
+          this.jetWingPivots.right.rotation.z = -(1 - s) * 0.95;
+        }
+        if (this.jetTailPivot) {
+          this.jetTailPivot.scale.set(1, s, s);
+        }
+        // Live aerodynamic control surface deflections (Ailerons, Elevators, Rudder)
+        if (this.jetAilerons.left) this.jetAilerons.left.rotation.x = -this.flight.aileronDeflect * 0.45;
+        if (this.jetAilerons.right) this.jetAilerons.right.rotation.x = this.flight.aileronDeflect * 0.45;
+        if (this.jetRudder) this.jetRudder.rotation.y = -this.flight.rudderDeflect * 0.42;
+        for (const el of this.jetElevators) {
+          el.scale.set(s, 1, s);
+          el.rotation.x = this.flight.elevatorDeflect * 0.38;
+        }
+        // Retractable Spring-Damper Landing Gear Struts (G key!)
+        const gd = this.flight.gearDeploy * s;
+        for (let i = 0; i < this.jetGearVisuals.length; i++) {
+          const gv = this.jetGearVisuals[i];
+          const st = this.flight.gearStruts[i];
+          gv.pivot.visible = gd > 0.05;
+          gv.pivot.rotation.x = (1 - gd) * (gv.id === 'nose' ? 1.45 : -1.45);
+          gv.strutGroup.position.y = st ? st.comp * 0.65 : 0;
+        }
+        // Clean Emissive Jet Afterburner / Military Thrust Exhaust Cones (ZERO smoke!)
+        const abOn = this.form === 'jet' && (this.flight.afterburner || this.flight.throttle > 0.15);
+        const abScale = this.flight.afterburner ? 1.15 + Math.random() * 0.35 : 0.35 + this.flight.throttle * 0.55;
+        for (const cone of this.jetAfterburnerCones) {
+          cone.visible = abOn && jb > 0.45;
+          if (cone.visible) {
+            cone.scale.set(this.flight.afterburner ? 1.25 : 0.85, abScale, this.flight.afterburner ? 1.25 : 0.85);
+          }
+        }
+      }
+    }
+
+    // Bipedal Transformer Mecha Sub-Assemblies: 2-Foot Terrain-Adaptive IK & Jump-Jet Flames!
+    if (this.mechaGroup) {
+      this.mechaGroup.visible = mb > 0.02;
+      if (mb > 0.02) {
+        const pose = this.mecha.ikPose;
+        this.mechaGroup.scale.setScalar(0.35 + 0.65 * mb);
+        this.mechaPelvis.position.y = pose.pelvisOffsetY * mb;
+        this.mechaTorso.rotation.x = pose.torsoLeanX * mb;
+        this.mechaTorso.rotation.y = pose.torsoTwistY * mb;
+
+        for (const side of ['left', 'right']) {
+          const leg = this.mechaLegs[side];
+          const ik = side === 'left' ? pose.leftLeg : pose.rightLeg;
+          leg.hipPivot.rotation.x = ik.hipPitch * mb;
+          leg.hipPivot.rotation.z = ik.hipRoll * mb;
+          leg.kneePivot.rotation.x = -ik.kneeFlex * mb;
+          leg.anklePivot.rotation.x = (ik.kneeFlex - ik.hipPitch + ik.footPitch) * mb;
+          leg.anklePivot.rotation.z = ik.footRoll * mb;
+
+          const arm = this.mechaArms[side];
+          const swing = side === 'left' ? pose.leftArmSwing : pose.rightArmSwing;
+          const elbow = side === 'left' ? pose.leftElbowFlex : pose.rightElbowFlex;
+          arm.shoulderPivot.rotation.x = swing * mb;
+          arm.shoulderPivot.rotation.z = (side === 'left' ? -0.12 : 0.12) * (1 - mb);
+          arm.elbowPivot.rotation.x = elbow * mb;
+        }
+
+        const jetGlow = mb > 0.6 && (pose.hoverFlames || pose.dashFlames);
+        const flScale = (pose.dashFlames ? 1.45 : 1.0) + Math.random() * 0.35;
+        for (const cone of this.mechaThrusterCones) {
+          cone.visible = jetGlow;
+          if (jetGlow) cone.scale.set(1, flScale, 1);
+        }
+      }
+    }
+
+    this.carRig.updateMatrixWorld(true);
   }
 
   stepDriving(dt, leftHand, rightHand, driveInputs) {
@@ -872,6 +1440,7 @@ export class DrivingWorld {
     const {
       mode = 'keyboard',
       rawStick = 0,
+      rawStickY = 0,
       gyroTiltDeg = 0,
       lookYawDeg = 0,
       lookPitchDeg = 0,
@@ -880,25 +1449,61 @@ export class DrivingWorld {
       cameraSteerDeg = null,
       cameraHoldingLeft = false,
       cameraHoldingRight = false,
-      leftCurlPreview = 0.85,
-      rightCurlPreview = 0.85,
       throttle = 0,
       brake = 0,
       handbrake = false,
       boostShift = false,
+      yawKey = 0,
+      jetThrottleDelta = 0,
+      airbrake = false,
+      walkSlow = false,
+      dashKey = false,
     } = driveInputs;
+
+    // Advance 1.2-second smooth multi-stage mechanical skeletal transformation animation!
+    if (this.transformT < 1.0) {
+      this.transformT = Math.min(1.0, this.transformT + clampedDt / this.transformDuration);
+    }
+    const targetJet = this.form === 'jet' ? 1.0 : 0.0;
+    const targetMecha = this.form === 'mecha' ? 1.0 : 0.0;
+    const morphStep = clampedDt / (this.transformDuration * 0.72);
+    this.jetBlend = THREE.MathUtils.clamp(
+      this.jetBlend + Math.sign(targetJet - this.jetBlend) * Math.min(Math.abs(targetJet - this.jetBlend), morphStep),
+      0, 1
+    );
+    this.mechaBlend = THREE.MathUtils.clamp(
+      this.mechaBlend + Math.sign(targetMecha - this.mechaBlend) * Math.min(Math.abs(targetMecha - this.mechaBlend), morphStep),
+      0, 1
+    );
 
     const cameraHoldingAny = mode === 'camera' && (cameraHoldingLeft || cameraHoldingRight);
     const maxW = this.steering.maxWheelDeg;
     const cameraWheelDeg = cameraHoldingAny ? THREE.MathUtils.clamp(cameraSteerDeg ?? 0, -maxW, maxW) : null;
 
-    // === FIXED 120 Hz NEWTONIAN PHYSICS & STEERING ACCUMULATOR ===
+    // === FIXED 120 Hz TRI-FORM PHYSICS ACCUMULATOR (Car <-> 6-DOF Jet <-> Bipedal Mecha) ===
     let effThrottle = throttle;
-    if (this.autoCruise && throttle < 0.05 && brake < 0.05 && !handbrake && !this.physics.isFlipped) {
+    if (this.form === 'car' && this.autoCruise && throttle < 0.05 && brake < 0.05 && !handbrake && !this.physics.isFlipped) {
       if (this.physics.forwardSpeedMps < this.cruiseTargetMps) {
         effThrottle = THREE.MathUtils.clamp((this.cruiseTargetMps - this.physics.forwardSpeedMps) * 0.22, 0, 0.65);
       }
     }
+
+    // Compute unified Jet & Mecha inputs from Keyboard + User-Relative Joy-Con axes
+    const gyroRollNorm = mode === 'switch' && gyroEnabled ? THREE.MathUtils.clamp(gyroTiltDeg / 55.0, -1, 1) : 0;
+    const gyroPitchNorm = mode === 'switch' && gyroEnabled ? THREE.MathUtils.clamp(lookPitchDeg / 45.0, -1, 1) : 0;
+    const gyroYawNorm = mode === 'switch' && gyroEnabled ? THREE.MathUtils.clamp(lookYawDeg / 55.0, -1, 1) : 0;
+
+    const jetRollInput = Math.abs(rawStick) > 0.08 ? rawStick : (mode === 'switch' ? gyroRollNorm : keyboardSteer);
+    // Pull back (S / ArrowDown / Stick back / Joy-Con Pitch back) -> Pitch Nose UP (+1); Push forward (W / ArrowUp) -> Dive (-1)
+    const keyPitch = (brake > 0.5 ? 1 : 0) - (throttle > 0.5 ? 1 : 0);
+    const jetPitchInput = Math.abs(rawStickY) > 0.08 ? rawStickY : (mode === 'switch' ? gyroPitchNorm : keyPitch);
+    const jetYawInput = mode === 'switch' ? gyroYawNorm : yawKey;
+    const jetAfterburner = Boolean(boostShift) || (mode === 'switch' && throttle > 0.85);
+    const jetThrottleMove = jetThrottleDelta || (handbrake ? 1 : 0) - (airbrake ? 1 : 0);
+
+    const mechaMoveFwd = mode === 'switch' ? (Math.abs(rawStickY) > 0.08 ? -rawStickY : throttle - brake) : (throttle - brake);
+    const mechaTurn = mode === 'switch' ? (Math.abs(rawStick) > 0.08 ? rawStick : gyroRollNorm) : keyboardSteer;
+    const mechaStrafe = yawKey;
 
     this._physAccumulator = Math.min(this._physAccumulator + clampedDt, 0.06);
     let steerOut = {
@@ -914,24 +1519,45 @@ export class DrivingWorld {
     };
 
     while (this._physAccumulator >= PHYS_DT) {
-      steerOut = this.steering.step(PHYS_DT, {
-        mode: mode === 'camera' && !cameraHoldingAny ? 'free' : mode,
-        gyroTiltDeg,
-        gyroEnabled,
-        rawStick,
-        keyboardSteer,
-        cameraWheelDeg,
-        speedMps: this.physics.forwardSpeedMps,
-      });
+      if (this.form === 'jet') {
+        this.flight.stepSubstep(PHYS_DT, {
+          rollInput: jetRollInput,
+          pitchInput: jetPitchInput,
+          yawInput: jetYawInput,
+          throttleDelta: jetThrottleMove,
+          afterburner: jetAfterburner,
+          airbrake: Boolean(airbrake) || (mode === 'switch' && brake > 0.5),
+        });
+      } else if (this.form === 'mecha') {
+        this.mecha.stepSubstep(PHYS_DT, {
+          moveForward: mechaMoveFwd,
+          turnInput: mechaTurn,
+          strafeInput: mechaStrafe,
+          sprint: Boolean(boostShift),
+          walkSlow: Boolean(walkSlow),
+          jumpHeld: Boolean(handbrake),
+          dashHeld: Boolean(dashKey),
+        });
+      } else {
+        steerOut = this.steering.step(PHYS_DT, {
+          mode: mode === 'camera' && !cameraHoldingAny ? 'free' : mode,
+          gyroTiltDeg,
+          gyroEnabled,
+          rawStick,
+          keyboardSteer,
+          cameraWheelDeg,
+          speedMps: this.physics.forwardSpeedMps,
+        });
 
-      this.physics.stepSubstep(PHYS_DT, {
-        flRad: steerOut.flRad,
-        frRad: steerOut.frRad,
-        throttle: effThrottle,
-        brake,
-        handbrake,
-        nos: Boolean(boostShift),
-      });
+        this.physics.stepSubstep(PHYS_DT, {
+          flRad: steerOut.flRad,
+          frRad: steerOut.frRad,
+          throttle: effThrottle,
+          brake,
+          handbrake,
+          nos: Boolean(boostShift),
+        });
+      }
 
       this._physAccumulator -= PHYS_DT;
     }
@@ -940,16 +1566,50 @@ export class DrivingWorld {
     this.wheelGroup.rotation.z = visualWheelRotZ;
     this.brakeLightMat.emissiveIntensity = brake > 0.05 || handbrake ? 2.8 : 0.45;
     if (this.reverseLightMat) {
-      this.reverseLightMat.emissiveIntensity = this.physics.getPrimarySelector() === 'R' ? 2.6 : 0.0;
+      this.reverseLightMat.emissiveIntensity = this.form === 'car' && this.physics.getPrimarySelector() === 'R' ? 2.6 : 0.0;
     }
     const blinkOn = Math.floor(performance.now() / 360) % 2 === 0;
     if (this.signalLeftMat) this.signalLeftMat.emissiveIntensity = this.turnSignal === 'left' && blinkOn ? 2.6 : 0.06;
     if (this.signalRightMat) this.signalRightMat.emissiveIntensity = this.turnSignal === 'right' && blinkOn ? 2.6 : 0.06;
 
-    // Consume high-impulse crash events -> detach exterior panels dynamically (NEVER destroys chassis!)
+    // Consume high-impulse omni-planar crash events -> detach panels on struck plane cleanly!
     const crashEv = this.physics.consumeImpactEvent();
     if (crashEv) {
-      this.partsSystem.triggerCrashDetachment(crashEv.dv, crashEv.carPos, crashEv.carVel, false);
+      this.partsSystem.triggerCrashDetachment(crashEv.dv, crashEv.carPos, crashEv.carVel, false, {
+        impactNormal: crashEv.impactNormal,
+        carQuat: crashEv.carQuat,
+        activeForm: this.form,
+        explicitPlane: crashEv.explicitPlane,
+      });
+    }
+
+    // Consume Mecha Ground-Pound Shockwave -> expand clean ring on terrain & launch nearby Bowling Pins / Cones!
+    const shockEv = this.mecha.consumeShockwaveEvent();
+    if (shockEv) {
+      this._shockwaveTimer = 0.75;
+      this._shockwaveMesh.position.copy(shockEv.pos);
+      this._shockwaveMesh.scale.setScalar(1.0);
+      this._shockwaveMesh.visible = true;
+      this.stuntScore += 250;
+      const blastR = 14.0 * shockEv.strength;
+      for (const pin of this.facility.bowlingPins) {
+        const d = pin.mesh.position.distanceTo(shockEv.pos);
+        if (d < blastR) {
+          const dir = pin.mesh.position.clone().sub(shockEv.pos).setY(0.45).normalize();
+          pin.vel.copy(dir).multiplyScalar(18 * shockEv.strength);
+          pin.angVel.set(6, 5, 6);
+          if (!pin.knocked) this.stuntScore += 100;
+          pin.knocked = true;
+          pin.resetTimer = 8.0;
+        }
+      }
+    }
+    if (this._shockwaveTimer > 0) {
+      this._shockwaveTimer = Math.max(0, this._shockwaveTimer - clampedDt);
+      const u = 1.0 - this._shockwaveTimer / 0.75;
+      this._shockwaveMesh.scale.setScalar(1.0 + u * 11.0);
+      this._shockwaveMesh.material.opacity = (1 - u) * 0.85;
+      if (this._shockwaveTimer <= 0) this._shockwaveMesh.visible = false;
     }
 
     // Driving Sim uses Joy-Con + Keyboard ONLY (both hands cleanly grip steering wheel!)
@@ -972,12 +1632,12 @@ export class DrivingWorld {
     if (this.nosFlames) {
       const flick = 0.8 + Math.random() * 0.5;
       for (const fl of this.nosFlames) {
-        fl.visible = this.physics.nosActive;
+        fl.visible = this.form === 'car' && this.physics.nosActive;
         if (fl.visible) fl.scale.set(1, flick, 1);
       }
     }
 
-    // Sync intact chassis, 4 suspension wheels, mystical detachable parts, interactive landmarks & cones (ZERO smoke!)
+    // Sync Tri-Form rig, detachable parts, interactive landmarks & cones (ZERO smoke!)
     this._syncVisualsFromPhysics();
     this.partsSystem.update(clampedDt);
     this._updateCockpitButtons(clampedDt, leftHand, rightHand, false, false);
@@ -996,40 +1656,47 @@ export class DrivingWorld {
     }
 
     let newJump = null;
-    if (this.physics.lastJumpPopup && this.physics.lastJumpPopup.id !== this._lastJumpIdSeen) {
+    if (this.form === 'car' && this.physics.lastJumpPopup && this.physics.lastJumpPopup.id !== this._lastJumpIdSeen) {
       this._lastJumpIdSeen = this.physics.lastJumpPopup.id;
       newJump = this.physics.lastJumpPopup;
       this.stuntScore += Math.round(newJump.distFt * 5);
     }
 
-    // Smooth User-Relative Joy-Con Head-Look Glance (Yaw ψ_user) & Camera Pitch (Pitch θ_user) — NEVER affects steering!
-    const targetLookYaw = mode === 'switch' && gyroEnabled ? THREE.MathUtils.degToRad(THREE.MathUtils.clamp(lookYawDeg, -52, 52)) : 0;
-    const targetLookPitch = mode === 'switch' && gyroEnabled ? THREE.MathUtils.degToRad(THREE.MathUtils.clamp(lookPitchDeg * 0.45, -20, 20)) : 0;
+    // Smooth User-Relative Joy-Con Head-Look Glance (Yaw ψ_user) & Camera Pitch (Pitch θ_user)
+    const allowHeadLook = this.form === 'car' && mode === 'switch' && gyroEnabled;
+    const targetLookYaw = allowHeadLook ? THREE.MathUtils.degToRad(THREE.MathUtils.clamp(lookYawDeg, -52, 52)) : 0;
+    const targetLookPitch = allowHeadLook ? THREE.MathUtils.degToRad(THREE.MathUtils.clamp(lookPitchDeg * 0.45, -20, 20)) : 0;
     const lookAlpha = 1 - Math.exp(-10 * clampedDt);
     this._lookYawSmooth = THREE.MathUtils.lerp(this._lookYawSmooth, targetLookYaw, lookAlpha);
     this._lookPitchSmooth = THREE.MathUtils.lerp(this._lookPitchSmooth, targetLookPitch, lookAlpha);
 
-    // Loop-safe Chase Cam & Cockpit Head-Look
+    // Form-Adaptive Chase Cam & Cockpit View
     if (this.getViewMode() === 'chase') {
       const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.physics.quaternion);
       const carUp = new THREE.Vector3(0, 1, 0).applyQuaternion(this.physics.quaternion);
-      const targetUp = this.physics.onLoop ? carUp : new THREE.Vector3(0, 1, 0);
-      if (!this.physics.onLoop) {
+      const follow3D = this.form === 'jet' || this.physics.onLoop;
+      const targetUp = follow3D ? carUp : new THREE.Vector3(0, 1, 0);
+      if (!follow3D) {
         fwd.y = 0;
         if (fwd.lengthSq() > 0.001) fwd.normalize();
         else fwd.set(0, 0, -1);
       }
 
+      const camBack = this.form === 'jet' ? -10.8 : this.form === 'mecha' ? -8.2 : -6.5;
+      const camUp = this.form === 'jet' ? 3.2 : this.form === 'mecha' ? 3.4 : 2.45;
+      const lookAhead = this.form === 'jet' ? 6.5 : this.form === 'mecha' ? 2.5 : 3.4;
+      const lookUp = this.form === 'mecha' ? 1.25 : 0.55;
+
       const lookFwd = fwd.clone().applyAxisAngle(targetUp, this._lookYawSmooth * 0.65);
       const desiredPos = this.physics.position
         .clone()
-        .addScaledVector(lookFwd, -6.5)
-        .addScaledVector(targetUp, 2.45 + this._lookPitchSmooth * 1.4);
+        .addScaledVector(lookFwd, camBack)
+        .addScaledVector(targetUp, camUp + this._lookPitchSmooth * 1.4);
       const desiredLook = this.physics.position
         .clone()
-        .addScaledVector(lookFwd, 3.4)
-        .addScaledVector(targetUp, 0.55);
-      const a = 1 - Math.exp(-8.5 * clampedDt);
+        .addScaledVector(lookFwd, lookAhead)
+        .addScaledVector(targetUp, lookUp);
+      const a = 1 - Math.exp(-(this.form === 'jet' ? 10.5 : 8.5) * clampedDt);
       this._chasePos.lerp(desiredPos, a);
       this._chaseLook.lerp(desiredLook, a);
       this._chaseUp.lerp(targetUp, 1 - Math.exp(-6.0 * clampedDt)).normalize();
@@ -1042,15 +1709,27 @@ export class DrivingWorld {
       this.camera.rotation.set(basePitch + this._lookPitchSmooth, this._lookYawSmooth, 0, 'YXZ');
     }
 
-    // True Ground Speed strictly from rigid-body linear velocity projected onto chassis forward axis!
-    const absFwdMps = Math.abs(this.physics.forwardSpeedMps);
+    // True Speed & HUD Telemetry across Car, Jet & Mecha!
+    const absFwdMps = this.form === 'jet'
+      ? this.flight.telemetry.airspeedMps
+      : Math.abs(this.physics.forwardSpeedMps);
     const mph = Math.round(absFwdMps * 2.23694);
     const kmh = Math.round(absFwdMps * 3.6);
-    const gear = this.physics.getGearLabel();
+    const gear = this.form === 'jet'
+      ? (this.flight.afterburner ? 'AB' : `T${Math.round(this.flight.throttle * 10)}`)
+      : this.form === 'mecha'
+      ? this.mecha.gait.slice(0, 3)
+      : this.physics.getGearLabel();
     this._renderDashboard(steerOut, mph, gear, throttle, brake);
     this.renderer.render(this.scene, this.camera);
 
     return {
+      form: this.form,
+      transformProgress: Number(this.transformT.toFixed(2)),
+      flight: { ...this.flight.telemetry },
+      mecha: { ...this.mecha.telemetry },
+      planes: this.partsSystem.getPlaneIntegritySummary(),
+      shockwaveEvent: shockEv,
       leftState,
       rightState,
       mph,
@@ -1090,8 +1769,8 @@ export class DrivingWorld {
       boostTriggered: landmarkEv.boostTriggered,
       ringTriggered: landmarkEv.ringTriggered,
       pinsKnockedNow: landmarkEv.pinsKnockedNow,
-      nosPct: Math.round(this.physics.nosFuel * 100),
-      nosActive: this.physics.nosActive,
+      nosPct: this.form === 'mecha' ? this.mecha.telemetry.jumpJetPct : Math.round(this.physics.nosFuel * 100),
+      nosActive: this.physics.nosActive || this.flight.afterburner || this.mecha.hoverActive,
       stuntScore: this.stuntScore,
       newJump,
     };

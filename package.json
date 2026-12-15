@@ -7,12 +7,16 @@
   "scripts": {
     "dev": "python3 server.py 8080",
     "start": "python3 server.py 8080",
+    "build": "vite build --base=/vr-hand-simulator/",
     "preview": "python3 server.py 8080"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "0.10.14",
     "cannon-es": "0.20.0",
     "three": "0.170.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0"
   },
   "keywords": [
     "threejs",

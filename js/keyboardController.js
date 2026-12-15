@@ -9,7 +9,7 @@ const PREVENT_DEFAULT_CODES = new Set([
 const DRIVE_BLUR_CODES = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-  'Space', 'KeyQ', 'KeyE', 'KeyH',
+  'Space', 'KeyQ', 'KeyE', 'KeyH', 'KeyV', 'KeyG', 'KeyB',
 ]);
 
 /**
@@ -97,7 +97,10 @@ export class KeyboardController {
     }
     if (code === 'Tab') {
       e.preventDefault();
-      if (!e.repeat) this.onAction('cycleMode');
+      if (!e.repeat) {
+        if (this.getEnvId() === 'driving') this.onAction('cycleForm');
+        else this.onAction('cycleMode');
+      }
       return;
     }
 
@@ -118,7 +121,11 @@ export class KeyboardController {
         this.onAction('flipCar');
       }
       if (envId === 'driving') {
-        // Explicit Keyboard Driving Actions: Q/E Gear -/+, H Reassemble, L Headlights, Z/X Turn Signals
+        // Explicit Keyboard Tri-Form & Driving Actions:
+        // V / Tab = Transform (Car <-> Jet <-> Mecha), G = Landing Gear, Q/E = Gear -/+ (Car) or Rudder/Strafe,
+        // H = Ring-Free Mystical Reassembly, L = Lights, Z/X = Signals
+        if (code === 'KeyV') this.onAction('cycleForm');
+        if (code === 'KeyG') this.onAction('toggleLandingGear');
         if (code === 'KeyE' || code === 'BracketRight' || code === 'Equal') this.onAction('gearUp');
         if (code === 'KeyQ' || code === 'BracketLeft' || code === 'Minus') this.onAction('gearDown');
         if (code === 'KeyH') this.onAction('reassembleCar');
@@ -162,12 +169,28 @@ export class KeyboardController {
     const handbrake = this.activeKeys.has('Space');
     const boostShift = this.activeKeys.has('ShiftLeft') || this.activeKeys.has('ShiftRight');
 
+    // Tri-Form Jet & Mecha independent key channels (zero else-if chains!)
+    const yawLeft = this.activeKeys.has('KeyQ');
+    const yawRight = this.activeKeys.has('KeyE');
+    const yawKey = (yawRight ? 1 : 0) - (yawLeft ? 1 : 0);
+    const jetThrottleUp = this.activeKeys.has('Equal') || this.activeKeys.has('BracketRight');
+    const jetThrottleDown = this.activeKeys.has('Minus') || this.activeKeys.has('BracketLeft') || this.activeKeys.has('KeyB');
+    const jetThrottleDelta = (jetThrottleUp ? 1 : 0) - (jetThrottleDown ? 1 : 0);
+    const airbrake = this.activeKeys.has('KeyB') || this.activeKeys.has('ControlLeft');
+    const walkSlow = this.activeKeys.has('AltLeft') || this.activeKeys.has('AltRight');
+    const dashKey = this.activeKeys.has('ControlLeft') || this.activeKeys.has('ControlRight') || this.activeKeys.has('KeyC');
+
     return {
       keyboardSteer,
       throttle,
       brake,
       handbrake,
       boostShift,
+      yawKey,
+      jetThrottleDelta,
+      airbrake,
+      walkSlow,
+      dashKey,
     };
   }
 

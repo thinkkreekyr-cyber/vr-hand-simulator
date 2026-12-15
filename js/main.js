@@ -51,6 +51,8 @@ const btnResetCube = document.getElementById('btn-reset-cube');
 const btnAddCube = document.getElementById('btn-add-cube');
 const btnRecenterView = document.getElementById('btn-recenter-view');
 const btnCustoms = document.getElementById('btn-customs');
+const btnFormCycle = document.getElementById('btn-form-cycle');
+const formPickButtons = Array.from(document.querySelectorAll('[data-form]'));
 const btnHudToggle = document.getElementById('btn-hud-toggle');
 const btnFlipCar = document.getElementById('btn-flip-car');
 const btnCruise = document.getElementById('btn-cruise');
@@ -87,6 +89,31 @@ const custCaliperColor = document.getElementById('cust-caliper-color');
 const custNeonColor = document.getElementById('cust-neon-color');
 const custTint = document.getElementById('cust-tint');
 const custNeonOn = document.getElementById('cust-neon-on');
+const custJetWing = document.getElementById('cust-jet-wing');
+const custJetThrust = document.getElementById('cust-jet-thrust');
+const custMechaSpeed = document.getElementById('cust-mecha-speed');
+const custMechaJump = document.getElementById('cust-mecha-jump');
+const custFragility = document.getElementById('cust-fragility');
+const custReassemblyDelay = document.getElementById('cust-reassembly-delay');
+
+// Form 2 Jet Flight HUD elements
+const jetFlightHud = document.getElementById('jet-flight-hud');
+const jetStallBanner = document.getElementById('jet-stall-banner');
+const jetHorizonGroup = document.getElementById('jet-horizon-group');
+const jetKnotsVal = document.getElementById('jet-knots-val');
+const jetMphVal = document.getElementById('jet-mph-val');
+const jetMachVal = document.getElementById('jet-mach-val');
+const jetAltFtVal = document.getElementById('jet-alt-ft-val');
+const jetAltMVal = document.getElementById('jet-alt-m-val');
+const jetVsiVal = document.getElementById('jet-vsi-val');
+const jetHdgVal = document.getElementById('jet-hdg-val');
+const jetPitchVal = document.getElementById('jet-pitch-val');
+const jetRollVal = document.getElementById('jet-roll-val');
+const jetAoaVal = document.getElementById('jet-aoa-val');
+const jetGVal = document.getElementById('jet-g-val');
+const jetThrVal = document.getElementById('jet-thr-val');
+const jetGearVal = document.getElementById('jet-gear-val');
+const jetWingVal = document.getElementById('jet-wing-val');
 
 const chaseSpeedoHud = document.getElementById('chase-speedo-hud');
 const speedoDialCanvas = document.getElementById('speedo-dial-canvas');
@@ -282,6 +309,37 @@ function renderSpeedoDial(mph, rpm) {
   }
 }
 
+function updateJetFlightHud(d) {
+  const showJet = envManager.activeEnvId === 'driving' && d.form === 'jet';
+  jetFlightHud.classList.toggle('hidden', !showJet);
+  if (!showJet || !d.flight) return;
+
+  const f = d.flight;
+  jetStallBanner.classList.toggle('hidden', !f.stallWarning);
+  jetKnotsVal.textContent = String(f.knots);
+  jetMphVal.textContent = String(f.mph);
+  jetMachVal.textContent = `M ${f.mach.toFixed(2)}`;
+  jetAltFtVal.textContent = String(f.altitudeFt);
+  jetAltMVal.textContent = String(Math.round(f.altitudeM));
+  jetVsiVal.textContent = `${f.vsiFpm >= 0 ? '+' : ''}${f.vsiFpm}`;
+  jetHdgVal.textContent = `${String(f.headingDeg).padStart(3, '0')}°`;
+  jetPitchVal.textContent = `${f.pitchDeg >= 0 ? '+' : ''}${f.pitchDeg.toFixed(0)}°`;
+  jetRollVal.textContent = `${f.rollDeg >= 0 ? '+' : ''}${f.rollDeg.toFixed(0)}°`;
+  jetAoaVal.textContent = `${f.aoaDeg.toFixed(1)}°`;
+  jetAoaVal.style.color = f.stallWarning ? '#f87171' : '#f8fafc';
+  jetGVal.textContent = `${f.gForce.toFixed(1)}G`;
+  jetThrVal.textContent = f.afterburner ? '150% AB' : `${f.throttlePct}%`;
+  jetThrVal.style.color = f.afterburner ? '#fbbf24' : '#38bdf8';
+  jetGearVal.textContent = f.gearDown ? 'DOWN' : 'UP';
+  jetGearVal.style.color = f.gearDown ? '#34d399' : '#94a3b8';
+  jetWingVal.textContent = `${f.wingIntegrityPct}%`;
+  jetWingVal.style.color = f.wingIntegrityPct < 100 ? '#f87171' : '#34d399';
+
+  // Rotate Artificial Horizon by -roll and translate vertically by pitch (2.2 px per degree)
+  const pitchPx = Math.max(-54, Math.min(54, f.pitchDeg * 2.2));
+  jetHorizonGroup.setAttribute('transform', `rotate(${(-f.rollDeg).toFixed(1)}) translate(0, ${pitchPx.toFixed(1)})`);
+}
+
 function updateChaseSpeedoHud(d) {
   const showHud = envManager.activeEnvId === 'driving' && (d.viewMode === 'chase' || cockpitSpeedoEnabled);
   chaseSpeedoHud.classList.toggle('hidden', !showHud);
@@ -292,21 +350,33 @@ function updateChaseSpeedoHud(d) {
   hudKmhVal.textContent = `${d.kmh} KM/H`;
 
   hudSelectorSpans.forEach((sp) => {
-    sp.classList.toggle('active', sp.dataset.sel === d.primarySelector);
+    sp.classList.toggle('active', d.form === 'car' && sp.dataset.sel === d.primarySelector);
   });
-  hudGearBig.textContent = d.activeGearDigit;
-  hudGearBig.classList.toggle('redline', d.rpm > 6450);
+  hudGearBig.textContent = d.form === 'jet' ? (d.flight?.afterburner ? 'AB' : 'JET') : d.form === 'mecha' ? (d.mecha?.gait?.slice(0, 3) || 'BOT') : d.activeGearDigit;
+  hudGearBig.classList.toggle('redline', d.form === 'car' ? d.rpm > 6450 : Boolean(d.flight?.stallWarning));
 
-  hudBoostVal.textContent = `${d.boostPsi.toFixed(1)} PSI / ${d.boostBar.toFixed(2)} BAR`;
-  const boostPct = d.maxBoostPsi > 0 ? Math.min(100, (d.boostPsi / d.maxBoostPsi) * 100) : 0;
+  hudBoostVal.textContent = d.form === 'jet'
+    ? `THR ${d.flight.throttlePct}% · ${d.flight.knots} KTS`
+    : d.form === 'mecha'
+    ? `GAIT ${d.mecha.gait} · L${d.mecha.leftSlopeDeg}°/R${d.mecha.rightSlopeDeg}°`
+    : `${d.boostPsi.toFixed(1)} PSI / ${d.boostBar.toFixed(2)} BAR`;
+  const boostPct = d.form === 'jet'
+    ? Math.min(100, (d.flight.throttlePct / 150) * 100)
+    : d.form === 'mecha'
+    ? Math.min(100, (d.mph / 75) * 100)
+    : (d.maxBoostPsi > 0 ? Math.min(100, (d.boostPsi / d.maxBoostPsi) * 100) : 0);
   hudBoostFill.style.width = `${boostPct.toFixed(0)}%`;
 
   hudNosVal.textContent = `${d.nosPct}% · ${d.stuntScore.toLocaleString()} PTS`;
   hudNosFill.style.width = `${d.nosPct}%`;
 
   hudWeightVal.textContent = `${d.weightLbs.toLocaleString()} lb / ${d.massKg.toLocaleString()} kg`;
-  hudSteerVal.textContent = `SW ${d.wheelDeg}° · TIRE ${d.centerTireDeg.toFixed(1)}°`;
-  hudZoneBadge.textContent = d.isFlipped ? 'FLIPPED! PRESS R / FLIP' : d.onLoop ? `${d.zone} (μ ${d.muSurface.toFixed(2)})` : d.zone;
+  hudSteerVal.textContent = d.form === 'jet'
+    ? `ALT ${d.flight.altitudeFt} FT · AoA ${d.flight.aoaDeg}°`
+    : d.form === 'mecha'
+    ? `JUMP-JET ${d.mecha.jumpJetPct}% · ${d.mecha.grounded ? 'GROUND' : 'AIR'}`
+    : `SW ${d.wheelDeg}° · TIRE ${d.centerTireDeg.toFixed(1)}°`;
+  hudZoneBadge.textContent = d.isFlipped ? 'FLIPPED! PRESS R / FLIP' : d.onLoop ? `${d.zone} (μ ${d.muSurface.toFixed(2)})` : `${d.form.toUpperCase()} · ${d.zone}`;
   hudMuBadge.textContent = `μ ${d.muSurface.toFixed(2)} × ${d.muTire.toFixed(2)} = ${d.muTotal.toFixed(2)}`;
 }
 
@@ -365,6 +435,20 @@ function syncCustomsUiFromState(c) {
   document.getElementById('val-tint').textContent = `${tintPct}%`;
   custNeonOn.checked = Boolean(c.underglowEnabled);
 
+  // Sections 8, 9 & 10: Jet Aerodynamics, Mecha Servos/Jump-Jets & Panel Fragility/Reassembly Delay
+  custJetWing.value = c.jetWingArea.toFixed(1);
+  document.getElementById('val-jet-wing').textContent = `${c.jetWingArea.toFixed(1)} m²`;
+  custJetThrust.value = c.jetThrustMult.toFixed(2);
+  document.getElementById('val-jet-thrust').textContent = `${c.jetThrustMult.toFixed(2)}×`;
+  custMechaSpeed.value = c.mechaServoSpeed.toFixed(2);
+  document.getElementById('val-mecha-speed').textContent = `${c.mechaServoSpeed.toFixed(2)}×`;
+  custMechaJump.value = c.mechaJumpPower.toFixed(2);
+  document.getElementById('val-mecha-jump').textContent = `${c.mechaJumpPower.toFixed(2)}×`;
+  custFragility.value = c.panelFragility.toFixed(2);
+  document.getElementById('val-fragility').textContent = `${c.panelFragility.toFixed(2)}×`;
+  custReassemblyDelay.value = c.reassemblyDelaySec.toFixed(1);
+  document.getElementById('val-reassembly-delay').textContent = `${c.reassemblyDelaySec.toFixed(1)} s`;
+
   // Live Build Dynamics Summary (Power-to-Weight, Rollover Static Stability Factor, Peak Super-Grip μ)
   const peakHp = 480 * (1.0 + (c.turboMaxPsi / 45.0) * 2.5);
   const tons = (c.weightLbs * 0.45359237) / 1000;
@@ -387,9 +471,37 @@ function updateCruiseButton() {
   btnCruise.classList.toggle('active-chip', on);
 }
 
+function syncFormUi() {
+  const f = envManager.driving.getForm();
+  const labels = { car: 'Form: Car', jet: 'Form: Jet', mecha: 'Form: Mecha' };
+  btnFormCycle.textContent = labels[f] || 'Form: Car';
+  formPickButtons.forEach((b) => b.classList.toggle('active', b.dataset.form === f));
+  const v = envManager.driving.getViewMode();
+  btnDriveCam.textContent = `View: ${v === 'cockpit' ? 'Cockpit' : v === 'wide' ? 'Wide' : 'Chase'}`;
+}
+
+function setVehicleForm(nextForm) {
+  if (envManager.activeEnvId !== 'driving') return;
+  const f = nextForm ? envManager.driving.setForm(nextForm) : envManager.driving.cycleForm();
+  syncFormUi();
+  const banner = f === 'jet'
+    ? 'TRANSFORMING -> 6-DOF AERODYNAMIC JET MODE (G: GEAR · SHIFT: AFTERBURNER)'
+    : f === 'mecha'
+    ? 'TRANSFORMING -> BIPEDAL TRANSFORMER MECHA (SHIFT: SPRINT · SPACE: JUMP/HOVER · C: DASH)'
+    : 'TRANSFORMING -> 4WD PROVING GROUNDS CAR MODE';
+  showWorldToast(banner, f === 'jet' ? '#38bdf8' : f === 'mecha' ? '#a855f7' : '#34d399');
+}
+
 function handleGlobalAction(action) {
   if (action === 'toggleMenu') {
     setMenuVisible(envMenuOverlay.classList.contains('hidden'));
+  } else if (action === 'cycleForm') {
+    if (envManager.activeEnvId === 'driving') setVehicleForm(null);
+  } else if (action === 'toggleLandingGear') {
+    if (envManager.activeEnvId === 'driving' && envManager.driving.getForm() === 'jet') {
+      const down = envManager.driving.toggleLandingGear();
+      showWorldToast(`JET LANDING GEAR: ${down ? 'DEPLOYED (DOWN)' : 'RETRACTED (UP)'}`, down ? '#34d399' : '#38bdf8');
+    }
   } else if (action === 'toggleCustoms') {
     if (envManager.activeEnvId === 'driving') {
       setCustomsVisible(customsDrawer.classList.contains('hidden'));
@@ -415,6 +527,7 @@ function handleGlobalAction(action) {
     if (envManager.activeEnvId === 'driving') {
       envManager.driving.resetCar();
       selectDistrict.value = 'hub';
+      syncFormUi();
     } else {
       envManager.workbench.resetCubes();
     }
@@ -423,13 +536,20 @@ function handleGlobalAction(action) {
   } else if (action === 'gearDrive') {
     if (envManager.activeEnvId === 'driving') envManager.driving.setDriveMode('D');
   } else if (action === 'gearReverse') {
-    if (envManager.activeEnvId === 'driving') envManager.driving.setDriveMode('R');
-  } else if (action === 'gearUp') {
-    if (envManager.activeEnvId === 'driving') envManager.driving.shiftGear(1);
-  } else if (action === 'gearDown') {
-    if (envManager.activeEnvId === 'driving') envManager.driving.shiftGear(-1);
-  } else if (action === 'toggleCruise') {
     if (envManager.activeEnvId === 'driving') {
+      if (envManager.driving.getForm() === 'jet') {
+        const down = envManager.driving.toggleLandingGear();
+        showWorldToast(`JET LANDING GEAR: ${down ? 'DEPLOYED' : 'RETRACTED'}`, '#34d399');
+      } else {
+        envManager.driving.setDriveMode('R');
+      }
+    }
+  } else if (action === 'gearUp') {
+    if (envManager.activeEnvId === 'driving' && envManager.driving.getForm() === 'car') envManager.driving.shiftGear(1);
+  } else if (action === 'gearDown') {
+    if (envManager.activeEnvId === 'driving' && envManager.driving.getForm() === 'car') envManager.driving.shiftGear(-1);
+  } else if (action === 'toggleCruise') {
+    if (envManager.activeEnvId === 'driving' && envManager.driving.getForm() === 'car') {
       envManager.driving.toggleAutoCruise();
       updateCruiseButton();
     }
@@ -554,8 +674,11 @@ function setEnvironment(envId) {
   if (!isDriving) {
     setCustomsVisible(false);
     chaseSpeedoHud.classList.add('hidden');
+    jetFlightHud.classList.add('hidden');
     lastSandwichSig = '';
     updateSandwichHud();
+  } else {
+    syncFormUi();
   }
 
   updateCruiseButton();
@@ -611,6 +734,16 @@ btnRecenterView.addEventListener('click', () => {
   btnRecenterView.blur();
 });
 
+btnFormCycle.addEventListener('click', () => {
+  setVehicleForm(null);
+  btnFormCycle.blur();
+});
+formPickButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    setVehicleForm(btn.dataset.form);
+    btn.blur();
+  });
+});
 btnCustoms.addEventListener('click', () => {
   setCustomsVisible(customsDrawer.classList.contains('hidden'));
   btnCustoms.blur();
@@ -630,6 +763,7 @@ btnCruise.addEventListener('click', () => {
 btnResetCar.addEventListener('click', () => {
   envManager.driving.resetCar();
   selectDistrict.value = 'hub';
+  syncFormUi();
   btnResetCar.blur();
 });
 btnDriveCam.addEventListener('click', () => {
@@ -679,6 +813,12 @@ custCaliperColor.addEventListener('input', () => applyCustomsUpdate({ caliperCol
 custNeonColor.addEventListener('input', () => applyCustomsUpdate({ underglowColor: custNeonColor.value }));
 custTint.addEventListener('input', () => applyCustomsUpdate({ windowTint: parseInt(custTint.value, 10) / 100 }));
 custNeonOn.addEventListener('change', () => applyCustomsUpdate({ underglowEnabled: custNeonOn.checked }));
+custJetWing.addEventListener('input', () => applyCustomsUpdate({ jetWingArea: parseFloat(custJetWing.value) }));
+custJetThrust.addEventListener('input', () => applyCustomsUpdate({ jetThrustMult: parseFloat(custJetThrust.value) }));
+custMechaSpeed.addEventListener('input', () => applyCustomsUpdate({ mechaServoSpeed: parseFloat(custMechaSpeed.value) }));
+custMechaJump.addEventListener('input', () => applyCustomsUpdate({ mechaJumpPower: parseFloat(custMechaJump.value) }));
+custFragility.addEventListener('input', () => applyCustomsUpdate({ panelFragility: parseFloat(custFragility.value) }));
+custReassemblyDelay.addEventListener('input', () => applyCustomsUpdate({ reassemblyDelaySec: parseFloat(custReassemblyDelay.value) }));
 syncCustomsUiFromState(envManager.driving.getCustoms());
 
 // District Teleport, Reassembly, Headlights & Sandwich Kitchen Events
@@ -924,11 +1064,18 @@ function tick(now) {
     hudLeftState.dataset.state = driveRes.leftState;
     hudRightState.textContent = formatHandState('RIGHT HAND', driveRes.rightState);
     hudRightState.dataset.state = driveRes.rightState;
-    hudDrivePill.textContent = `${driveRes.mph} MPH (${driveRes.kmh} KM/H) · ${driveRes.gear} · SW ${driveRes.wheelDeg}° · μ=${driveRes.muTotal.toFixed(2)} (${driveRes.muSurface.toFixed(2)}×${driveRes.muTire.toFixed(2)}) · ${driveRes.isFlipped ? 'FLIPPED! PRESS R' : driveRes.onLoop ? '360° LOOP!' : driveRes.airborne ? 'AIRBORNE!' : driveRes.zone}`;
+    hudDrivePill.textContent = driveRes.form === 'jet'
+      ? `JET · ${driveRes.flight.knots} KTS (${driveRes.mph} MPH) · ALT ${driveRes.flight.altitudeFt} FT · AoA ${driveRes.flight.aoaDeg}° · ${driveRes.flight.stallWarning ? 'STALL!' : driveRes.flight.afterburner ? 'AFTERBURNER 150%' : `THR ${driveRes.flight.throttlePct}%`}`
+      : driveRes.form === 'mecha'
+      ? `MECHA · ${driveRes.mecha.gait} · ${driveRes.mph} MPH · JET ${driveRes.mecha.jumpJetPct}% · SLOPE L${driveRes.mecha.leftSlopeDeg}°/R${driveRes.mecha.rightSlopeDeg}° · ${driveRes.zone}`
+      : `${driveRes.mph} MPH (${driveRes.kmh} KM/H) · ${driveRes.gear} · SW ${driveRes.wheelDeg}° · μ=${driveRes.muTotal.toFixed(2)} (${driveRes.muSurface.toFixed(2)}×${driveRes.muTire.toFixed(2)}) · ${driveRes.isFlipped ? 'FLIPPED! PRESS R' : driveRes.onLoop ? '360° LOOP!' : driveRes.airborne ? 'AIRBORNE!' : driveRes.zone}`;
     updateChaseSpeedoHud(driveRes);
+    updateJetFlightHud(driveRes);
 
-    // Instant World Event Popups (Boost Pads, Stunt Rings, Bowling Pins, Mega-Jump, Speed-Trap, Speedway Lap)
-    if (driveRes.boostTriggered) {
+    // Instant World Event Popups (Shockwave, Boost Pads, Stunt Rings, Bowling Pins, Mega-Jump, Speed-Trap, Speedway Lap)
+    if (driveRes.shockwaveEvent) {
+      showWorldToast(`MECHA GROUND-POUND SHOCKWAVE! (${driveRes.shockwaveEvent.dropM}M DROP) · +250 PTS`, '#a855f7');
+    } else if (driveRes.boostTriggered) {
       showWorldToast(`BOOST PAD! (${driveRes.boostTriggered.name}) · +150 PTS`, '#00f5d4');
     } else if (driveRes.ringTriggered) {
       showWorldToast(`STUNT RING! (${driveRes.ringTriggered.name}) · +${driveRes.ringTriggered.points} PTS`, '#fbbf24');
@@ -967,6 +1114,6 @@ function tick(now) {
 }
 
 // Expose clean runtime API for automated telemetry & 3-pass physics/geometry verification
-window.__simApp = { envManager, keyCtrl, switchCtrl, applyCustomsUpdate, setEnvironment, setControlMode };
+window.__simApp = { envManager, keyCtrl, switchCtrl, applyCustomsUpdate, setEnvironment, setControlMode, setVehicleForm };
 
 requestAnimationFrame(tick);

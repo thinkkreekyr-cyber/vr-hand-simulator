@@ -46,14 +46,16 @@ export class SwitchController {
     };
 
     this.drivingInput = {
-      rawStick: 0,       // Raw thumbstick s ∈ [-1, +1] (- left, + right) for SteeringSystem 0.08 dz & cubic curve
-      gyroTiltDeg: 0,    // User-Relative ROLL φ_user around -Z_user (EXCLUSIVE steering axis!)
-      lookYawDeg: 0,     // User-Relative YAW ψ_user around +Y_user (Driver head-look glance ONLY!)
-      lookPitchDeg: 0,   // User-Relative PITCH θ_user around +X_user (Camera pitch / optional pedal assist ONLY!)
+      rawStick: 0,       // Raw thumbstick X s ∈ [-1, +1] (- left, + right) for SteeringSystem & Jet Roll / Mecha Turn
+      rawStickY: 0,      // Raw thumbstick Y (- up/forward, + down/pull-back) for Jet Pitch & Mecha Walk/Run
+      gyroTiltDeg: 0,    // User-Relative ROLL φ_user around -Z_user (EXCLUSIVE steering / Jet Aileron Roll axis!)
+      lookYawDeg: 0,     // User-Relative YAW ψ_user around +Y_user (Head-look in Car / Jet Rudder Yaw!)
+      lookPitchDeg: 0,   // User-Relative PITCH θ_user around +X_user (Camera pitch in Car / Jet Elevator Pitch!)
       gyroEnabled: false,
       throttle: 0,
       brake: 0,
       handbrake: false,
+      boostShift: false,
     };
 
     this._prevButtons = new Map();
@@ -156,6 +158,7 @@ export class SwitchController {
     // Reset driving inputs for this frame
     this.drivingInput = {
       rawStick: 0,
+      rawStickY: 0,
       gyroTiltDeg: 0,
       lookYawDeg: 0,
       lookPitchDeg: 0,
@@ -163,6 +166,7 @@ export class SwitchController {
       throttle: 0,
       brake: 0,
       handbrake: false,
+      boostShift: false,
     };
 
     const moveSpeed = 0.85 * this.sensitivity;
@@ -254,14 +258,15 @@ export class SwitchController {
 
     this.telemetry.leftStick = [deadzone(rawLx, 0.08), deadzone(rawLy, 0.08)];
     this.drivingInput.rawStick = THREE.MathUtils.clamp(rawLx, -1, 1);
+    this.drivingInput.rawStickY = THREE.MathUtils.clamp(rawLy, -1, 1);
 
-    // Exact Section 5 Joy-Con Bindings:
-    //   ZR(7) / R(5) / SR -> Progressive Throttle; ZL(6) / L(4) / SL -> Progressive Braking
-    //   X(3) / Y(2) -> Gear Shift (D/R); B(0) / Minus(8) / Plus(9) -> Flip Upright
+    // Exact Section 5 Joy-Con Bindings + Tri-Form Transform (Plus button / B9)!
+    //   ZR(7) / R(5) / SR -> Progressive Throttle / Afterburner; ZL(6) / L(4) / SL -> Brake / Airbrake
+    //   X(3) / Y(2) -> Gear Shift (D/R) or Landing Gear (Y in Jet); B(0) / Minus(8) -> Flip Upright; Plus(9) -> Transform Car/Jet/Mecha
     //   Stick-Click L3(10) / R3(11) -> Recenter Gyro Neutral
     let throttle = Math.max(val(7), val(5), b(7) || b(5) ? 1 : 0);
     let brake = Math.max(val(6), val(4), b(6) || b(4) ? 1 : 0);
-    let handbrake = b(1); // A = Handbrake
+    let handbrake = b(1); // A = Handbrake / Mecha Jump & Hover
 
     if (joyR && joyR !== primary) {
       const rb = (i) => joyR.gp.buttons[i]?.pressed || false;
@@ -272,11 +277,15 @@ export class SwitchController {
     this.drivingInput.throttle = throttle;
     this.drivingInput.brake = brake;
     this.drivingInput.handbrake = handbrake;
+    this.drivingInput.boostShift = throttle > 0.85 && (b(5) || b(7));
 
     if (this._justPressed(gp.index, 3, b(3))) this.onAction('gearDrive');      // X = Drive (D)
-    if (this._justPressed(gp.index, 2, b(2))) this.onAction('gearReverse');    // Y = Reverse (R)
-    if (this._justPressed(gp.index, 0, b(0)) || this._justPressed(gp.index, 8, b(8)) || this._justPressed(gp.index, 9, b(9))) {
-      this.onAction('flipCar');                                                // B / Minus / Plus = Flip Upright
+    if (this._justPressed(gp.index, 2, b(2))) this.onAction('gearReverse');    // Y = Reverse (R) / Toggle Jet Gear
+    if (this._justPressed(gp.index, 0, b(0)) || this._justPressed(gp.index, 8, b(8))) {
+      this.onAction('flipCar');                                                // B / Minus = Flip Upright
+    }
+    if (this._justPressed(gp.index, 9, b(9))) {
+      this.onAction('cycleForm');                                              // Plus = Tri-Form Transform (Car <-> Jet <-> Mecha)!
     }
     if (this._justPressed(gp.index, 10, b(10)) || this._justPressed(gp.index, 11, b(11))) {
       this.zeroGyro(false);                                                    // L3 / R3 = Recenter Gyro
@@ -298,14 +307,21 @@ export class SwitchController {
       if (Math.abs(sx) > Math.abs(this.drivingInput.rawStick)) {
         this.drivingInput.rawStick = sx;
       }
+      if (Math.abs(sy) > Math.abs(this.drivingInput.rawStickY)) {
+        this.drivingInput.rawStickY = sy;
+      }
       if (b.zr || b.r || b.sr) this.drivingInput.throttle = 1;
       if (b.zl || b.l || b.sl) this.drivingInput.brake = 1;
       if (b.a) this.drivingInput.handbrake = true;
+      if (b.zr && b.r) this.drivingInput.boostShift = true;
 
       if (this._justPressed(`hid-${dev.kind}`, 'x', b.x)) this.onAction('gearDrive');
       if (this._justPressed(`hid-${dev.kind}`, 'y', b.y)) this.onAction('gearReverse');
-      if (this._justPressed(`hid-${dev.kind}`, 'b', b.b) || this._justPressed(`hid-${dev.kind}`, 'minus', b.minus) || this._justPressed(`hid-${dev.kind}`, 'plus', b.plus)) {
+      if (this._justPressed(`hid-${dev.kind}`, 'b', b.b) || this._justPressed(`hid-${dev.kind}`, 'minus', b.minus)) {
         this.onAction('flipCar');
+      }
+      if (this._justPressed(`hid-${dev.kind}`, 'plus', b.plus)) {
+        this.onAction('cycleForm');
       }
       if (this._justPressed(`hid-${dev.kind}`, 'dUp', b.dUp)) this.onAction('gearUp');
       if (this._justPressed(`hid-${dev.kind}`, 'dDown', b.dDown)) this.onAction('gearDown');

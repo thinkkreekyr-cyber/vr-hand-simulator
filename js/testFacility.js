@@ -24,14 +24,15 @@ import * as THREE from 'three';
 export const FACILITY_HALF_SIZE = 2800;
 
 export const DISTRICT_SPAWNS = {
-  hub:       { label: 'Central Hub & Loops', x: 0,     z: 135,   yaw: 0 },
-  speedway:  { label: '4km Superspeedway',   x: 1200,  z: 282,   yaw: -Math.PI / 2 },
-  touge:     { label: 'North Mountain Touge',x: 0,     z: -512,  yaw: 0 },
-  friction:  { label: '8-Friction Complex',  x: -367,  z: 270,   yaw: 0 },
-  supergrip: { label: 'μ=10.00 Super-Grip',  x: -540,  z: 250,   yaw: 0 },
-  jumps:     { label: 'Mega-Jumps & Moguls', x: -730,  z: 260,   yaw: 0 },
-  saltflat:  { label: '4.8km Salt Flat',     x: -1320, z: 1800,  yaw: 0 },
-  gymkhana:  { label: 'Gymkhana & Overpass', x: 0,     z: 360,   yaw: Math.PI },
+  hub:       { label: 'Central Hub & Loops',  x: 0,     z: 135,   yaw: 0 },
+  speedway:  { label: '4km Superspeedway',    x: 1200,  z: 282,   yaw: -Math.PI / 2 },
+  touge:     { label: 'North Mountain Touge', x: 0,     z: -512,  yaw: 0 },
+  summit:    { label: 'Mountain Summit (+56m)',x: 0,    z: -1940, yaw: Math.PI },
+  friction:  { label: '8-Friction Complex',   x: -367,  z: 270,   yaw: 0 },
+  supergrip: { label: 'μ=10.00 Super-Grip',   x: -540,  z: 250,   yaw: 0 },
+  jumps:     { label: 'Mega-Jumps & Moguls',  x: -730,  z: 260,   yaw: 0 },
+  saltflat:  { label: '4.8km Salt Flat',      x: -1320, z: 1800,  yaw: 0 },
+  gymkhana:  { label: 'Gymkhana & Overpass',  x: 0,     z: 360,   yaw: Math.PI },
 };
 
 // === PROCEDURAL TEXTURES ===
@@ -334,6 +335,7 @@ export class TestFacility {
     };
 
     // === C. NORTH MOUNTAIN TOUGE, CANYON SUSPENSION BRIDGE & RUNAWAY ESCAPE RAMPS ===
+    // Both Runaway Truck Gravel Escape Ramps branch DIRECTLY and FLUSH off the Touge viaduct!
     this.touge = {
       zStart: -520,
       zBridgeStart: -960,
@@ -343,8 +345,10 @@ export class TestFacility {
       summitY: 56.0,
       summitR: 54.0,
       escapeRamps: [
-        { name: 'RUNAWAY ESCAPE RAMP #1', cx: 88,  zStart: -660, zEnd: -580, halfW: 9, height: 7.5, mu: 0.45, crr: 0.16 },
-        { name: 'RUNAWAY ESCAPE RAMP #2', cx: -92, zStart: -1460, zEnd: -1380, halfW: 9, height: 8.0, mu: 0.45, crr: 0.16 },
+        // Branch #1: connects flush at z = -740 (where Touge centerX = 0 on mid-valley straightaway, heading South downhill)
+        { name: 'RUNAWAY ESCAPE RAMP #1', cx: 20.0,  zStart: -740, zEnd: -660, halfW: 9, height: 6.5, mu: 0.45, crr: 0.16, side: 1 },
+        // Branch #2: connects flush at z = -1413 (where upper Touge sweeps through x = 0 heading South downhill)
+        { name: 'RUNAWAY ESCAPE RAMP #2', cx: -20.0, zStart: -1413, zEnd: -1333, halfW: 9, height: 7.5, mu: 0.45, crr: 0.16, side: -1 },
       ],
     };
 
@@ -459,51 +463,62 @@ export class TestFacility {
   _tougeCenterX(z) {
     if (z > -520) return 0;
     if (z >= -960) {
-      // Lower valley sweep into Canyon Bridge approach
+      // Lower valley sweep into Canyon Bridge approach (passes cleanly through x=0 at z=-740)
       const u = (-520 - z) / 440;
-      return Math.sin(u * Math.PI * 2) * 78 * Math.sin(u * Math.PI);
+      return Math.sin(u * Math.PI * 2) * 62 * Math.sin(u * Math.PI);
     }
     if (z >= -1180) {
       // Straight Canyon Suspension Bridge
       return 0;
     }
     if (z >= -1880) {
-      // Upper Hairpin Switchbacks climbing to summit
+      // Upper Hairpin Switchbacks climbing smoothly to +56m summit (passes cleanly through x=0 at z=-1413.3 & -1646.7)
       const u = (-1180 - z) / 700;
-      return Math.sin(u * Math.PI * 3) * 145 * Math.sin(u * Math.PI);
+      return Math.sin(u * Math.PI * 3) * 95 * Math.sin(u * Math.PI);
     }
     return 0;
   }
 
+  /** Analytical horizontal slope dx/dz of the Touge centerline so perpendicular deck width is ALWAYS 24m! */
+  _tougeSlopeX(z) {
+    const dz = 0.5;
+    return (this._tougeCenterX(z + dz) - this._tougeCenterX(z - dz)) / (2 * dz);
+  }
+
   /**
    * Evaluates elevated North Touge / Canyon Bridge / Summit Plaza / Runaway Escape Ramp deck height
-   * strictly inside the actual paved deck footprint (ZERO invisible ground-level side cliffs!).
+   * strictly inside the actual paved deck footprint (constant 24m perpendicular width, ZERO ground-level cliffs!).
    */
   _evalElevatedTougeDeck(x, z) {
     const tg = this.touge;
     if (z > tg.zStart || z < tg.zSummit - tg.summitR - 4) return null;
 
-    // 1. Summit Turnaround Plaza (flat at y = 56m)
+    // 1. Summit Turnaround Plaza (flat circular overlook at y = +56m!)
     const dSum = Math.hypot(x, z - tg.zSummit);
     if (dSum <= tg.summitR + 1.5) {
-      return { height: tg.summitY, mu: 1.00, crr: 0.013, zone: 'MOUNTAIN SUMMIT PLAZA', cx: 0, halfW: tg.summitR };
+      return { height: tg.summitY, mu: 1.00, crr: 0.013, zone: 'MOUNTAIN SUMMIT PLAZA', cx: 0, halfW: tg.summitR, perpHalfW: tg.summitR, slopeX: 0, isSummit: true };
     }
 
-    // 2. Runaway Truck Escape Ramps (uphill gravel arrestor beds)
+    // 2. Runaway Truck Escape Ramps (branching flush off Touge downhill, climbing uphill in loose gravel μ=0.45!)
     for (const er of tg.escapeRamps) {
-      if (Math.abs(x - er.cx) <= er.halfW + 0.5 && z <= er.zEnd && z >= er.zStart) {
-        const s = (er.zEnd - z) / (er.zEnd - er.zStart);
-        const h = this._tougeBaseY(er.zEnd) + er.height * (0.65 * s + 0.35 * s * s);
-        return { height: h, mu: er.mu, crr: er.crr, zone: er.name, cx: er.cx, halfW: er.halfW };
+      if (Math.abs(x - er.cx) <= er.halfW + 0.6 && z >= er.zStart && z <= er.zEnd) {
+        // s = 0 at mouth (zStart, connected flush to Touge elevation), s = 1 at uphill arrestor top (zEnd)
+        const s = (z - er.zStart) / (er.zEnd - er.zStart);
+        const mouthY = this._tougeBaseY(er.zStart);
+        const h = mouthY + er.height * (0.65 * s + 0.35 * s * s);
+        return { height: h, mu: er.mu, crr: er.crr, zone: er.name, cx: er.cx, halfW: er.halfW, perpHalfW: er.halfW, slopeX: 0, isEscape: true };
       }
     }
 
-    // 3. Elevated Mountain Touge Viaduct & Canyon Suspension Bridge (strictly inside 24m paved deck!)
+    // 3. Elevated Mountain Touge Viaduct & Canyon Suspension Bridge (constant 24m perpendicular road width!)
     const cx = this._tougeCenterX(z);
-    const halfRoad = 12.2;
-    if (Math.abs(x - cx) <= halfRoad) {
+    const slopeX = this._tougeSlopeX(z);
+    const sec = Math.hypot(1, slopeX);
+    const halfRoadX = 12.2 * sec; // Keeps perpendicular width strictly 24.4m even on steep hairpins!
+    if (Math.abs(x - cx) <= halfRoadX) {
       const baseY = this._tougeBaseY(z);
-      const bank = ((x - cx) / halfRoad) * (cx !== 0 ? Math.sign(cx) * 0.45 : 0);
+      const bankFrac = (x - cx) / halfRoadX;
+      const bank = bankFrac * (cx !== 0 ? Math.sign(cx) * 0.42 : 0);
       const isBridge = z <= tg.zBridgeStart && z >= tg.zBridgeEnd;
       return {
         height: Math.max(0, baseY + bank),
@@ -511,7 +526,11 @@ export class TestFacility {
         crr: 0.013,
         zone: isBridge ? 'CANYON SUSPENSION BRIDGE' : 'MOUNTAIN TOUGE PASS',
         cx,
-        halfW: halfRoad,
+        halfW: halfRoadX,
+        perpHalfW: 12.2,
+        slopeX,
+        isSummit: false,
+        isEscape: false,
       };
     }
     return null;
@@ -748,6 +767,52 @@ export class TestFacility {
   }
 
   /**
+   * Multi-Level 3D Support Surface Sampler (handles Elevated Touge +56m, Canyon Bridge +26m,
+   * Escape Ramps, Cloverleaf Overpass +8.5m, AND ground terrain cleanly for chassis, Jet gear, Mecha IK & detached parts!).
+   */
+  sampleSupportSurface(x, y, z) {
+    // 1. Elevated Cloverleaf Overpass Deck (y = 8.5m)
+    const ov = this.overpass;
+    if (
+      y >= ov.deckY - 2.4 &&
+      Math.abs(x - ov.cx) <= ov.bridgeHalfX &&
+      Math.abs(z - ov.cz) <= ov.bridgeHalfZ
+    ) {
+      return {
+        height: ov.deckY,
+        normal: new THREE.Vector3(0, 1, 0),
+        mu: 1.00,
+        crr: 0.014,
+        zone: 'CLOVERLEAF OVERPASS DECK',
+      };
+    }
+
+    // 2. Elevated North Mountain Touge, Canyon Suspension Bridge (+26m), Summit Plaza (+56m) & Escape Ramps
+    if (z <= this.touge.zStart) {
+      const tDeck = this._evalElevatedTougeDeck(x, z);
+      if (tDeck && y >= tDeck.height - 2.6) {
+        const eps = 0.25;
+        const dXp = this._evalElevatedTougeDeck(x + eps, z);
+        const dXm = this._evalElevatedTougeDeck(x - eps, z);
+        const dZp = this._evalElevatedTougeDeck(x, z + eps);
+        const dZm = this._evalElevatedTougeDeck(x, z - eps);
+        const dhdx = dXp && dXm ? (dXp.height - dXm.height) / (2 * eps) : 0;
+        const dhdz = dZp && dZm ? (dZp.height - dZm.height) / (2 * eps) : 0;
+        return {
+          height: tDeck.height,
+          normal: new THREE.Vector3(-dhdx, 1.0, -dhdz).normalize(),
+          mu: tDeck.mu,
+          crr: tDeck.crr,
+          zone: tDeck.zone,
+        };
+      }
+    }
+
+    // 3. Ground terrain heightfield (Speedway banking, Mega-Jumps, Friction Lanes, Salt Flat, Hub)
+    return this.sampleSurface(x, z);
+  }
+
+  /**
    * Multi-Level 3D Wheel Contact Query:
    *   1. Bidirectional 360° Vertical Loop-de-Loops (μ = 1.00)
    *   2. Elevated Cloverleaf Overpass Bridge Deck (y = 8.5m, allows cars both OVER and UNDER cleanly!)
@@ -878,6 +943,7 @@ export class TestFacility {
     const chassisUp = new THREE.Vector3(0, 1, 0).applyQuaternion(quaternion).normalize();
     let hitWall = false;
     let maxImpactDv = 0;
+    let impactNormal = null;
 
     // 1. Bidirectional Loop-de-Loop Interior Deck, Helical Guardrails & Exterior Shell
     for (const lp of this.loops) {
@@ -917,6 +983,11 @@ export class TestFacility {
             position.x = m.trackX + sign * maxDx;
             const railVx = (lp.shiftX / (Math.PI * 2 * lp.radius)) * vTheta;
             if ((sign < 0 && velocity.x < railVx) || (sign > 0 && velocity.x > railVx)) {
+              const dv = Math.abs(velocity.x - railVx);
+              if (dv > maxImpactDv) {
+                maxImpactDv = dv;
+                impactNormal = new THREE.Vector3(-sign, 0, 0);
+              }
               velocity.x = railVx;
             }
           }
@@ -938,7 +1009,10 @@ export class TestFacility {
         position.addScaledVector(outwardN, push);
         const vn = velocity.dot(outwardN);
         if (vn < 0) {
-          maxImpactDv = Math.max(maxImpactDv, -vn);
+          if (-vn > maxImpactDv) {
+            maxImpactDv = -vn;
+            impactNormal = outwardN.clone();
+          }
           velocity.addScaledVector(outwardN, -1.24 * vn);
           angularVelocity.multiplyScalar(0.75);
           hitWall = true;
@@ -956,26 +1030,68 @@ export class TestFacility {
         const sign = Math.sign(dx);
         position.x = gr.cx + sign * halfSpan;
         if (velocity.x * sign > 0) {
-          maxImpactDv = Math.max(maxImpactDv, Math.abs(velocity.x));
+          const dv = Math.abs(velocity.x);
+          if (dv > maxImpactDv) {
+            maxImpactDv = dv;
+            impactNormal = new THREE.Vector3(-sign, 0, 0);
+          }
           velocity.x *= -0.25;
           hitWall = true;
         }
       }
     }
 
-    // Elevated Touge / Canyon Bridge side guardrails (when riding on the elevated mountain road!)
-    if (position.z <= this.touge.zStart && position.z >= this.touge.zSummit + 40) {
+    // Elevated Touge / Canyon Bridge perpendicular side guardrails + Summit Plaza safety wall!
+    if (position.z <= this.touge.zStart && position.z >= this.touge.zSummit - this.touge.summitR - 4) {
       const tDeck = this._evalElevatedTougeDeck(position.x, position.z);
-      if (tDeck && Math.abs(position.y - tDeck.height) < 2.2) {
-        const halfSpan = tDeck.halfW - 1.2;
-        const dx = position.x - tDeck.cx;
-        if (Math.abs(dx) > halfSpan) {
-          const sign = Math.sign(dx);
-          position.x = tDeck.cx + sign * halfSpan;
-          if (velocity.x * sign > 0) {
-            maxImpactDv = Math.max(maxImpactDv, Math.abs(velocity.x));
-            velocity.x *= -0.25;
-            hitWall = true;
+      if (tDeck && Math.abs(position.y - tDeck.height) < 2.6) {
+        if (tDeck.isSummit) {
+          // Circular perimeter guardrail around +56m Mountain Summit Plaza (with open mouth facing Touge at South!)
+          const dSum = Math.hypot(position.x, position.z - this.touge.zSummit);
+          const inRoadMouth = position.z > this.touge.zSummit + this.touge.summitR - 12 && Math.abs(position.x) < 13;
+          const maxR = this.touge.summitR - 1.4;
+          if (!inRoadMouth && dSum > maxR) {
+            const inv = 1 / Math.max(dSum, 0.01);
+            const nx = -position.x * inv;
+            const nz = -(position.z - this.touge.zSummit) * inv;
+            position.x = -nx * maxR;
+            position.z = this.touge.zSummit - nz * maxR;
+            const vn = velocity.x * nx + velocity.z * nz;
+            if (vn < 0) {
+              if (-vn > maxImpactDv) {
+                maxImpactDv = -vn;
+                impactNormal = new THREE.Vector3(nx, 0, nz);
+              }
+              velocity.x += nx * (-1.2 * vn);
+              velocity.z += nz * (-1.2 * vn);
+              hitWall = true;
+            }
+          }
+        } else if (!tDeck.isEscape) {
+          // True perpendicular guardrail containment along sweeping hairpins (with clean opening at Escape Ramp mouths!)
+          const sec = Math.hypot(1, tDeck.slopeX || 0);
+          const halfSpan = tDeck.halfW - 1.25 * sec;
+          const dx = position.x - tDeck.cx;
+          const nearEscapeMouth = this.touge.escapeRamps.some(
+            (er) => position.z >= er.zStart - 14 && position.z <= er.zStart + 18 && Math.sign(dx) === er.side
+          );
+          if (!nearEscapeMouth && Math.abs(dx) > halfSpan) {
+            const sign = Math.sign(dx);
+            const nx = -sign / sec;
+            const nz = (sign * (tDeck.slopeX || 0)) / sec;
+            const penPerp = (Math.abs(dx) - halfSpan) / sec;
+            position.x += nx * penPerp;
+            position.z += nz * penPerp;
+            const vn = velocity.x * nx + velocity.z * nz;
+            if (vn < 0) {
+              if (-vn > maxImpactDv) {
+                maxImpactDv = -vn;
+                impactNormal = new THREE.Vector3(nx, 0, nz);
+              }
+              velocity.x += nx * (-1.22 * vn);
+              velocity.z += nz * (-1.22 * vn);
+              hitWall = true;
+            }
           }
         }
       }
@@ -996,14 +1112,17 @@ export class TestFacility {
       position.z += nz * pen;
       const vn = velocity.x * nx + velocity.z * nz;
       if (vn < 0) {
-        maxImpactDv = Math.max(maxImpactDv, -vn);
+        if (-vn > maxImpactDv) {
+          maxImpactDv = -vn;
+          impactNormal = new THREE.Vector3(nx, 0, nz);
+        }
         velocity.x += nx * (-1.18 * vn);
         velocity.z += nz * (-1.18 * vn);
         hitWall = true;
       }
     }
 
-    return { hitWall, impactDv: maxImpactDv };
+    return { hitWall, impactDv: maxImpactDv, impactNormal };
   }
 
   // === INTERACTIVE LANDMARKS: SPEED-TRAP RADARS, LAP TIMER & ANIMATED FLAGS ===
@@ -1367,9 +1486,10 @@ export class TestFacility {
     this.scene.add(mesh);
   }
 
-  _buildSignGantry(x, z, topText, subText, accentHex, rotY = 0, span = 18) {
+  _buildSignGantry(x, z, topText, subText, accentHex, rotY = 0, span = 18, baseY = null) {
     const g = new THREE.Group();
-    g.position.set(x, this._heightOnly(x, z), z);
+    const y0 = baseY !== null ? baseY : this._heightOnly(x, z);
+    g.position.set(x, y0, z);
     g.rotation.y = rotY;
     const postMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.45, metalness: 0.72 });
     for (const sx of [-span * 0.5, span * 0.5]) {
@@ -1655,8 +1775,8 @@ export class TestFacility {
 
   _buildNorthTougeVisual() {
     const tg = this.touge;
-    const steps = 160;
-    const halfW = 11.5;
+    const steps = 200;
+    const baseHalfW = 11.8;
     const pos = [];
     const norm = [];
     const idx = [];
@@ -1666,24 +1786,27 @@ export class TestFacility {
     const tougeLeftPts = [];
     const tougeRightPts = [];
     for (let i = 0; i <= steps; i++) {
-      const z = THREE.MathUtils.lerp(tg.zStart, tg.zSummit, i / steps);
+      const z = THREE.MathUtils.lerp(tg.zStart, tg.zSummit + tg.summitR * 0.7, i / steps);
       const cx = this._tougeCenterX(z);
-      const dL = this._evalElevatedTougeDeck(cx - halfW, z) || { height: 0 };
-      const dR = this._evalElevatedTougeDeck(cx + halfW, z) || { height: 0 };
-      pos.push(cx - halfW, dL.height + 0.05, z, cx + halfW, dR.height + 0.05, z);
+      const slopeX = this._tougeSlopeX(z);
+      const sec = Math.hypot(1, slopeX);
+      const hwX = baseHalfW * sec;
+      const dL = this._evalElevatedTougeDeck(cx - hwX * 0.96, z) || { height: this._tougeBaseY(z) };
+      const dR = this._evalElevatedTougeDeck(cx + hwX * 0.96, z) || { height: this._tougeBaseY(z) };
+      pos.push(cx - hwX, dL.height + 0.05, z, cx + hwX, dR.height + 0.05, z);
       norm.push(0, 1, 0, 0, 1, 0);
-      tougeLeftPts.push(new THREE.Vector3(cx - halfW, dL.height + 0.82, z));
-      tougeRightPts.push(new THREE.Vector3(cx + halfW, dR.height + 0.82, z));
+      tougeLeftPts.push(new THREE.Vector3(cx - hwX, dL.height + 0.82, z));
+      tougeRightPts.push(new THREE.Vector3(cx + hwX, dR.height + 0.82, z));
       if (i < steps) {
         const b = i * 2;
         idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
       }
 
       // Illuminated apex chevron signs along switchbacks
-      if (i % 10 === 0 && Math.abs(cx) > 35) {
+      if (i % 10 === 0 && Math.abs(cx) > 30) {
         const outSign = Math.sign(cx);
-        const sx = cx + outSign * (halfW + 2.5);
-        const sy = dL.height;
+        const sx = cx + outSign * (hwX + 2.5);
+        const sy = outSign > 0 ? dR.height : dL.height;
         const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.8, 6), postMat);
         pole.position.set(sx, sy + 1.4, z);
         const board = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.3, 0.18), chevronMat);
@@ -1700,17 +1823,18 @@ export class TestFacility {
 
     // Continuous Steel Side Guardrails along the ENTIRE North Mountain Touge & Canyon Suspension Bridge!
     const tRailMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.35, metalness: 0.78 });
-    this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(tougeLeftPts), 200, 0.14, 6, false), tRailMat));
-    this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(tougeRightPts), 200, 0.14, 6, false), tRailMat));
+    this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(tougeLeftPts), 220, 0.14, 6, false), tRailMat));
+    this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(tougeRightPts), 220, 0.14, 6, false), tRailMat));
 
     // Concrete Viaduct Support Columns down to floor (y = 0) along the ENTIRE climbing Mountain Touge!
     for (let z = tg.zStart - 30; z >= tg.zSummit + 40; z -= 38) {
       const cx = this._tougeCenterX(z);
+      const sec = Math.hypot(1, this._tougeSlopeX(z));
       const td = this._evalElevatedTougeDeck(cx, z);
       const hy = td ? td.height : 0;
       if (hy > 1.5) {
-        this._addSupportColumn(cx - 9.0, z, hy, 1.05, false);
-        this._addSupportColumn(cx + 9.0, z, hy, 1.05, false);
+        this._addSupportColumn(cx - 9.0 * sec, z, hy, 1.05, false);
+        this._addSupportColumn(cx + 9.0 * sec, z, hy, 1.05, false);
       }
     }
 
@@ -1738,7 +1862,7 @@ export class TestFacility {
       this.scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(cPts), cableMat));
     }
 
-    // Summit Turnaround Plaza (flat at y = 56m)
+    // Summit Turnaround Plaza (flat circular overlook at y = +56m) + Perimeter Steel Guardrail + Elevated Gantry Sign!
     const sumMesh = new THREE.Mesh(
       new THREE.CircleGeometry(tg.summitR, 48),
       new THREE.MeshStandardMaterial({ color: '#263040', roughness: 0.82 })
@@ -1746,20 +1870,29 @@ export class TestFacility {
     sumMesh.rotation.x = -Math.PI / 2;
     sumMesh.position.set(0, tg.summitY + 0.05, tg.zSummit);
     this.scene.add(sumMesh);
+
+    const sumRailPts = [];
+    for (let k = 0; k <= 40; k++) {
+      // Leave clean opening at South (+Z) where Touge road enters the +56m Plaza!
+      const a = 0.28 + (k / 40) * (Math.PI * 2 - 0.56);
+      sumRailPts.push(new THREE.Vector3(Math.sin(a) * (tg.summitR - 0.6), tg.summitY + 0.85, tg.zSummit + Math.cos(a) * (tg.summitR - 0.6)));
+    }
+    this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(sumRailPts), 64, 0.16, 6, false), tRailMat));
+
     // Support columns under the +56m Mountain Summit Turnaround Plaza down to y = 0!
     this._addSupportColumn(0, tg.zSummit, tg.summitY, 4.2, false);
     for (let k = 0; k < 8; k++) {
       const a = (k / 8) * Math.PI * 2;
       this._addSupportColumn(Math.cos(a) * (tg.summitR - 8), tg.zSummit + Math.sin(a) * (tg.summitR - 8), tg.summitY, 1.6, false);
     }
-    this._buildSignGantry(0, tg.zSummit, 'MOUNTAIN SUMMIT · +56M', 'TURNAROUND PLAZA · ESCAPE RAMPS ON DESCENT', '#38bdf8', 0, 26);
+    this._buildSignGantry(0, tg.zSummit - 22, 'MOUNTAIN SUMMIT · +56M', 'TURNAROUND PLAZA · FLY OR DESCEND TO ESCAPE RAMPS', '#38bdf8', 0, 26, tg.summitY);
 
-    // Runaway Truck Gravel Escape Ramps (μ = 0.45, high drag) + Support Columns + Guardrails!
+    // Runaway Truck Gravel Escape Ramps (μ = 0.45, high drag) connected FLUSH to Touge + Support Columns + Guardrails + Elevated Signs!
     const gravTex = createGravelTexture();
     for (const er of tg.escapeRamps) {
       const erH = (x, z) => {
         const d = this._evalElevatedTougeDeck(er.cx, z);
-        return d ? d.height : 0;
+        return d ? d.height : this._tougeBaseY(er.zStart);
       };
       this._buildHeightPatch(er.cx - er.halfW, er.cx + er.halfW, er.zStart, er.zEnd, 8, 24, '#7c5d3f', '#f59e0b', gravTex, erH);
       this._addRampGuardrails(er.cx, er.halfW, er.zStart, er.zEnd, '#f59e0b', erH, true);
@@ -1770,7 +1903,7 @@ export class TestFacility {
           this._addSupportColumn(er.cx + er.halfW - 1.5, z, hy, 0.85, false);
         }
       }
-      this._buildSignGantry(er.cx, er.zEnd, 'RUNAWAY TRUCK RAMP', 'LOOSE GRAVEL ARRESTOR (μ=0.45)', '#f59e0b', Math.PI, 18);
+      this._buildSignGantry(er.cx, er.zStart + 4, 'RUNAWAY TRUCK RAMP', 'LOOSE GRAVEL ARRESTOR (μ=0.45)', '#f59e0b', Math.PI, 18, erH(er.cx, er.zStart + 4));
     }
   }
 

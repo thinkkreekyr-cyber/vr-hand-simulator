@@ -28,6 +28,13 @@ export const DEFAULT_CUSTOMS = {
   windowTint: 0.72,
   underglowColor: '#38bdf8',
   underglowEnabled: true,
+  // Tri-Form Jet, Mecha & Omni-Planar Destruction Customs
+  jetWingArea: 22.0,        // 12 .. 36 m^2
+  jetThrustMult: 1.25,      // 0.50 .. 3.00x
+  mechaServoSpeed: 1.15,    // 0.50 .. 2.50x
+  mechaJumpPower: 1.20,     // 0.50 .. 2.50x
+  panelFragility: 1.15,     // 0.30 .. 3.00x
+  reassemblyDelaySec: 1.8,  // 0.5 .. 10.0 s
 };
 
 export const CUSTOMS_PRESETS = {
@@ -290,8 +297,15 @@ export class VehiclePhysics {
     this.currentMu = this.currentMuTotal;
   }
 
+  getEffectiveCrashThreshold() {
+    const frag = THREE.MathUtils.clamp(this.customs.panelFragility ?? 1.15, 0.3, 3.0);
+    return this.crashThresholdDv / frag;
+  }
+
   reset(x = 0, z = 135, yawRad = 0) {
-    const surf = this.facility.sampleSurface(x, z);
+    // Support elevated spawns like +56m Mountain Summit Plaza cleanly!
+    const highProbe = this.facility.sampleSupportSurface(x, 120, z);
+    const surf = highProbe.height > 1.0 ? highProbe : this.facility.sampleSurface(x, z);
     this.position.set(x, surf.height + 0.55 + Math.max(0, this.customs.rideHeightOffset * 0.5), z);
     this.quaternion.setFromEuler(new THREE.Euler(0, yawRad, 0, 'YXZ'));
     this.velocity.set(0, 0, 0);
@@ -332,7 +346,7 @@ export class VehiclePhysics {
   flipUpright() {
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.quaternion);
     const yaw = Math.atan2(-fwd.x, -fwd.z);
-    const surf = this.facility.sampleSurface(this.position.x, this.position.z);
+    const surf = this.facility.sampleSupportSurface(this.position.x, this.position.y + 1.5, this.position.z);
     this.position.y = Math.max(this.position.y + 0.5, surf.height + 0.72 + Math.max(0, this.customs.rideHeightOffset));
     this.quaternion.setFromEuler(new THREE.Euler(0, yaw, 0, 'YXZ'));
     this.velocity.set(0, 0, 0);
@@ -768,22 +782,23 @@ export class VehiclePhysics {
     q.x += dq.x; q.y += dq.y; q.z += dq.z; q.w += dq.w;
     q.normalize();
 
+    const crashThresh = this.getEffectiveCrashThreshold();
     const loopRes = this.facility.resolveLoopSolidContainment(this.position, this.velocity, this.angularVelocity, this.quaternion);
     if (loopRes.hitWall) {
       this.wallHitTimer = 0.45;
-      if (loopRes.impactDv >= this.crashThresholdDv) {
-        this._recordCrashImpact(loopRes.impactDv);
+      if (loopRes.impactDv >= crashThresh) {
+        this._recordCrashImpact(loopRes.impactDv, loopRes.impactNormal, null);
       }
     }
 
-    const bodyImpactDv = this._resolveChassisBodyGroundContact(dt);
-    if (bodyImpactDv >= this.crashThresholdDv) {
-      this._recordCrashImpact(bodyImpactDv);
+    const bodyRes = this._resolveChassisBodyGroundContact(dt);
+    if (bodyRes.dv >= crashThresh) {
+      this._recordCrashImpact(bodyRes.dv, bodyRes.normal, bodyRes.plane);
     }
 
-    const barrierImpactDv = this._resolveRigidBarriers();
-    if (barrierImpactDv >= this.crashThresholdDv) {
-      this._recordCrashImpact(barrierImpactDv);
+    const barrierRes = this._resolveRigidBarriers();
+    if (barrierRes.dv >= crashThresh) {
+      this._recordCrashImpact(barrierRes.dv, barrierRes.normal, null);
     }
 
     const upNow = new THREE.Vector3(0, 1, 0).applyQuaternion(this.quaternion);
@@ -792,12 +807,16 @@ export class VehiclePhysics {
     if (this.wallHitTimer > 0) this.wallHitTimer = Math.max(0, this.wallHitTimer - dt);
   }
 
-  _recordCrashImpact(dv) {
+  _recordCrashImpact(dv, impactNormal = null, explicitPlane = null) {
+    if (this.lastImpactEvent && this.lastImpactEvent.dv >= dv) return;
     this.lastImpactEvent = {
       dv,
       impulseNs: dv * this.mass,
       carPos: this.position.clone(),
       carVel: this.velocity.clone(),
+      carQuat: this.quaternion.clone(),
+      impactNormal: impactNormal ? impactNormal.clone() : null,
+      explicitPlane,
     };
   }
 
@@ -810,11 +829,14 @@ export class VehiclePhysics {
   _resolveChassisBodyGroundContact(dt) {
     let contactCount = 0;
     let maxImpactDv = 0;
+    let impactNormal = null;
+    let impactPlane = null;
 
-    for (const localCorner of this.bodyCorners) {
+    for (let idx = 0; idx < this.bodyCorners.length; idx++) {
+      const localCorner = this.bodyCorners[idx];
       const rWorld = localCorner.clone().applyQuaternion(this.quaternion);
       const worldPt = this.position.clone().add(rWorld);
-      const surf = this.facility.sampleSurface(worldPt.x, worldPt.z);
+      const surf = this.facility.sampleSupportSurface(worldPt.x, worldPt.y + 0.6, worldPt.z);
 
       const pen = surf.height - worldPt.y;
       if (pen > 0) {
@@ -826,7 +848,11 @@ export class VehiclePhysics {
         const vn = vPt.dot(n);
 
         if (vn < 0) {
-          maxImpactDv = Math.max(maxImpactDv, -vn);
+          if (-vn > maxImpactDv) {
+            maxImpactDv = -vn;
+            impactNormal = n.clone();
+            impactPlane = idx < 4 ? 'top' : 'bottom';
+          }
           const rCrossN = new THREE.Vector3().crossVectors(rWorld, n);
           const angTerm = new THREE.Vector3()
             .crossVectors(rCrossN.clone().applyMatrix3(this._invIWorld), rWorld)
@@ -860,7 +886,7 @@ export class VehiclePhysics {
 
     if (contactCount > 0) {
       const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
-      const surfHere = this.facility.sampleSurface(this.position.x, this.position.z);
+      const surfHere = this.facility.sampleSupportSurface(this.position.x, this.position.y + 0.6, this.position.z);
       const decel = 7.8 * Math.max(0.15, Math.min(2.5, surfHere.mu / 1.50));
       if (horizSpeed > 0.08) {
         const drop = Math.min(horizSpeed, decel * dt);
@@ -873,20 +899,24 @@ export class VehiclePhysics {
       }
       this.angularVelocity.multiplyScalar(Math.exp(-5.5 * dt));
     }
-    return maxImpactDv;
+    return { dv: maxImpactDv, normal: impactNormal, plane: impactPlane };
   }
 
   _resolveRigidBarriers() {
     const carRadius = 1.65;
     const limit = FACILITY_HALF_SIZE - 1.5 - carRadius;
     let maxImpactDv = 0;
+    let impactNormal = null;
 
     const applyWallBounce = (nx, nz, pen) => {
       this.position.x += nx * pen;
       this.position.z += nz * pen;
       const vn = this.velocity.x * nx + this.velocity.z * nz;
       if (vn < 0) {
-        maxImpactDv = Math.max(maxImpactDv, -vn);
+        if (-vn > maxImpactDv) {
+          maxImpactDv = -vn;
+          impactNormal = new THREE.Vector3(nx, 0, nz);
+        }
         const jn = -(1.22) * vn;
         this.velocity.x += nx * jn;
         this.velocity.z += nz * jn;
@@ -917,6 +947,6 @@ export class VehiclePhysics {
         else applyWallBounce(0, Math.sign(dz) || 1, oz);
       }
     }
-    return maxImpactDv;
+    return { dv: maxImpactDv, normal: impactNormal };
   }
 }

@@ -114,11 +114,12 @@
     </div>
 
     <div id="actions-driving" class="top-actions hidden">
+      <button id="btn-form-cycle" class="action-btn form-chip" title="Transform Form: Car <-> Jet <-> Mecha (V / Tab)">Form: Car</button>
       <button id="btn-customs" class="action-btn customs-chip" title="Open Live Vehicle Customs & Tuning Garage (T)">Customs</button>
       <button id="btn-hud-toggle" class="action-btn" title="Toggle Speedometer & Gear HUD in Cockpit View">HUD</button>
-      <button id="btn-flip-car" class="action-btn" title="Flip car upright in place (R / U / Cockpit FLIP UP)">Flip Up</button>
+      <button id="btn-flip-car" class="action-btn" title="Flip car upright in place (R / U / Cockpit FLIP UP)">Flip</button>
       <button id="btn-cruise" class="action-btn" title="Toggle Auto-Cruise (C)">Cruise</button>
-      <button id="btn-reset-car" class="action-btn" title="Reset car to proving ground spawn (Shift+R)">Reset</button>
+      <button id="btn-reset-car" class="action-btn" title="Reset to proving ground spawn (Shift+R)">Reset</button>
       <button id="btn-drive-cam" class="action-btn" title="Cycle Cockpit / Wide / Chase Cam">View: Cockpit</button>
     </div>
   </header>
@@ -140,6 +141,7 @@
             <option value="hub" selected>Central Hub &amp; Bidirectional Loops (25m / 40m)</option>
             <option value="speedway">East · 4.0 km Banked Elliptical Superspeedway</option>
             <option value="touge">North · Mountain Touge, Canyon Bridge &amp; Escape Ramps</option>
+            <option value="summit">North · Mountain Summit Turnaround Plaza (+56m)</option>
             <option value="friction">West · 8 Parallel Multi-Friction Lanes (0.01–10.00)</option>
             <option value="supergrip">West · μ = 10.00 SUPER-GRIP Carbon-Hex Arena</option>
             <option value="jumps">West · 15°/25°/35° Mega-Jumps, Moguls &amp; 40° Climbs</option>
@@ -147,6 +149,11 @@
             <option value="gymkhana">South · Gymkhana Skidpads, Slalom &amp; Cloverleaf Overpass</option>
           </select>
         </label>
+        <div class="btn-row">
+          <button id="btn-form-car" class="mini-chip active" data-form="car">Car</button>
+          <button id="btn-form-jet" class="mini-chip" data-form="jet">Jet (V)</button>
+          <button id="btn-form-mecha" class="mini-chip" data-form="mecha">Mecha</button>
+        </div>
         <div class="btn-row">
           <button id="btn-reassemble" class="secondary-btn" title="Trigger mystical cyan-gold part reassembly (H)">Reassemble (H)</button>
           <button id="btn-headlights" class="secondary-btn" title="Cycle Headlights Low / High / Off (L)">Lights: LOW</button>
@@ -446,16 +453,18 @@
               <kbd data-key="KeyA">A Left</kbd><kbd data-key="KeyS">S Brake</kbd><kbd data-key="KeyD">D Right</kbd>
             </div>
             <div class="key-meta">
-              <span><kbd data-key="Space">Space</kbd> Drift</span>
+              <span><kbd data-key="KeyV">V</kbd>/<kbd>Tab</kbd> Transform</span>
+              <span><kbd data-key="KeyG">G</kbd> Jet Gear</span>
+              <span><kbd data-key="ShiftLeft">Shift</kbd> NOS/AB/Sprint</span>
+              <span><kbd data-key="Space">Space</kbd> Drift/Jump/Hover</span>
               <span><kbd data-key="KeyT">T</kbd> Customs</span>
               <span><kbd data-key="KeyH">H</kbd> Reassemble</span>
               <span><kbd data-key="KeyL">L</kbd> Lights</span>
-              <span><kbd data-key="KeyZ">Z</kbd><kbd data-key="KeyX">X</kbd> Signals</span>
               <span><kbd data-key="KeyR">R</kbd> Flip</span>
               <span><kbd>Shift+R</kbd> Spawn</span>
             </div>
           </div>
-          <p class="tip">Simultaneous W+A, A+W, W+S (opposing torques) &amp; W+D+Space work in any order. Press H to mystically recall detached crash parts.</p>
+          <p class="tip">Car: WASD + Q/E Gear + Shift NOS. Jet: W/S Pitch, A/D Roll, Q/E Rudder, Shift Afterburner, G Gear, B Airbrake. Mecha: WASD Move, Shift Sprint, Space Jump/Double-Jump/Hold Hover, Ctrl/C Dash.</p>
         </div>
       </section>
     </div>
@@ -634,6 +643,54 @@
           </label>
         </div>
       </div>
+
+      <!-- 8. Jet Wing Area & Afterburner Thrust Multiplier -->
+      <div class="customs-section">
+        <div class="customs-sec-title">8. Jet Wing Area &amp; Afterburner Thrust Multiplier</div>
+        <p class="cust-desc">Adjusts wing lift surface area and turbine afterburner thrust, letting heavy 10,000 lb builds achieve supersonic speeds or light 1,000 lb builds turn on a dime.</p>
+        <div class="slider-grid">
+          <label class="cust-field">
+            <span>Wing Area <strong id="val-jet-wing">22.0 m²</strong></span>
+            <input id="cust-jet-wing" type="range" min="12" max="36" step="0.5" value="22" />
+          </label>
+          <label class="cust-field">
+            <span>Afterburner Thrust <strong id="val-jet-thrust">1.25×</strong></span>
+            <input id="cust-jet-thrust" type="range" min="0.50" max="3.00" step="0.05" value="1.25" />
+          </label>
+        </div>
+      </div>
+
+      <!-- 9. Mecha Servo Speed & Jump-Jet Power -->
+      <div class="customs-section">
+        <div class="customs-sec-title">9. Mecha Servo Speed &amp; Jump-Jet Power</div>
+        <p class="cust-desc">Controls Transformer walking/sprinting speed, hydraulic jump height, and jump-jet hover duration.</p>
+        <div class="slider-grid">
+          <label class="cust-field">
+            <span>Servo Speed <strong id="val-mecha-speed">1.15×</strong></span>
+            <input id="cust-mecha-speed" type="range" min="0.50" max="2.50" step="0.05" value="1.15" />
+          </label>
+          <label class="cust-field">
+            <span>Jump-Jet Power <strong id="val-mecha-jump">1.20×</strong></span>
+            <input id="cust-mecha-jump" type="range" min="0.50" max="2.50" step="0.05" value="1.20" />
+          </label>
+        </div>
+      </div>
+
+      <!-- 10. Structural Panel Fragility & Auto-Reassembly Delay -->
+      <div class="customs-section">
+        <div class="customs-sec-title">10. Structural Panel Fragility &amp; Auto-Reassembly Delay</div>
+        <p class="cust-desc">Sets how easily vehicle planes break off on collision and how quickly mystical reassembly recalls detached parts.</p>
+        <div class="slider-grid">
+          <label class="cust-field">
+            <span>Panel Fragility <strong id="val-fragility">1.15×</strong></span>
+            <input id="cust-fragility" type="range" min="0.30" max="3.00" step="0.05" value="1.15" />
+          </label>
+          <label class="cust-field">
+            <span>Reassembly Delay <strong id="val-reassembly-delay">1.8 s</strong></span>
+            <input id="cust-reassembly-delay" type="range" min="0.5" max="10.0" step="0.1" value="1.8" />
+          </label>
+        </div>
+      </div>
     </div>
   </aside>
 
@@ -652,8 +709,67 @@
     </div>
   </aside>
 
-  <!-- World Event Toast Popup (Jump Distance, Speed-Trap Radar, Speedway Lap Timer, Reassembly) -->
+  <!-- World Event Toast Popup (Jump Distance, Speed-Trap Radar, Speedway Lap Timer, Reassembly, Transformation) -->
   <div id="world-event-toast" class="world-event-toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Form 2: Full 6-DOF Aerodynamic Jet Flight HUD Overlay (Artificial Horizon, Knots/MPH, Alt, VSI, AoA, G-Force, Stall) -->
+  <section id="jet-flight-hud" class="jet-flight-hud hidden" aria-label="Jet Fighter Flight HUD">
+    <div id="jet-stall-banner" class="jet-stall-banner hidden">STALL WARNING · PITCH DOWN / AFTERBURNER</div>
+    <div class="jet-hud-row">
+      <div class="jet-tape-box">
+        <span class="jet-lbl">AIRSPEED</span>
+        <strong id="jet-knots-val" class="jet-big">0</strong>
+        <span class="jet-sub">KTS · <b id="jet-mph-val">0</b> MPH</span>
+        <span id="jet-mach-val" class="jet-sub">M 0.00</span>
+      </div>
+
+      <div class="jet-horizon-box">
+        <svg id="jet-horizon-svg" viewBox="-90 -70 180 140" width="180" height="140">
+          <defs>
+            <clipPath id="horizon-clip"><rect x="-82" y="-62" width="164" height="124" rx="10"/></clipPath>
+          </defs>
+          <g clip-path="url(#horizon-clip)">
+            <g id="jet-horizon-group">
+              <rect x="-180" y="-220" width="360" height="220" fill="rgba(14,165,233,0.16)" />
+              <rect x="-180" y="0" width="360" height="220" fill="rgba(180,83,9,0.18)" />
+              <line x1="-140" y1="0" x2="140" y2="0" stroke="#34d399" stroke-width="2" />
+              <line x1="-38" y1="-22" x2="-12" y2="-22" stroke="#38bdf8" stroke-width="1.4" />
+              <line x1="12" y1="-22" x2="38" y2="-22" stroke="#38bdf8" stroke-width="1.4" />
+              <line x1="-26" y1="-44" x2="-10" y2="-44" stroke="#38bdf8" stroke-width="1.4" />
+              <line x1="10" y1="-44" x2="26" y2="-44" stroke="#38bdf8" stroke-width="1.4" />
+              <line x1="-38" y1="22" x2="-12" y2="22" stroke="#f59e0b" stroke-width="1.4" stroke-dasharray="4 3" />
+              <line x1="12" y1="22" x2="38" y2="22" stroke="#f59e0b" stroke-width="1.4" stroke-dasharray="4 3" />
+              <line x1="-26" y1="44" x2="-10" y2="44" stroke="#f59e0b" stroke-width="1.4" stroke-dasharray="4 3" />
+              <line x1="10" y1="44" x2="26" y2="44" stroke="#f59e0b" stroke-width="1.4" stroke-dasharray="4 3" />
+            </g>
+            <!-- Fixed Aircraft Watermark Reticle -->
+            <path d="M -22 0 L -8 0 L -4 6 L 0 0 L 4 6 L 8 0 L 22 0" fill="none" stroke="#f8fafc" stroke-width="2" />
+            <circle cx="0" cy="0" r="2.2" fill="#34d399" />
+          </g>
+        </svg>
+        <div class="jet-hdg-strip">
+          <span>HDG <b id="jet-hdg-val">000°</b></span>
+          <span>PITCH <b id="jet-pitch-val">0°</b></span>
+          <span>ROLL <b id="jet-roll-val">0°</b></span>
+        </div>
+      </div>
+
+      <div class="jet-tape-box">
+        <span class="jet-lbl">ALTITUDE</span>
+        <strong id="jet-alt-ft-val" class="jet-big">0</strong>
+        <span class="jet-sub">FT · <b id="jet-alt-m-val">0</b> M</span>
+        <span class="jet-sub">VSI <b id="jet-vsi-val">0</b> FPM</span>
+      </div>
+    </div>
+
+    <div class="jet-metrics-bar">
+      <span>AoA <b id="jet-aoa-val">0.0°</b></span>
+      <span>G <b id="jet-g-val">1.0G</b></span>
+      <span>THR <b id="jet-thr-val">65%</b></span>
+      <span>GEAR (G) <b id="jet-gear-val">DOWN</b></span>
+      <span>WINGS <b id="jet-wing-val">100%</b></span>
+    </div>
+  </section>
 
   <!-- Chase View Speedometer, Current Gear & Live Telemetry HUD (auto in Chase; toggleable in Cockpit) -->
   <section id="chase-speedo-hud" class="chase-speedo-hud hidden" aria-label="Speedometer and Vehicle Telemetry">
