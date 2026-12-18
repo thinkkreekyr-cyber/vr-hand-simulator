@@ -191,7 +191,10 @@ export class MechaPhysics {
     }
 
     if (this.dashTimer <= 0) {
-      const accelRate = this.grounded ? 14.0 : 4.2;
+      // Surface friction mu_surface physically governs Mecha foot traction (0.01 Cryo Ice slides; 10.00 Super-Grip bites instantly!)
+      const footSurfNow = this.facility.sampleSupportSurface(vp.position.x, vp.position.y, vp.position.z);
+      const muFoot = THREE.MathUtils.clamp(footSurfNow.mu * (c.tireGripMult ?? 1.0), 0.03, 3.0);
+      const accelRate = this.grounded ? 14.0 * muFoot : 4.2;
       const targetVx = wishVec.x * maxSpd * wishMag;
       const targetVz = wishVec.z * maxSpd * wishMag;
       const alpha = 1 - Math.exp(-accelRate * dt);
@@ -423,11 +426,7 @@ export class MechaPhysics {
       }
     };
 
-    if (vp.position.x > limit) bounce(-1, 0, vp.position.x - limit);
-    if (vp.position.x < -limit) bounce(1, 0, -limit - vp.position.x);
-    if (vp.position.z > limit) bounce(0, -1, vp.position.z - limit);
-    if (vp.position.z < -limit) bounce(0, 1, -limit - vp.position.z);
-
+    // Unrestricted Free World Travel: ZERO outer boundary clamps!
     for (const b of this.facility.staticBlocks) {
       if (vp.position.y - this.hipHeight > b.h + 0.4) continue;
       const dx = vp.position.x - b.cx;

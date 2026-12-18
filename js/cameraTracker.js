@@ -100,8 +100,9 @@ function angleBetween(a, b) {
  *   - Exact 2-DOF Thumb CMC (radial spread wide out from palm + palmar lift/opposition) + MCP + IP!
  *   - Full-range Finger Splay (wide stretched hand fan!) + signed flexion & natural hyperextension!
  */
-function solveFiveFingers(worldLm, imageLm, side) {
-  const lm = worldLm && worldLm.length >= 21 ? worldLm : imageLm;
+export function solveFiveFingers(worldLm, imageLm, side) {
+  const isMetricWorld = Boolean(worldLm && worldLm.length >= 21);
+  const lm = isMetricWorld ? worldLm : imageLm;
   if (!lm || lm.length < 21) {
     return {
       fingerJoints: [
@@ -112,8 +113,13 @@ function solveFiveFingers(worldLm, imageLm, side) {
         { splay: -0.14, mcp: 0.1, pip: 0.1, dip: 0.08 },
       ],
       curls: [0, 0, 0, 0, 0],
+      splayDeg: [26, 5, 0, -3, -8],
+      meanFlex: 0,
       grip: 0,
       pinch: 0,
+      isPinch: false,
+      isFist: false,
+      thumbIndexDistMeters: 0.10,
     };
   }
 
@@ -199,11 +205,37 @@ function solveFiveFingers(worldLm, imageLm, side) {
     }
   }
 
-  const pinchIdx = pts[4].distanceTo(pts[8]) / palmScale;
-  const pinchMid = pts[4].distanceTo(pts[12]) / palmScale;
-  const pinch = THREE.MathUtils.clamp(1 - (Math.min(pinchIdx, pinchMid) - 0.24) / 0.62, 0, 1);
+  // === STRICT METRIC 2-FINGER PINCH & ANATOMICAL CLOSED-FIST SNAP ===
+  // Metric scale factor: MediaPipe worldLandmarks are in true meters; imageLandmarks normalize via 0.088m palm reference
+  const metricScale = isMetricWorld ? 1.0 : (0.088 / palmScale);
+  const thumbIndexDistMeters = pts[4].distanceTo(pts[8]) * metricScale;
+
+  const fourFingerAvgRaw = (curls[1] + curls[2] + curls[3] + curls[4]) * 0.25;
+  const meanFlexRaw = (curls[0] + curls[1] + curls[2] + curls[3] + curls[4]) * 0.2;
+
+  // Closed-Fist Snap: When physical fingers close into a fist, snap cleanly to a solid anatomical closed-fist pose!
+  const isFist = (fourFingerAvgRaw >= 0.72 && curls[0] >= 0.48) || meanFlexRaw >= 0.74;
+  if (isFist) {
+    fingerJoints[0] = { spread: -0.22, lift: 0.58, mcp: 1.18, ip: 1.15 };
+    for (let f = 1; f <= 4; f++) {
+      fingerJoints[f] = { splay: 0.0, mcp: 1.48, pip: 1.62, dip: 1.18 };
+      curls[f] = 1.0;
+    }
+    curls[0] = 1.0;
+  }
+
+  // Strict Pinch Rule: Register a Pinch Gesture STRICTLY ONLY when:
+  //   1) Thumb Tip (4) and Index Tip (8) metric distance < 0.035m, AND
+  //   2) Middle (curls[2]), Ring (curls[3]), and Pinky (curls[4]) fingers remain extended (< 0.35), AND
+  //   3) Not in a closed fist!
+  const middleRingPinkyExtended = curls[2] < 0.35 && curls[3] < 0.35 && curls[4] < 0.35;
+  const isPinch = !isFist && thumbIndexDistMeters < 0.035 && middleRingPinkyExtended;
+  const pinch = isPinch
+    ? THREE.MathUtils.clamp(0.80 + ((0.035 - thumbIndexDistMeters) / 0.023) * 0.20, 0.80, 1.0)
+    : 0.0;
+
   const fourFingerAvg = (curls[1] + curls[2] + curls[3] + curls[4]) * 0.25;
-  const grip = THREE.MathUtils.clamp(Math.max(fourFingerAvg * 1.12, pinch * 0.92), 0, 1);
+  const grip = isFist ? 1.0 : THREE.MathUtils.clamp(Math.max(fourFingerAvg * 1.12, pinch * 0.92), 0, 1);
   const meanFlex = (curls[0] + curls[1] + curls[2] + curls[3] + curls[4]) * 0.2;
 
   // Individual finger abduction/splay angles in degrees for live Sandbox telemetry
@@ -215,7 +247,7 @@ function solveFiveFingers(worldLm, imageLm, side) {
     Math.round(THREE.MathUtils.radToDeg(fingerJoints[4].splay || 0)),
   ];
 
-  return { fingerJoints, curls, splayDeg, meanFlex, grip, pinch };
+  return { fingerJoints, curls, splayDeg, meanFlex, grip, pinch, isPinch, isFist, thumbIndexDistMeters };
 }
 
 /**
@@ -363,6 +395,9 @@ function extractObservation(lm, worldLm, side, mount, opts) {
     meanFlex: five.meanFlex,
     grip: five.grip,
     pinch: five.pinch,
+    isPinch: five.isPinch,
+    isFist: five.isFist,
+    thumbIndexDistMeters: five.thumbIndexDistMeters,
     planes,
     confidence: Math.min(1, depthMetric * 5.0),
   };
@@ -851,6 +886,9 @@ export class CameraTracker {
       slot.meanFlex = meanFlex;
       slot.grip = grip;
       slot.pinch = pinch;
+      slot.isPinch = pinch >= 0.80;
+      slot.isFist = Boolean((o1 && o1.isFist) || (o2 && o2.isFist));
+      slot.thumbIndexDistMeters = (o1 || o2)?.thumbIndexDistMeters ?? 0.1;
       slot.depthNorm = depthNorm;
       slot.depthCm = Math.round(zCameraMeters * 100);
       slot.planes = Array.from(planes);

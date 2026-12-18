@@ -173,38 +173,25 @@ export class SceneWorld {
     this._initScene();
     this._initPhysics();
     this._buildRoomAndTable();
-    this._buildSandwichKitchen();
-    // Default Sandbox scene: classic Cube 01 front-and-center on the Table + Sandwich Kitchen on the Left Wall!
+    // Tab 2 Pure Hand-Tracking & Depth Studio: classic Cube 01 front-and-center on the Table (zero sandwich stand!)
     this.spawnCube({ x: 0, y: TABLE_TOP_Y + 0.14, z: 0.02, accent: '#38bdf8', label: '01' });
-    this._spawnSandwichIngredients();
   }
 
   getWorkspaceBounds() {
-    return this.activeStation === 'sandwich' ? SANDWICH_WORKSPACE_BOUNDS : WORKSPACE_BOUNDS;
+    return WORKSPACE_BOUNDS;
   }
 
   getRestPositions() {
-    if (this.activeStation === 'sandwich') {
-      return {
-        left: new THREE.Vector3(-0.66, WALL_SHELF_Y + 0.24, 0.18),
-        right: new THREE.Vector3(-0.66, WALL_SHELF_Y + 0.24, -0.18),
-      };
-    }
     return {
       left: new THREE.Vector3(-0.25, TABLE_TOP_Y + 0.28, 0.22),
       right: new THREE.Vector3(0.25, TABLE_TOP_Y + 0.28, 0.22),
     };
   }
 
-  focusStation(station = 'table') {
-    this.activeStation = station === 'sandwich' ? 'sandwich' : 'table';
-    if (this.activeStation === 'sandwich') {
-      this.camera.position.set(0.18, WALL_SHELF_Y + 0.56, 0.02);
-      this.controls.target.set(-0.88, WALL_SHELF_Y + 0.08, 0.0);
-    } else {
-      this.camera.position.copy(this.defaultCamPos);
-      this.controls.target.copy(this.defaultCamTarget);
-    }
+  focusStation() {
+    this.activeStation = 'table';
+    this.camera.position.copy(this.defaultCamPos);
+    this.controls.target.copy(this.defaultCamTarget);
     this.controls.update();
     return this.activeStation;
   }
@@ -1080,7 +1067,6 @@ export class SceneWorld {
       }
     }
 
-    this._evaluateSandwichOrder();
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
   }

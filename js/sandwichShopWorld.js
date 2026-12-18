@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { loadModelGLB } from './glbLoader.js';
 
 export const SHOP_COUNTER_Y = 0.88;
 export const SHOP_WORKSPACE_BOUNDS = {
@@ -25,10 +26,10 @@ const INGREDIENT_CATALOG = [
 ];
 
 const CUSTOMER_RECIPES = [
-  { name: 'Classic Cheeseburger', basePay: 14, patienceSec: 55, layers: ['bottom_bun', 'patty', 'cheese', 'top_bun'] },
-  { name: 'Deluxe BLT Stack',     basePay: 18, patienceSec: 65, layers: ['bottom_bun', 'bacon', 'lettuce', 'tomato', 'top_bun'] },
-  { name: 'Proving Grounds Club', basePay: 22, patienceSec: 75, layers: ['bottom_bun', 'patty', 'cheese', 'lettuce', 'tomato', 'top_bun'] },
-  { name: 'Triple Bacon Melt',    basePay: 25, patienceSec: 80, layers: ['bottom_bun', 'patty', 'cheese', 'bacon', 'tomato', 'top_bun'] },
+  { name: 'Classic Cheeseburger', basePay: 14.50, patienceSec: 55, layers: ['bottom_bun', 'patty', 'cheese', 'top_bun'] },
+  { name: 'Deluxe BLT Stack',     basePay: 18.50, patienceSec: 65, layers: ['bottom_bun', 'bacon', 'lettuce', 'tomato', 'top_bun'] },
+  { name: 'Proving Grounds Club', basePay: 22.50, patienceSec: 75, layers: ['bottom_bun', 'patty', 'cheese', 'lettuce', 'tomato', 'top_bun'] },
+  { name: 'Triple Bacon Melt',    basePay: 25.00, patienceSec: 80, layers: ['bottom_bun', 'patty', 'cheese', 'bacon', 'tomato', 'top_bun'] },
 ];
 
 const CUSTOMER_NAMES = ['Alex', 'Maya', 'Kenji', 'Sofia', 'Marcus', 'Chloe', 'Devon', 'Priya'];
@@ -77,6 +78,9 @@ export class SandwichShopWorld {
     this.ordersServed = 0;
     this.ordersMissed = 0;
     this.lastServeResult = null;
+    this.lastPopup = null;
+    this._popupSeq = 0;
+    this._activeBoardRecipe = '';
     this.orderQueue = [];
     this._orderSeq = 1;
 
@@ -84,7 +88,9 @@ export class SandwichShopWorld {
     this._initPhysics();
     this._buildKitchen();
     this._spawnIngredients();
+    this._attachBlenderIngredients();
     this._fillOrderQueue();
+    this._updateRecipeDisplayBoard();
     this._bindDirectPointerStacking();
   }
 
@@ -202,27 +208,29 @@ export class SandwichShopWorld {
     backWall.position.set(0, 1.4, -0.82);
     this.scene.add(backWall);
 
-    // Illuminated Bistro Menu Sign on Back Wall
-    const signC = document.createElement('canvas');
-    signC.width = 512; signC.height = 112;
-    const ctx = signC.getContext('2d');
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(0, 0, 512, 112);
-    ctx.strokeStyle = '#fbbf24';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(5, 5, 502, 102);
-    ctx.fillStyle = '#fbbf24';
-    ctx.font = '800 34px "SF Mono", Menlo, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('VR 5-FINGER SANDWICH SHOP', 256, 48);
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = '600 18px -apple-system, sans-serif';
-    ctx.fillText('STACK LAYERS ON BOARD · SERVE CUSTOMERS FOR TIPS', 256, 86);
-    const signTex = new THREE.CanvasTexture(signC);
-    signTex.colorSpace = THREE.SRGBColorSpace;
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 0.38), new THREE.MeshBasicMaterial({ map: signTex }));
-    sign.position.set(0, 1.82, -0.75);
+    // Brightly Lit Menu & Recipe Display Board Behind/Above Counter (shows all recipes bottom->top & highlights active order!)
+    this._recipeBoardCanvas = document.createElement('canvas');
+    this._recipeBoardCanvas.width = 1024;
+    this._recipeBoardCanvas.height = 440;
+    this._recipeBoardTex = new THREE.CanvasTexture(this._recipeBoardCanvas);
+    this._recipeBoardTex.colorSpace = THREE.SRGBColorSpace;
+    const signFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(2.38, 1.02, 0.06),
+      new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.35, metalness: 0.75 })
+    );
+    signFrame.position.set(0, 1.76, -0.76);
+    this.scene.add(signFrame);
+
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.30, 0.96),
+      new THREE.MeshBasicMaterial({ map: this._recipeBoardTex })
+    );
+    sign.position.set(0, 1.76, -0.725);
     this.scene.add(sign);
+
+    const boardLight = new THREE.PointLight('#38bdf8', 1.25, 4.0);
+    boardLight.position.set(0, 2.25, -0.35);
+    this.scene.add(boardLight);
 
     // Stainless Prep Counter
     const counter = new THREE.Mesh(
@@ -285,6 +293,98 @@ export class SandwichShopWorld {
         grabOffset: new THREE.Vector3(),
       });
     }
+  }
+
+  _attachBlenderIngredients() {
+    const nameMap = {
+      bottom_bun: 'BottomBun',
+      patty: 'Patty',
+      cheese: 'Cheese',
+      lettuce: 'Lettuce',
+      tomato: 'Tomato',
+      bacon: 'Bacon',
+      top_bun: 'TopBun',
+    };
+    loadModelGLB('sandwich_ingredients.glb').then((root) => {
+      if (!root) return;
+      for (const it of this.items) {
+        const targetName = nameMap[it.id];
+        const sub = root.getObjectByName(targetName);
+        if (sub) {
+          const clone = sub.clone(true);
+          clone.position.set(0, 0, 0);
+          clone.scale.setScalar(1.0);
+          it.mesh.material.transparent = true;
+          it.mesh.material.opacity = 0.15;
+          it.mesh.add(clone);
+        }
+      }
+    }).catch(() => {});
+  }
+
+  _updateRecipeDisplayBoard() {
+    if (!this._recipeBoardCanvas) return;
+    const activeName = this.orderQueue[0]?.name || '';
+    if (this._activeBoardRecipe === activeName && this._boardDrawnOnce) return;
+    this._activeBoardRecipe = activeName;
+    this._boardDrawnOnce = true;
+
+    const c = this._recipeBoardCanvas;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#0b1120';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(6, 6, c.width - 12, c.height - 12);
+
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = '800 30px "SF Mono", Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('MENU & RECIPE BOARD (BOTTOM → TOP LAYERS)', c.width / 2, 44);
+
+    const colW = (c.width - 48) / 4;
+    CUSTOMER_RECIPES.forEach((rec, idx) => {
+      const x = 24 + idx * colW;
+      const y = 66;
+      const w = colW - 12;
+      const h = 352;
+      const isActive = rec.name === activeName;
+
+      ctx.fillStyle = isActive ? 'rgba(56, 189, 248, 0.20)' : 'rgba(30, 41, 59, 0.85)';
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = isActive ? '#fbbf24' : '#475569';
+      ctx.lineWidth = isActive ? 5 : 2;
+      ctx.strokeRect(x, y, w, h);
+
+      if (isActive) {
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = '800 15px -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('★ ACTIVE ORDER ★', x + w / 2, y + 24);
+      }
+
+      ctx.fillStyle = isActive ? '#ffffff' : '#cbd5e1';
+      ctx.font = '700 17px -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(rec.name, x + w / 2, y + 50);
+
+      ctx.fillStyle = '#34d399';
+      ctx.font = '700 16px "SF Mono", Menlo, monospace';
+      ctx.fillText(`$${rec.basePay.toFixed(2)} + TIP`, x + w / 2, y + 74);
+
+      rec.layers.forEach((layerId, lIdx) => {
+        const cat = INGREDIENT_CATALOG.find((item) => item.id === layerId);
+        const ly = y + 106 + lIdx * 38;
+        ctx.fillStyle = cat ? cat.color : '#64748b';
+        ctx.fillRect(x + 14, ly - 14, 16, 16);
+        ctx.fillStyle = isActive ? '#f8fafc' : '#94a3b8';
+        ctx.font = '600 15px -apple-system, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(`${lIdx + 1}. ${cat ? cat.label : layerId}`, x + 38, ly);
+      });
+    });
+
+    this._recipeBoardTex.needsUpdate = true;
   }
 
   /** Allows clicking an ingredient on the counter directly to stack it smoothly onto the cutting board (great with or without webcam!) */
@@ -398,15 +498,16 @@ export class SandwichShopWorld {
 
     const accFrac = evalRes.accuracy / 100;
     const patienceFrac = Math.max(0, order.patience / order.maxPatience);
-    const earnedCash = Math.round(order.basePay * (0.4 + 0.6 * accFrac));
+    const earnedCash = Math.round(order.basePay * (0.4 + 0.6 * accFrac) * 2) / 2;
     const streakBonus = evalRes.accuracy >= 80 ? Math.min(12, this.streak * 2) : 0;
-    const earnedTip = evalRes.accuracy >= 60 ? Math.round((3 + 7 * patienceFrac * accFrac) + streakBonus) : 0;
+    const earnedTip = evalRes.accuracy >= 60 ? Math.round(((2.5 + 7 * patienceFrac * accFrac) + streakBonus) * 2) / 2 : 0;
+    const totalEarned = Math.round((earnedCash + earnedTip) * 100) / 100;
 
     if (evalRes.accuracy >= 75) this.streak += 1;
     else this.streak = 0;
 
-    this.wallet.cash += earnedCash;
-    this.wallet.tips += earnedTip;
+    this.wallet.cash = Math.round((this.wallet.cash + earnedCash) * 100) / 100;
+    this.wallet.tips = Math.round((this.wallet.tips + earnedTip) * 100) / 100;
     this.wallet.served += 1;
     this.ordersServed += 1;
     this._saveWallet();
@@ -417,12 +518,19 @@ export class SandwichShopWorld {
       accuracy: evalRes.accuracy,
       earnedCash,
       earnedTip,
-      totalEarned: earnedCash + earnedTip,
+      totalEarned,
       streak: this.streak,
+    };
+    this.lastPopup = {
+      id: ++this._popupSeq,
+      text: `+$${totalEarned.toFixed(2)}`,
+      detail: `${evalRes.accuracy}% · ${order.name}`,
+      ts: performance.now(),
     };
 
     this.orderQueue.shift();
     this._fillOrderQueue();
+    this._updateRecipeDisplayBoard();
     this.resetBoardIngredients();
     return this.lastServeResult;
   }
@@ -523,14 +631,24 @@ export class SandwichShopWorld {
 
   getShopStatus() {
     const evalRes = this.evaluateActiveOrder();
+    const totalDollars = (this.wallet.cash || 0) + (this.wallet.tips || 0);
+    const activeName = this.orderQueue[0]?.name || '';
     return {
       wallet: { ...this.wallet },
+      walletTotalFormatted: `$${totalDollars.toFixed(2)}`,
+      lastPopup: this.lastPopup,
       streak: this.streak,
       ordersServed: this.ordersServed,
       ordersMissed: this.ordersMissed,
       accuracy: evalRes.accuracy,
       complete: evalRes.complete,
       activeLayers: evalRes.layers,
+      recipes: CUSTOMER_RECIPES.map((r) => ({
+        name: r.name,
+        basePay: r.basePay,
+        isActive: r.name === activeName,
+        layers: r.layers.map((id) => INGREDIENT_CATALOG.find((c) => c.id === id)?.label || id),
+      })),
       queue: this.orderQueue.map((o) => ({
         orderId: o.orderId,
         customer: o.customer,
@@ -556,6 +674,7 @@ export class SandwichShopWorld {
         this.ordersMissed += 1;
         this.streak = 0;
         this._fillOrderQueue();
+        this._updateRecipeDisplayBoard();
       }
     }
 

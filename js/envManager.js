@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { SceneWorld } from './sceneWorld.js';
 import { DrivingWorld } from './drivingWorld.js';
 import { SandwichShopWorld } from './sandwichShopWorld.js';
+import { HeroSimWorld } from './heroSimWorld.js';
 import { HandRig } from './handRig.js';
 
 /**
@@ -28,12 +29,14 @@ export class EnvironmentManager {
     this.workbench = new SceneWorld(this.renderer, this.canvas);
     this.driving = new DrivingWorld(this.renderer, this.canvas);
     this.sandwich = new SandwichShopWorld(this.renderer, this.canvas);
+    this.hero = new HeroSimWorld(this.renderer, this.canvas);
 
     // Dedicated pair of 5-finger hands in each scene (keeps Three.js scene graphs completely isolated & zero-leak!)
     this.hands = {
       workbench: { left: new HandRig('left'), right: new HandRig('right') },
       driving: { left: new HandRig('left'), right: new HandRig('right') },
       sandwich: { left: new HandRig('left'), right: new HandRig('right') },
+      hero: { left: new HandRig('left'), right: new HandRig('right') },
     };
 
     this.workbench.registerHand('left', this.hands.workbench.left);
@@ -52,19 +55,21 @@ export class EnvironmentManager {
   getActiveWorld() {
     if (this.activeEnvId === 'driving') return this.driving;
     if (this.activeEnvId === 'sandwich') return this.sandwich;
+    if (this.activeEnvId === 'hero') return this.hero;
     return this.workbench;
   }
 
   getActiveHands() {
-    return this.hands[this.activeEnvId];
+    return this.hands[this.activeEnvId] || this.hands.workbench;
   }
 
   setEnvironment(envId) {
-    if (envId !== 'workbench' && envId !== 'driving' && envId !== 'sandwich') return;
+    if (envId !== 'workbench' && envId !== 'driving' && envId !== 'sandwich' && envId !== 'hero') return;
     this.activeEnvId = envId;
     this.workbench.setActive(envId === 'workbench');
     this.driving.setActive(envId === 'driving');
     this.sandwich.setActive(envId === 'sandwich');
+    this.hero.setActive(envId === 'hero');
   }
 
   resize() {
@@ -74,5 +79,6 @@ export class EnvironmentManager {
     this.workbench.resize(w, h);
     this.driving.resize(w, h);
     this.sandwich.resize(w, h);
+    this.hero.resize(w, h);
   }
 }

@@ -31,18 +31,18 @@
         <p>Switch environments anytime from the top bar or press <kbd>ESC</kbd> to reopen this launcher.</p>
       </div>
 
-      <div class="env-card-grid env-card-grid-3">
+      <div class="env-card-grid env-card-grid-4">
         <button class="env-card driving-card" data-select-env="driving">
           <div class="env-card-top">
             <span class="env-card-icon">🏎️</span>
             <span class="env-card-tag">TAB 1</span>
           </div>
-          <h3>Proving Grounds &amp; Boss Battle Arena</h3>
-          <p>Tri-Form Car / 6-DOF Jet / Bipedal Mecha simulator with deployable Laser Blasters, Mecha Forearm-Folding Sword, and the 250m OMEGA-TITAN MK-IV Colosseum Boss Fight.</p>
+          <h3>Proving Grounds &amp; Boss Arena</h3>
+          <p>Unrestricted Car / 6-DOF Jet / Bipedal Mecha simulator with E/Q Dual Blasters, Shift+E/Q Forearm Swords, Dark Hill Pass, and OMEGA-TITAN MK-IV Boss.</p>
           <ul class="env-card-specs">
-            <li>Joy-Con User-Relative IMU &amp; Zero-Drop Keyboard ONLY (locked FPS)</li>
-            <li>Hollow accessible world: Loops, 4km Speedway, +56m Touge &amp; Boss Arena</li>
-            <li>Omni-planar 51-part destruction + ring-free mystical reassembly</li>
+            <li>μ=1.00 default friction across Car, Jet &amp; Mecha + 0.01–10.00 strips</li>
+            <li>Sequential 1-by-1 18 m/s reassembly + strict deployed-only weapons</li>
+            <li>Joy-Con IMU, Zero-Drop Keyboard, Mobile Touch &amp; Wireless Phone Pad</li>
           </ul>
           <span class="env-card-cta">Launch Proving Grounds →</span>
         </button>
@@ -53,11 +53,11 @@
             <span class="env-card-tag">TAB 2</span>
           </div>
           <h3>Hand-Tracking Sandbox Studio</h3>
-          <p>Single-camera 21-landmark 5-finger articulated hands with unconstrained splay, forearm pronation/supination roll, pinhole Z-depth telemetry, Table Cube physics, and Thumb+Index Pinch-to-Orbit camera.</p>
+          <p>Pure single-camera 5-finger articulated hand &amp; pinhole Z-depth studio with anatomical closed-fist snap and strict &lt;0.035m 2-finger pinch.</p>
           <ul class="env-card-specs">
-            <li>Interactive Table Cube 01 + spawnable physics cubes</li>
+            <li>Interactive Table Cube 01 + spawnable physics cubes (zero clutter)</li>
+            <li>Strict Thumb+Index (&lt;0.035m, 3 fingers extended) Pinch-to-Orbit</li>
             <li>Live 5-finger flex, splay, forearm roll &amp; Z-depth readouts</li>
-            <li>Single-Webcam + Switch Joy-Con IMU + Keyboard support</li>
           </ul>
           <span class="env-card-cta">Launch Hand Sandbox →</span>
         </button>
@@ -68,13 +68,28 @@
             <span class="env-card-tag">TAB 3</span>
           </div>
           <h3>Sandwich Shop Customer Game</h3>
-          <p>Dedicated full-screen 5-finger Pinch-to-Orbit culinary game with ingredient prep station, 3-customer order queue, patience timers, accuracy scoring, combo streaks, and persistent cash/tip wallet.</p>
+          <p>Dedicated 5-finger webcam sandwich shop with lit 3D Menu &amp; Recipe Display Board, ingredient bins, customer timers, and "$0.00" Cash &amp; Tips counter.</p>
           <ul class="env-card-specs">
-            <li>Stack Bottom Bun, Patty, Cheese, Lettuce, Tomato, Bacon &amp; Top Bun</li>
-            <li>Live patience timers, 0–100% accuracy scoring &amp; tip combos</li>
-            <li>Persistent Cash &amp; Tip Wallet saved across sessions</li>
+            <li>3D Recipe Board + toggleable Recipe Sheet highlighting active order</li>
+            <li>Animated "+$22.50" Cash &amp; Tip popups + persistent wallet</li>
+            <li>Pinch-to-Orbit camera + webcam grab or direct click-to-stack</li>
           </ul>
           <span class="env-card-cta">Open Sandwich Shop →</span>
+        </button>
+
+        <button class="env-card hero-card-btn" data-select-env="hero">
+          <div class="env-card-top">
+            <span class="env-card-icon">⚡</span>
+            <span class="env-card-tag">TAB 4</span>
+          </div>
+          <h3>Hero Sim City &amp; Dojo Arena</h3>
+          <p>Playable 3D skyscraper city &amp; martial dojo with 8 Heroes, 20 Ben 10 Aliens via rotatable Omnitrix Watch Dial, Straw Dummies, AI Rivals &amp; Apex Overlord Boss.</p>
+          <ul class="env-card-specs">
+            <li>Ben 10 (20 Aliens), Superman, Flash, Iron Man, Spider-Man, Luffy, Zoro, Sanji</li>
+            <li>Hybrid Fortnite Right-Click shoulder aim + automatic soft lock-on</li>
+            <li>6-DOF Flight, Pendulum Web-Swing, Wall-Run, Time-Slow &amp; Geppo</li>
+          </ul>
+          <span class="env-card-cta">Enter Hero Sim →</span>
         </button>
       </div>
 
@@ -96,7 +111,7 @@
     </div>
 
     <div class="switch-cluster">
-      <!-- 3 Clean Top-Level Isolated Application Tabs -->
+      <!-- 4 Clean Top-Level Isolated Application Tabs -->
       <div class="pill-switch env-switch" role="group" aria-label="Application Tabs">
         <button class="env-btn active" data-env="driving" aria-pressed="true" title="Tab 1: Proving Grounds & Boss Battle Arena (Car / Jet / Mecha)">
           <span>🏎️</span> Proving Grounds
@@ -106,6 +121,9 @@
         </button>
         <button class="env-btn" data-env="sandwich" aria-pressed="false" title="Tab 3: Dedicated Sandwich Shop Customer Game">
           <span>🥪</span> Sandwich Shop
+        </button>
+        <button class="env-btn" data-env="hero" aria-pressed="false" title="Tab 4: Hero Sim (8 Heroes + 20 Ben 10 Aliens)">
+          <span>⚡</span> Hero Sim
         </button>
       </div>
 
@@ -132,18 +150,36 @@
     </div>
 
     <div id="actions-sandwich" class="top-actions hidden">
+      <div id="shop-cash-top-badge" class="cash-top-badge" title="Total Cash & Tips Earned">
+        <span class="cash-lbl">CASH &amp; TIPS</span>
+        <strong id="shop-total-dollars">$0.00</strong>
+        <span id="shop-cash-popup" class="cash-popup hidden">+$0.00</span>
+      </div>
+      <button id="btn-shop-recipes" class="action-btn form-chip" title="Toggle Menu & Recipe Display Sheet">📋 Recipes</button>
       <button id="btn-shop-reset-board" class="action-btn" title="Return all ingredients to prep trays">Clear Board</button>
       <button id="btn-shop-recenter" class="action-btn" title="Recenter camera on cutting board">Recenter</button>
     </div>
 
+    <div id="actions-hero" class="top-actions hidden">
+      <button id="btn-hero-form" class="action-btn form-chip" title="Cycle Hero Form / Next Alien (V)">Form (V)</button>
+      <button id="btn-hero-boss-reset" class="action-btn" title="Respawn / Upgrade Apex Overlord Boss">Boss Tier+</button>
+    </div>
+
     <div id="actions-driving" class="top-actions">
       <button id="btn-form-cycle" class="action-btn form-chip" title="Transform Form: Car <-> Jet <-> Mecha (V / Tab)">Form: Car</button>
-      <button id="btn-weapons-toggle" class="action-btn" title="Deploy / Stow Tri-Form Laser Blasters & Mecha Sword (F)">Arms: OFF</button>
+      <button id="btn-weapons-toggle" class="action-btn" title="Deploy / Stow Dual Arms (E/Q Blasters · Shift+E/Q Swords · F All)">Arms: OFF</button>
       <button id="btn-customs" class="action-btn customs-chip" title="Open Live Vehicle Customs & Tuning Garage (T)">Customs</button>
       <button id="btn-hud-toggle" class="action-btn" title="Toggle Speedometer & Gear HUD in Cockpit View">HUD</button>
       <button id="btn-flip-car" class="action-btn" title="Flip car upright in place (R)">Flip</button>
       <button id="btn-reset-car" class="action-btn" title="Reset to proving ground spawn (Shift+R)">Reset</button>
       <button id="btn-drive-cam" class="action-btn" title="Cycle Cockpit / Wide / Chase Cam">View: Cockpit</button>
+    </div>
+
+    <!-- Always-Accessible Global Utility Bar: Wireless Phone Pad, Mobile Touch HUD & One-Click Fullscreen -->
+    <div class="global-top-utils">
+      <button id="btn-phone-ctrl" class="action-btn phone-chip" title="Connect Smartphone as Wireless Gyro Steering Wheel & Gamepad">📱 Phone</button>
+      <button id="btn-mobile-hud-toggle" class="action-btn" title="Toggle On-Screen Mobile Touch Controls">🕹️</button>
+      <button id="btn-fullscreen" class="action-btn fullscreen-chip" title="Toggle Fullscreen Mode (F11 / Alt+Enter)">⛶ Fullscreen</button>
     </div>
   </header>
 
@@ -165,6 +201,7 @@
             <option value="arena">SE · Boss Battle Arena (OMEGA-TITAN MK-IV Colosseum)</option>
             <option value="speedway">East · 4.0 km Banked Elliptical Superspeedway</option>
             <option value="touge">North · Mountain Touge, Canyon Bridge &amp; Escape Ramps</option>
+            <option value="darkhill">North · Dark Hill Winding Pass &amp; Rim Beacons</option>
             <option value="summit">North · Mountain Summit Turnaround Plaza (+56m)</option>
             <option value="friction">West · 8 Parallel Multi-Friction Lanes (0.01–10.00)</option>
             <option value="supergrip">West · μ = 10.00 SUPER-GRIP Carbon-Hex Arena</option>
@@ -179,8 +216,14 @@
           <button id="btn-form-mecha" class="mini-chip" data-form="mecha">Mecha</button>
         </div>
         <div class="btn-row">
-          <button id="btn-panel-weapons" class="secondary-btn" title="Deploy / Stow Laser Blasters & Mecha Sword (F)">Deploy Arms (F)</button>
-          <button id="btn-panel-slash" class="secondary-btn" title="Mecha Forearm-Folding Sword Combo (E / Right-Click)">Sword (E)</button>
+          <button id="btn-blaster-l" class="mini-chip" title="Deploy/Stow Left Blaster (Q)">L-Gun (Q)</button>
+          <button id="btn-blaster-r" class="mini-chip" title="Deploy/Stow Right Blaster (E)">R-Gun (E)</button>
+          <button id="btn-sword-l" class="mini-chip" title="Deploy/Stow Left Mecha Sword (Shift+Q)">L-Swd (⇧Q)</button>
+          <button id="btn-sword-r" class="mini-chip" title="Deploy/Stow Right Mecha Sword (Shift+E)">R-Swd (⇧E)</button>
+        </div>
+        <div class="btn-row">
+          <button id="btn-panel-weapons" class="secondary-btn" title="Deploy / Stow All Weapons (F)">All Arms (F)</button>
+          <button id="btn-panel-slash" class="secondary-btn" title="Mecha Forearm-Folding Sword Combo (Right-Click)">Slash (RMB)</button>
         </div>
         <div class="btn-row">
           <button id="btn-reassemble" class="secondary-btn" title="Trigger mystical cyan-gold part reassembly (H)">Reassemble (H)</button>
@@ -875,7 +918,7 @@
           <span data-sel="D" class="active">D</span>
         </div>
         <div id="hud-gear-big" class="gear-big-badge">1</div>
-        <div class="gear-sub-hint">Q − / E +</div>
+        <div class="gear-sub-hint">[ − / ] +</div>
 
         <div class="boost-box">
           <div class="boost-head">
@@ -910,6 +953,125 @@
       </div>
     </div>
   </section>
+
+  <!-- Toggleable Sandwich Shop Menu & Recipe Sheet Modal -->
+  <section id="shop-recipe-sheet" class="shop-recipe-sheet hidden" aria-label="Sandwich Recipe Board Sheet">
+    <div class="recipe-sheet-head">
+      <strong>🥪 MENU &amp; RECIPE DISPLAY SHEET (BOTTOM → TOP)</strong>
+      <button id="btn-close-recipes" class="icon-btn">✕</button>
+    </div>
+    <div id="shop-recipe-cards" class="recipe-cards-grid"></div>
+  </section>
+
+  <!-- Tab 4: Unified Hero Sim HUD (8-Hero Roster, Hybrid Aim Reticle, Apex Overlord Boss Bar & Rotatable Omnitrix Watch Dial) -->
+  <section id="hero-sim-hud" class="hero-sim-hud hidden" aria-label="Hero Sim Controls and Omnitrix">
+    <!-- Top Hero Roster Bar (8 Heroes) -->
+    <div id="hero-roster-bar" class="hero-roster-bar"></div>
+
+    <!-- Active Hero Form, Ability Readout & Apex Overlord Boss HP -->
+    <div class="hero-top-subrow">
+      <div class="hero-status-card">
+        <div class="hero-status-title">
+          <strong id="hero-active-name">Ben 10</strong>
+          <span id="hero-active-form" class="served-pill">#1 Heatblast (Bank 1)</span>
+        </div>
+        <div id="hero-moves-strip" class="hero-moves-strip"></div>
+        <div id="hero-special-flags" class="hero-flags"></div>
+      </div>
+
+      <div id="hero-boss-card" class="hero-boss-card">
+        <div class="hero-boss-head">
+          <strong id="hero-boss-name">APEX OVERLORD · TIER 1</strong>
+          <code id="hero-boss-hp-txt">1200 / 1200</code>
+        </div>
+        <div class="boss-hp-track">
+          <div id="hero-boss-hp-fill" class="boss-hp-fill" style="width:100%;"></div>
+          <div class="boss-hp-seg" style="left:33.3%;"></div>
+          <div class="boss-hp-seg" style="left:66.6%;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Center Over-the-Shoulder Precision Aim Reticle -->
+    <div id="hero-aim-reticle" class="hero-aim-reticle">
+      <span class="ret-dot"></span>
+    </div>
+
+    <!-- Bottom-Right Rotatable Green Omnitrix Watch Dial (20 Aliens across Bank 1 & Bank 2) -->
+    <aside id="omnitrix-dial-hud" class="omnitrix-dial-hud">
+      <div class="omni-header">
+        <strong>🟢 OMNITRIX DIAL (20 ALIENS)</strong>
+        <div class="omni-bank-tabs">
+          <button id="btn-omni-bank1" class="mini-chip active" type="button">Bank 1 (1–10)</button>
+          <button id="btn-omni-bank2" class="mini-chip" type="button">Bank 2 (11–20)</button>
+        </div>
+      </div>
+
+      <div class="omni-watch-row">
+        <button id="btn-omni-prev" class="icon-btn" type="button" title="Rotate Omnitrix Counter-Clockwise ([)">◀</button>
+        <div id="omni-watch-core" class="omni-watch-core" title="Click to Slam Omnitrix Core & Transform!">
+          <svg id="omni-hourglass-svg" viewBox="-50 -50 100 100" width="76" height="76">
+            <circle cx="0" cy="0" r="46" fill="#052e16" stroke="#22c55e" stroke-width="5" />
+            <polygon points="-28,-32 28,-32 7,0 28,32 -28,32 -7,0" fill="#22c55e" />
+            <circle cx="0" cy="0" r="42" fill="none" stroke="#86efac" stroke-width="1.5" stroke-dasharray="6 5" />
+          </svg>
+        </div>
+        <button id="btn-omni-next" class="icon-btn" type="button" title="Rotate Omnitrix Clockwise (])">▶</button>
+        <div class="omni-preview-col">
+          <strong id="omni-dial-name">#1 Heatblast</strong>
+          <span id="omni-dial-move">Fireball Barrage</span>
+          <button id="btn-omni-slam" class="primary-btn omni-slam-btn" type="button">TRANSFORM (ENTER)</button>
+        </div>
+      </div>
+
+      <div id="omni-alien-grid" class="omni-alien-grid"></div>
+    </aside>
+  </section>
+
+  <!-- Wireless Phone Controller QR & 4-Digit Room Pairing Modal -->
+  <div id="phone-modal" class="phone-modal hidden" role="dialog" aria-modal="true" aria-labelledby="phone-modal-title">
+    <div class="phone-modal-card">
+      <div class="recipe-sheet-head">
+        <strong id="phone-modal-title">📱 Connect Wireless Phone Controller</strong>
+        <button id="btn-phone-close" class="icon-btn">✕</button>
+      </div>
+      <p class="phone-desc">Scan this QR code on your phone or open <a id="phone-direct-link" href="./controller.html" target="_blank" rel="noopener">/controller.html</a> with Room Code:</p>
+      <div class="phone-room-banner">
+        <span id="phone-room-code">0000</span>
+        <button id="btn-phone-new-room" class="secondary-btn" type="button">New Code</button>
+      </div>
+      <canvas id="phone-qr-canvas" width="210" height="210" class="phone-qr-canvas"></canvas>
+      <div id="phone-conn-pill" class="status-pill" data-state="idle">Waiting for Phone PeerJS / WebRTC Link...</div>
+    </div>
+  </div>
+
+  <!-- Responsive Mobile Multi-Touch Overlay (Auto-shown on touch screens or toggled via 🕹️) -->
+  <div id="mobile-touch-hud" class="mobile-touch-hud hidden" aria-label="Mobile Touch Gamepad">
+    <div class="mob-left-cluster">
+      <div id="mob-stick-base" class="mob-stick-base">
+        <div id="mob-stick-knob" class="mob-stick-knob"></div>
+      </div>
+    </div>
+    <div class="mob-right-cluster">
+      <div class="mob-act-row">
+        <button type="button" class="mob-btn" data-mob-act="cycleForm">FORM (V)</button>
+        <button type="button" class="mob-btn" data-mob-act="blasterL">L-ARM (Q)</button>
+        <button type="button" class="mob-btn" data-mob-act="blasterR">R-ARM (E)</button>
+        <button type="button" class="mob-btn" data-mob-act="slashOrSkill">SWORD/E</button>
+        <button type="button" class="mob-btn fire" id="mob-btn-fire">FIRE</button>
+      </div>
+      <div class="mob-pedal-row">
+        <button type="button" class="mob-pedal brake" id="mob-pedal-brake">BRAKE</button>
+        <button type="button" class="mob-pedal gas" id="mob-pedal-gas">GAS / FLY</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Context-Sensitive Bottom-Left On-Screen Control Hint Pill -->
+  <div id="context-control-pill" class="context-control-pill" aria-live="polite">
+    <strong id="ctx-pill-mode">TAB 1 · CAR MODE</strong>
+    <span id="ctx-pill-keys">WASD Drive · V Transform · Q/E L/R Blasters · H 1-by-1 Repair · F11 Fullscreen</span>
+  </div>
 
   <!-- Bottom Telemetry HUD -->
   <footer class="bottom-bar">

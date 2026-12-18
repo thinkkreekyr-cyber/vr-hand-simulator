@@ -1899,3 +1899,420 @@ kbd.pressed {
   border-color: #38bdf8;
   background: rgba(14, 165, 233, 0.25);
 }
+
+
+/* === MASTER BUILD UPGRADE: 4-TAB LAUNCHER, FULLSCREEN, CONTEXT PILL, HERO SIM, OMNITRIX, RECIPE SHEET & MOBILE/PHONE === */
+.env-card-grid-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@media (max-width: 1120px) {
+  .env-card-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .env-card-grid-4 { grid-template-columns: 1fr; }
+}
+.hero-card-btn {
+  border-color: rgba(34, 197, 94, 0.48) !important;
+}
+.global-top-utils {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fullscreen-chip {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(37, 99, 235, 0.35)) !important;
+  border-color: rgba(56, 189, 248, 0.65) !important;
+  font-weight: 700;
+}
+.phone-chip {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(5, 150, 105, 0.35)) !important;
+  border-color: rgba(52, 211, 153, 0.6) !important;
+}
+
+/* Context-Sensitive Control Hint Pill (Bottom-Left above bottom bar) */
+.context-control-pill {
+  position: fixed;
+  left: 14px;
+  bottom: 48px;
+  z-index: 17;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(7, 13, 25, 0.86);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  backdrop-filter: blur(10px);
+  font-size: 11px;
+  color: #e2e8f0;
+  pointer-events: none;
+  max-width: calc(100vw - 28px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.context-control-pill strong {
+  color: #38bdf8;
+  font-family: "SF Mono", Menlo, monospace;
+  font-size: 10.5px;
+}
+
+/* Sandwich Shop Cash "$0.00" Top Badge + Animated "+$12.50" Popup + Recipe Sheet */
+.cash-top-badge {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(6, 78, 59, 0.72);
+  border: 1px solid #34d399;
+  font-family: "SF Mono", Menlo, monospace;
+}
+.cash-top-badge .cash-lbl {
+  font-size: 9.5px;
+  color: #a7f3d0;
+  font-weight: 700;
+}
+.cash-top-badge strong {
+  font-size: 13.5px;
+  color: #ecfdf5;
+}
+.cash-popup {
+  position: absolute;
+  top: 34px;
+  right: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #10b981;
+  color: #022c22;
+  font-weight: 900;
+  font-size: 12px;
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.55);
+  animation: cashFloat 1.5s ease-out forwards;
+}
+@keyframes cashFloat {
+  0% { opacity: 0; transform: translateY(8px) scale(0.9); }
+  18% { opacity: 1; transform: translateY(0px) scale(1.06); }
+  100% { opacity: 0; transform: translateY(-18px) scale(1); }
+}
+
+.shop-recipe-sheet {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  width: min(760px, 94vw);
+  background: rgba(11, 17, 32, 0.95);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  border-radius: 16px;
+  padding: 14px;
+  backdrop-filter: blur(14px);
+  box-shadow: 0 18px 45px rgba(0, 0, 0, 0.65);
+}
+.recipe-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  color: #fbbf24;
+  font-size: 13px;
+}
+.recipe-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 720px) {
+  .recipe-cards-grid { grid-template-columns: repeat(2, 1fr); }
+}
+.recipe-card-item {
+  padding: 9px;
+  border-radius: 10px;
+  background: rgba(30, 41, 59, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  font-size: 11px;
+}
+.recipe-card-item.active-order {
+  border: 2px solid #fbbf24;
+  background: rgba(56, 189, 248, 0.16);
+}
+
+/* Tab 4: Hero Sim HUD & Rotatable Green Omnitrix Watch Dial */
+.hero-sim-hud {
+  position: fixed;
+  inset: 62px 14px 82px 14px;
+  z-index: 16;
+  pointer-events: none;
+}
+.hero-roster-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  pointer-events: auto;
+}
+.hero-pick-btn {
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.86);
+  color: #e2e8f0;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+}
+.hero-pick-btn.active {
+  border-color: #22c55e;
+  background: linear-gradient(135deg, rgba(22, 163, 74, 0.35), rgba(14, 165, 233, 0.32));
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(34, 197, 94, 0.35);
+}
+.hero-top-subrow {
+  margin-top: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.hero-status-card, .hero-boss-card {
+  background: rgba(11, 18, 34, 0.84);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 12px;
+  padding: 9px 12px;
+  backdrop-filter: blur(10px);
+  pointer-events: auto;
+}
+.hero-status-card { min-width: 270px; max-width: 430px; }
+.hero-boss-card { min-width: 260px; border-color: rgba(168, 85, 247, 0.55); }
+.hero-boss-head, .hero-status-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  margin-bottom: 5px;
+}
+.hero-moves-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 10.5px;
+  color: #cbd5e1;
+}
+.hero-moves-strip span {
+  background: rgba(30, 41, 59, 0.8);
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+.hero-flags {
+  margin-top: 4px;
+  font: 700 10px "SF Mono", Menlo, monospace;
+  color: #34d399;
+}
+
+.hero-aim-reticle {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+  border: 1.8px solid rgba(56, 189, 248, 0.72);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+.hero-aim-reticle.zoomed {
+  transform: translate(-50%, -50%) scale(0.76);
+  border-color: #22c55e;
+}
+.hero-aim-reticle .ret-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #fbbf24;
+}
+
+.omnitrix-dial-hud {
+  position: fixed;
+  right: 16px;
+  bottom: 84px;
+  width: 334px;
+  background: rgba(5, 22, 14, 0.90);
+  border: 1.5px solid #22c55e;
+  border-radius: 16px;
+  padding: 10px 12px;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6), 0 0 18px rgba(34, 197, 94, 0.22);
+  pointer-events: auto;
+}
+.omni-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #86efac;
+  margin-bottom: 8px;
+}
+.omni-bank-tabs { display: flex; gap: 4px; }
+.omni-watch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.omni-watch-core {
+  cursor: pointer;
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.omni-watch-core:hover { transform: scale(1.07); }
+.omni-preview-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+}
+.omni-preview-col strong { color: #f0fdf4; font-size: 13px; }
+.omni-preview-col span { color: #86efac; font-size: 10.5px; }
+.omni-slam-btn {
+  background: linear-gradient(135deg, #16a34a, #15803d) !important;
+  padding: 5px 8px !important;
+  font-size: 10.5px !important;
+}
+.omni-alien-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+.omni-alien-chip {
+  padding: 4px 3px;
+  border-radius: 6px;
+  border: 1px solid rgba(34, 197, 94, 0.3);
+  background: rgba(6, 44, 24, 0.78);
+  color: #dcfce7;
+  font-size: 9.5px;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.omni-alien-chip.active {
+  background: #22c55e;
+  color: #022c22;
+  border-color: #bbf7d0;
+}
+
+/* Wireless Phone QR Modal & Responsive Mobile Touch HUD */
+.phone-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: rgba(2, 6, 23, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.phone-modal-card {
+  width: min(370px, 94vw);
+  background: #0f172a;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  border-radius: 18px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.phone-modal-card .recipe-sheet-head { width: 100%; margin-bottom: 0; }
+.phone-desc { font-size: 12px; color: #cbd5e1; margin: 0; }
+.phone-desc a { color: #38bdf8; }
+.phone-room-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.phone-room-banner span {
+  font: 900 28px "SF Mono", Menlo, monospace;
+  letter-spacing: 5px;
+  color: #4ade80;
+  background: #020617;
+  padding: 4px 14px;
+  border-radius: 10px;
+  border: 1px solid #22c55e;
+}
+.phone-qr-canvas {
+  border-radius: 12px;
+  border: 3px solid #38bdf8;
+  background: #fff;
+}
+
+.mobile-touch-hud {
+  position: fixed;
+  inset: auto 12px 84px 12px;
+  z-index: 22;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  pointer-events: none;
+}
+.mob-left-cluster, .mob-right-cluster {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mob-stick-base {
+  width: 118px;
+  height: 118px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.65);
+  border: 2px solid rgba(56, 189, 248, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+}
+.mob-stick-knob {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: rgba(56, 189, 248, 0.85);
+  pointer-events: none;
+}
+.mob-act-row { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; max-width: 270px; }
+.mob-btn {
+  padding: 8px 9px;
+  border-radius: 9px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(15, 23, 42, 0.82);
+  color: #f8fafc;
+  font-size: 10.5px;
+  font-weight: 800;
+  touch-action: none;
+}
+.mob-btn.fire { background: rgba(220, 38, 38, 0.82); border-color: #f87171; }
+.mob-pedal-row { display: flex; gap: 8px; justify-content: flex-end; }
+.mob-pedal {
+  width: 78px;
+  height: 64px;
+  border-radius: 12px;
+  font-weight: 900;
+  font-size: 12px;
+  color: #fff;
+  touch-action: none;
+}
+.mob-pedal.brake { background: rgba(185, 28, 28, 0.82); border: 1.5px solid #ef4444; }
+.mob-pedal.gas { background: rgba(21, 128, 61, 0.85); border: 1.5px solid #22c55e; }

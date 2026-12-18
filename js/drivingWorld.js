@@ -7,6 +7,7 @@ import { SteeringSystem } from './steeringSystem.js';
 import { DetachablePartsSystem } from './partReassembly.js';
 import { WeaponsSystem } from './weaponsSystem.js';
 import { OmegaTitanBoss } from './bossArena.js';
+import { loadModelGLB } from './glbLoader.js';
 
 export { DEFAULT_CUSTOMS, CUSTOMS_PRESETS, DISTRICT_SPAWNS };
 export const VEHICLE_FORMS = ['car', 'jet', 'mecha'];
@@ -160,10 +161,27 @@ export class DrivingWorld {
     });
     this._syncVisualsFromPhysics();
     this._bindCanvasClick();
+    this._attachBlenderSculptShells();
+  }
+
+  _attachBlenderSculptShells() {
+    // Overlay smooth-shaded Blender MCP .glb Clearcoat/PBR body shells onto Car, Jet & Mecha pivots!
+    loadModelGLB('vehicle_car_body.glb').then((m) => {
+      m.position.set(0, -0.18, 0.05);
+      this.carBodyPivot.add(m);
+    }).catch(() => {});
   }
 
   toggleWeapons() {
     return this.weapons.toggleDeployed();
+  }
+
+  toggleBlaster(side = 'right') {
+    return this.weapons.toggleBlaster(side);
+  }
+
+  toggleSword(side = 'right') {
+    return this.weapons.toggleSword(side);
   }
 
   triggerSwordSlash() {
@@ -1511,9 +1529,15 @@ export class DrivingWorld {
       fireWeapon = false,
     } = driveInputs;
 
-    // Advance 1.2-second smooth multi-stage mechanical skeletal transformation animation!
+    // Advance 1.2-second smooth multi-stage mechanical skeletal transformation animation + Camera FOV pulse!
     if (this.transformT < 1.0) {
       this.transformT = Math.min(1.0, this.transformT + clampedDt / this.transformDuration);
+      const pulse = Math.sin(this.transformT * Math.PI);
+      this.camera.fov = 62 + pulse * 6.5;
+      this.camera.updateProjectionMatrix();
+    } else if (Math.abs(this.camera.fov - 62) > 0.05) {
+      this.camera.fov = 62;
+      this.camera.updateProjectionMatrix();
     }
     const targetJet = this.form === 'jet' ? 1.0 : 0.0;
     const targetMecha = this.form === 'mecha' ? 1.0 : 0.0;

@@ -257,8 +257,10 @@ export class FlightPhysics {
     const iy = vp.inertiaLocal.y;
     const iz = vp.inertiaLocal.z;
 
-    // Pitch (+X local = nose UP), Roll (-Z local = roll RIGHT), Yaw (-Y local = yaw RIGHT)
-    const pitchMoment = this.elevatorDeflect * 2.55 * ix * ctrlAuth;
+    // Pitch (+X local = nose UP — boosted for full +65° pitch-up climb authority even during banked turns!),
+    // Roll (-Z local = roll RIGHT), Yaw (-Y local = yaw RIGHT)
+    const bankComp = 1.0 + 0.42 * Math.abs(this.aileronDeflect);
+    const pitchMoment = this.elevatorDeflect * 3.55 * bankComp * ix * ctrlAuth;
     const rollMoment = -this.aileronDeflect * 4.40 * iz * ctrlAuth;
     const yawAuth = this.damage.tailLost ? 0.35 : 1.0;
     const yawMoment = -this.rudderDeflect * 1.85 * iy * ctrlAuth * yawAuth;
@@ -466,8 +468,7 @@ export class FlightPhysics {
     let bestNormal = null;
     let bestPlane = null;
 
-    // 1. World perimeter & flight ceiling (2,800m bounds, 1,200m ceiling)
-    const limit = FACILITY_HALF_SIZE - 8;
+    // 1. Unrestricted Free World Travel & Unlimited Sky Ceiling (ZERO artificial outer walls or height caps!)
     const bounceWall = (nx, nz, pen) => {
       vp.position.x += nx * pen;
       vp.position.z += nz * pen;
@@ -481,14 +482,6 @@ export class FlightPhysics {
         vp.velocity.z += nz * (-1.35 * vn);
       }
     };
-    if (vp.position.x > limit) bounceWall(-1, 0, vp.position.x - limit);
-    if (vp.position.x < -limit) bounceWall(1, 0, -limit - vp.position.x);
-    if (vp.position.z > limit) bounceWall(0, -1, vp.position.z - limit);
-    if (vp.position.z < -limit) bounceWall(0, 1, -limit - vp.position.z);
-    if (vp.position.y > 1200) {
-      vp.position.y = 1200;
-      if (vp.velocity.y > 0) vp.velocity.y *= -0.2;
-    }
 
     // 2. Static concrete barrier blocks
     for (const b of this.facility.staticBlocks) {
@@ -530,8 +523,9 @@ export class FlightPhysics {
             bestPlane = ap.plane;
           }
           vp.velocity.addScaledVector(n, -1.18 * vn);
-          // Kinetic scraping friction on ground contact
-          const damp = Math.exp(-3.6 * dt);
+          // Kinetic fuselage ground-skid friction strictly governed by surface mu_surface (0.01 ice -> 10.00 super-grip)!
+          const muSkid = THREE.MathUtils.clamp(surf.mu * (vp.customs.tireGripMult ?? 1.0), 0.02, 4.0);
+          const damp = Math.exp(-3.6 * muSkid * dt);
           vp.velocity.x *= damp;
           vp.velocity.z *= damp;
           vp.angularVelocity.multiplyScalar(Math.exp(-4.5 * dt));

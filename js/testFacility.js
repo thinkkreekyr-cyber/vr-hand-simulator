@@ -28,6 +28,7 @@ export const DISTRICT_SPAWNS = {
   arena:     { label: 'Boss Arena (OMEGA-TITAN)',    x: 760,   z: 942,   yaw: 0 },
   speedway:  { label: '4km Superspeedway',           x: 1200,  z: 282,   yaw: -Math.PI / 2 },
   touge:     { label: 'North Mountain Touge',        x: 0,     z: -512,  yaw: 0 },
+  darkhill:  { label: 'Dark Hill Winding Pass',      x: 0,     z: -1190, yaw: 0 },
   summit:    { label: 'Mountain Summit (+56m)',      x: 0,     z: -1940, yaw: Math.PI },
   friction:  { label: '8-Friction Complex',          x: -367,  z: 270,   yaw: 0 },
   supergrip: { label: 'μ=10.00 Super-Grip',          x: -540,  z: 250,   yaw: 0 },
@@ -549,11 +550,12 @@ export class TestFacility {
       const bankFrac = (x - cx) / halfRoadX;
       const bank = bankFrac * (cx !== 0 ? Math.sign(cx) * 0.42 : 0);
       const isBridge = z <= tg.zBridgeStart && z >= tg.zBridgeEnd;
+      const isDarkHill = z < tg.zBridgeEnd && z > tg.zSummit + 60;
       return {
         height: Math.max(0, baseY + bank),
         mu: 1.00,
         crr: 0.013,
-        zone: isBridge ? 'CANYON SUSPENSION BRIDGE' : 'MOUNTAIN TOUGE PASS',
+        zone: isBridge ? 'CANYON SUSPENSION BRIDGE' : isDarkHill ? 'DARK HILL WINDING PASS' : 'MOUNTAIN TOUGE PASS',
         cx,
         halfW: halfRoadX,
         perpHalfW: 12.2,
@@ -1479,9 +1481,9 @@ export class TestFacility {
   // === VISUAL WORLD BUILDER (ALL ACTIVE SOLID GEOMETRY, ZERO Z-FIGHTING) ===
 
   _buildVisuals() {
-    // 1. Base 5.6 km × 5.6 km Ground Apron (Standard Public Asphalt μ = 1.00)
+    // 1. Unrestricted Open-World Ground Apron (36 km × 36 km Standard Public Asphalt μ = 1.00 — ZERO artificial boundary walls!)
     const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(FACILITY_HALF_SIZE * 2 + 60, FACILITY_HALF_SIZE * 2 + 60),
+      new THREE.PlaneGeometry(36000, 36000),
       new THREE.MeshStandardMaterial({ map: createAsphaltPadTexture(), roughness: 0.88, metalness: 0.05 })
     );
     floor.rotation.x = -Math.PI / 2;
@@ -1982,6 +1984,25 @@ export class TestFacility {
       if (i < steps) {
         const b = i * 2;
         idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+      }
+
+      // Dark Hill Zone (z ∈ [-1880, -1180]): Roadside Glowing Reflector Beacons & Atmospheric Rim Lighting!
+      if (z <= -1180 && z >= -1880 && i % 4 === 0) {
+        const beaconMat = (i / 4) % 2 === 0
+          ? new THREE.MeshBasicMaterial({ color: '#38bdf8' })
+          : new THREE.MeshBasicMaterial({ color: '#fbbf24' });
+        for (const sideS of [-1, 1]) {
+          const bx = cx + sideS * (hwX + 0.35);
+          const by = (sideS < 0 ? dL.height : dR.height) + 1.15;
+          const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), beaconMat);
+          beacon.position.set(bx, by, z);
+          this.scene.add(beacon);
+        }
+        if (i % 20 === 0) {
+          const rimLight = new THREE.PointLight('#38bdf8', 6.5, 65);
+          rimLight.position.set(cx, dL.height + 5.5, z);
+          this.scene.add(rimLight);
+        }
       }
 
       // Illuminated apex chevron signs along switchbacks
@@ -2635,26 +2656,7 @@ export class TestFacility {
     this._addSpeedTrapGantry('EAST HIGHWAY', 420, 0, Math.PI / 2, 26);
     this._addSpeedTrapGantry('SUPER-GRIP DRAG', -540, -120, 0, 42);
 
-    // Solid Perimeter Walls (5.6 km × 5.6 km)
-    const wallMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.72, metalness: 0.22 });
-    const hazardMat = new THREE.MeshBasicMaterial({ map: createHazardStripeTexture() });
-    const L = FACILITY_HALF_SIZE;
-    const len = L * 2;
-    for (const [x, z, w, h, d] of [
-      [0, -L, len, 3.2, 4.0],
-      [0, L, len, 3.2, 4.0],
-      [-L, 0, 4.0, 3.2, len],
-      [L, 0, 4.0, 3.2, len],
-    ]) {
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
-      wall.position.set(x, h * 0.5, z);
-      const stripe = new THREE.Mesh(
-        new THREE.BoxGeometry(w > d ? w - 6 : w + 0.2, 0.75, d > w ? d - 6 : d + 0.2),
-        hazardMat
-      );
-      stripe.position.set(x, h * 0.65, z);
-      this.scene.add(wall, stripe);
-    }
+    // Unrestricted Free World Travel: ZERO outer perimeter walls (cars, jets & mechas can travel freely anywhere!)
 
     // Heavy Crash-Test Concrete Barrier Blocks near Hub (for testing Mystical Part-Reassembly crashes!)
     const blockMat = new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.55, metalness: 0.2 });

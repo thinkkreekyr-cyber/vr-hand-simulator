@@ -9,7 +9,8 @@ const PREVENT_DEFAULT_CODES = new Set([
 const DRIVE_BLUR_CODES = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-  'Space', 'KeyQ', 'KeyE', 'KeyH', 'KeyV', 'KeyG', 'KeyB', 'KeyF', 'Enter',
+  'Space', 'KeyQ', 'KeyE', 'KeyH', 'KeyV', 'KeyG', 'KeyB', 'KeyF', 'KeyR', 'Enter',
+  'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8',
 ]);
 
 /**
@@ -78,12 +79,20 @@ export class KeyboardController {
       return;
     }
 
-    // Automatic UI Blur on Drive Input so focused sliders/buttons/selects NEVER swallow keys!
+    // Fullscreen Shortcut: F11 or Alt+Enter across all tabs
+    if ((code === 'F11' || (code === 'Enter' && e.altKey)) && !e.repeat) {
+      e.preventDefault();
+      this.onAction('toggleFullscreen');
+      return;
+    }
+
+    // Automatic UI Blur on Gameplay Input so focused sliders/buttons/selects NEVER swallow keys!
     if (DRIVE_BLUR_CODES.has(code)) {
       this._blurNonTextUiFocus();
     }
 
-    if (PREVENT_DEFAULT_CODES.has(code) || (this.getEnvId() === 'driving' && DRIVE_BLUR_CODES.has(code))) {
+    const activeEnv = this.getEnvId();
+    if (PREVENT_DEFAULT_CODES.has(code) || ((activeEnv === 'driving' || activeEnv === 'hero') && DRIVE_BLUR_CODES.has(code))) {
       e.preventDefault();
     }
 
@@ -95,17 +104,33 @@ export class KeyboardController {
       this.onAction('toggleMenu');
       return;
     }
-    if (code === 'Tab') {
-      e.preventDefault();
-      if (!e.repeat) {
+      if (code === 'Tab') {
+        e.preventDefault();
         if (this.getEnvId() === 'driving') this.onAction('cycleForm');
+        else if (this.getEnvId() === 'hero') this.onAction('heroCycleForm');
         else this.onAction('cycleMode');
+        return;
       }
-      return;
-    }
 
     if (!e.repeat) {
       const envId = this.getEnvId();
+      if (envId === 'hero') {
+        if (code === 'KeyV') this.onAction('heroCycleForm');
+        if (code === 'KeyE') this.onAction('heroSkillE');
+        if (code === 'KeyR') this.onAction('heroUltR');
+        if (code === 'Space') this.onAction('heroJumpTap');
+        if (code === 'ShiftLeft' || code === 'ShiftRight') this.onAction('heroDashTap');
+        if (code === 'BracketLeft') this.onAction('omnitrixPrev');
+        if (code === 'BracketRight') this.onAction('omnitrixNext');
+        if (code === 'KeyB') this.onAction('omnitrixToggleBank');
+        if (code === 'Enter' || code === 'KeyF') this.onAction('omnitrixMorph');
+        if (code.startsWith('Digit')) {
+          const n = parseInt(code.slice(5), 10);
+          if (n >= 1 && n <= 8) this.onAction('selectHeroIndex', n - 1);
+        }
+        return;
+      }
+
       if (code === 'KeyT') {
         e.preventDefault();
         this.onAction('toggleCustoms');
@@ -121,15 +146,21 @@ export class KeyboardController {
         this.onAction('flipCar');
       }
       if (envId === 'driving') {
-        // Explicit Keyboard Tri-Form, Weapons & Driving Actions:
-        // V / Tab = Transform (Car <-> Jet <-> Mecha), F = Deploy/Stow Weapons, E = Gear+ (Car) OR Sword Slash (Mecha),
-        // G = Landing Gear, Q = Gear-, H = Ring-Free Reassembly, L = Lights, Z/X = Signals
+        // Explicit Dual-Arm Weapons & Tri-Form Bindings:
+        // E = Right Blaster, Q = Left Blaster, Shift+E = Right Forearm Sword, Shift+Q = Left Forearm Sword!
         if (code === 'KeyV') this.onAction('cycleForm');
         if (code === 'KeyF') this.onAction('toggleWeapons');
         if (code === 'KeyG') this.onAction('toggleLandingGear');
-        if (code === 'KeyE') this.onAction('gearUpOrSlash');
+        if (code === 'KeyE') {
+          if (e.shiftKey) this.onAction('toggleSwordRight');
+          else this.onAction('toggleBlasterRight');
+        }
+        if (code === 'KeyQ') {
+          if (e.shiftKey) this.onAction('toggleSwordLeft');
+          else this.onAction('toggleBlasterLeft');
+        }
         if (code === 'BracketRight' || code === 'Equal') this.onAction('gearUp');
-        if (code === 'KeyQ' || code === 'BracketLeft' || code === 'Minus') this.onAction('gearDown');
+        if (code === 'BracketLeft' || code === 'Minus') this.onAction('gearDown');
         if (code === 'KeyH') this.onAction('reassembleCar');
         if (code === 'KeyL') this.onAction('toggleHeadlights');
         if (code === 'KeyZ') this.onAction('signalLeft');
@@ -171,9 +202,9 @@ export class KeyboardController {
     const handbrake = this.activeKeys.has('Space');
     const boostShift = this.activeKeys.has('ShiftLeft') || this.activeKeys.has('ShiftRight');
 
-    // Tri-Form Jet & Mecha independent key channels (zero else-if chains!)
-    const yawLeft = this.activeKeys.has('KeyQ');
-    const yawRight = this.activeKeys.has('KeyE');
+    // Tri-Form Jet & Mecha independent key channels (Comma/Period or Z/X for keyboard rudder yaw so Q/E stay clean for Left/Right Blasters!)
+    const yawLeft = this.activeKeys.has('Comma') || this.activeKeys.has('KeyZ');
+    const yawRight = this.activeKeys.has('Period') || this.activeKeys.has('KeyX');
     const yawKey = (yawRight ? 1 : 0) - (yawLeft ? 1 : 0);
     const jetThrottleUp = this.activeKeys.has('Equal') || this.activeKeys.has('BracketRight');
     const jetThrottleDown = this.activeKeys.has('Minus') || this.activeKeys.has('BracketLeft') || this.activeKeys.has('KeyB');
@@ -195,6 +226,17 @@ export class KeyboardController {
       walkSlow,
       dashKey,
       fireWeapon,
+    };
+  }
+
+  getHeroInputs() {
+    return {
+      forward: (this.activeKeys.has('KeyW') || this.activeKeys.has('ArrowUp')) ? 1 : 0,
+      backward: (this.activeKeys.has('KeyS') || this.activeKeys.has('ArrowDown')) ? 1 : 0,
+      left: (this.activeKeys.has('KeyA') || this.activeKeys.has('ArrowLeft')) ? 1 : 0,
+      right: (this.activeKeys.has('KeyD') || this.activeKeys.has('ArrowRight')) ? 1 : 0,
+      sprint: this.activeKeys.has('ShiftLeft') || this.activeKeys.has('ShiftRight'),
+      jumpHeld: this.activeKeys.has('Space'),
     };
   }
 

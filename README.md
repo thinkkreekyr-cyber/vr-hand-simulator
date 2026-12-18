@@ -1,46 +1,30 @@
-# VR Hand Simulator, Sandwich Shop & Tri-Form Proving Grounds / Boss Battle Arena
+# Multi-Mode 3D Vehicle/Jet/Mecha Simulator, Hand Sandbox, Sandwich Shop, Hero Sim Arena & Wireless Phone Controller
 
-A standalone, zero-build client-side 3D WebGL application organized into **3 clean, isolated top-level tabs** sharing a single zero-leak `WebGLRenderer`:
-- **Tab 1 — Proving Grounds & Boss Battle Arena (`Car ↔ 6-DOF Jet ↔ Bipedal Mecha`)**: **Joy-Con + Keyboard ONLY** (locked 120 FPS), **1.2 s Tri-Form transformation (`V` / `Tab`)**, **Deployable Tri-Form Laser Blasters (`F` / Left-Click / `Enter`)** & **Mecha Forearm-Folding 2.2 m Plasma Sword (`E` / Right-Click 3-hit combo)**, **250 m Hollow Boss Battle Arena (`OMEGA-TITAN MK-IV` Multi-Phase Siege Mech / Gunship + Tier 2+ Rematch)**, **Global Invisible-Wall Purge (`205/205` Physical Traversal Audit clear)**, **51-Part Omni-Planar 6-Plane Destruction** with **ring-free levitating self-reassembly**, and **Described Vehicle Customs (Sections 1–10)**.
-- **Tab 2 — Hand-Tracking Sandbox Studio**: single-camera 21-landmark articulated 5-finger hands (unclamped splay, Swing-Twist forearm/wrist rotation, pinhole Z-depth + 1€ filter), interactive **Table Cube `01`**, **Thumb + Index ONLY Pinch-to-Orbit Camera**, and one-click link to the Sandwich Shop tab.
-- **Tab 3 — Dedicated Sandwich Shop Customer Game**: full-screen 3D 5-finger Pinch-to-Orbit culinary game with physical ingredient prep station (`cannon-es`), **3-customer order queue**, **live patience timer bars**, **0–100% stacking accuracy scoring**, **combo streaks**, and **persistent Cash & Tip Wallet (`localStorage`)**.
+A production-ready, multi-tab 3D WebGL application (**Three.js + Cannon-es/Custom 120 Hz Rigid-Body Physics + MediaPipe 5-Finger Hand Tracking + PeerJS/WebRTC + Blender MCP `.glb` Asset Pipeline**) structured into **four isolated top-level tabs** plus a standalone **Wireless Phone Controller Web App (`/controller.html`)**:
 
-**Live Deployment (GitHub Pages):** [https://thinkkreekyr-cyber.github.io/vr-hand-simulator/](https://thinkkreekyr-cyber.github.io/vr-hand-simulator/)
+- **Tab 1 — Proving Grounds & Boss Battle Arena (`Car ↔ 6-DOF Jet ↔ Bipedal Mecha`)**: Unrestricted free-world travel (zero outer walls or height ceilings), **Dark Hill Winding Pass**, `μ = 1.00` default friction physically governing all 3 forms (`0.01` Cryo Ice through `10.00` Super-Grip), `+65°+` Jet turn pitch-up authority, **sequential 1-by-1 fixed `18.0 m/s` part reassembly (`H`)**, and **Animated Dual-Arm Weapons (`0.45 s` servo + strict `DEPLOYED`-only firing lockout)**: `E` Right Blaster, `Q` Left Blaster, `Shift+E` Right Forearm Sword, `Shift+Q` Left Forearm Sword (dual-wield), plus the **250 m `OMEGA-TITAN MK-IV` Colosseum Boss**.
+- **Tab 2 — Hand-Tracking Sandbox Studio**: Pure single-camera 21-landmark 5-finger articulated hand & pinhole Z-depth studio (zero sandwich stand), **anatomical closed-fist snap**, and **strict `< 0.035 m` Thumb+Index (`4`↔`8`) Pinch-to-Orbit** requiring Middle, Ring, and Pinky fingers extended.
+- **Tab 3 — Sandwich Shop Customer Game**: Dedicated 5-finger webcam culinary mini-game with a **brightly lit 3D Menu & Recipe Display Board** behind/above the counter + toggleable HUD Recipe Sheet highlighting the active customer's order, Blender `.glb` ingredients, patience timers, 0–100% accuracy scoring, and top-corner **Cash & Tips Counter (`"$0.00"` with animated `"+$24.00"` popups)**.
+- **Tab 4 — Unified "Hero Sim" City & Dojo Arena**: Playable 3D skyscraper city & martial dojo featuring **8 Playable Heroes** (**Ben 10**, **Superman**, **The Flash**, **Iron Man**, **Spider-Man**, **Monkey D. Luffy**, **Roronoa Zoro**, **Vinsmoke Sanji** with strict hands-in-pockets kick combat) + **20 Playable Ben 10 Aliens** across **Bank 1 (1–10)** and **Bank 2 (11–20)** via the bottom-right rotatable green **Omnitrix Watch Dial**, hybrid **Fortnite-style Right-Click over-the-shoulder aim + smart camera soft lock-on**, **Spring-Loaded Straw Training Dummies**, **Roaming AI Opponents**, and the **"APEX OVERLORD"** multi-phase Boss.
+- **Companion Wireless Phone Controller (`/controller.html?room=XXXX`) & Responsive Mobile Mode**: Auto-detected multi-touch mobile HUD + standalone smartphone WebRTC controller paired via **4-digit Room Code & scannable QR Code** (`PeerJS` + `BroadcastChannel` fallback), streaming calibrated `DeviceOrientationEvent` gyro tilt steering (with iOS `requestPermission`), Gas/Brake pedals, virtual stick, action buttons, and haptic feedback.
 
----
-
-## World Facilities & Districts (5.6 km × 5.6 km, Default $\mu = 1.00$)
-
-- **Central Hub & Bidirectional Clothoid Loop-de-Loops**: Standard **25 m Radius Loop** (`50 m` tall) and Giant **40 m Radius High-Speed Loop** (`80 m` tall) with `14 m` wide decks, `4 m` helical lane gap, truss support columns to `y = 0`, solid exterior shells with zero ground-level invisible barriers, and symmetric `-0.05 m` flush clothoid aprons verified in BOTH **South→North** and **North→South** directions.
-- **East Artery → 4.0 km Professional Banked Elliptical Superspeedway**: Two `1,000 m` straightaways + two 180° turns with progressive **`0° → 11.5° → 21.4° → 30.0°`** banking, outer structural piers to `y = 0`, SAFER walls, parallel Pit Lane, Start/Finish **Automatic Lap Timer**, and animated flags.
-- **North Artery → Multi-Level Mountain Touge, Canyon Suspension Bridge (+26 m), Summit Turnaround Plaza (+56 m) & Flush Runaway Escape Ramps**: Elevated viaduct with constant `24 m` perpendicular deck width across all hairpins, floor support columns (`y = 0`), continuous perpendicular steel guardrails, elevated `+56 m` Summit Plaza with perimeter guardrail and gantry sign, and flush-connected uphill loose-gravel Runaway Truck Escape Ramps (`μ = 0.45`, `crr = 0.16`) — true multi-level deck collision (`sampleSupportSurface`) so the open terrain beneath has zero invisible barriers.
-- **West Artery → 8 Parallel Multi-Friction Lanes (`0.01–10.00`), Guardrailed Mega-Jumps & 4.8 km Salt Flat**:
-  - 8 side-by-side 640 m lanes: `0.01` Cryo Black Ice, `0.15` Wet Oil/Tile, `0.45` Loose Gravel/Dirt, `1.00` Public Asphalt, `1.50` High-Grip Tarmac, `2.50` Racing Slick, `5.00` Polymer Grip, and `10.00` **Neon-Gold Carbon-Hex Super-Grip Zone**.
-  - Graduated **`15° / 25° / 35°` Mega-Jumps** with steel side guardrails, floor support columns (`y = 0`), matched landing aprons, `15 m` distance markers & instant **Jump Distance / Peak Height / Airtime HUD Popup**; offset moguls, washboards, guardrailed `20°/30°/40°` hill climbs, and a **4.8 km Laser-Flat Top-Speed Salt Flat**.
-- **South Artery → Gymkhana Slalom Arena & Multi-Level Cloverleaf Overpass**: `50 m` / `100 m` concentric skidpads, auto-reset slalom corridor, figure-8, and a solid `8.5 m` elevated Cloverleaf Overpass with guardrails and floor columns supporting simultaneous overpass & underpass traffic.
-- **South-East Arterial Boulevard → 250 m Hollow Boss Battle Arena (`OMEGA-TITAN MK-IV`)**: 4 wide open `36 m × 18 m` gates, open sky dome for Jet dogfights, perimeter strafing ramps, 8 multi-tiered jump platforms & catwalks (`y = 6.5 m` & `13.0 m`), 8 destructible cover pillars, 4 glowing Energy Recharge Pads, and a 3-phase colossal Siege Mech / Gunship Boss with 8 destructible armor plates, `2.5×` critical Shoulder/Chest Reactor Cores, staggered stun windows, Core Overload victory, and escalating Tier 2+ Rematch.
-- **Global Physical Accessibility Audit (`Run Audit`)**: Programmatically sweeps 205 drive/walk/fly samples across all 7 structures (Central Hub, Bidirectional Loops, Hollow Speedway West Access Tunnel & Open Pit-Lane Stalls, North Touge / +26 m Canyon Bridge over & under / +56 m Summit, West Friction Lanes & Low-Flyover Mega-Jumps, Cloverleaf Overpass over & under, and Boss Arena gates/sky/platforms) with **zero invisible walls**.
+**Live Deployment (GitHub Pages):** [https://thinkkreekyr-cyber.github.io/vr-hand-simulator/](https://thinkkreekyr-cyber.github.io/vr-hand-simulator/)  
+**Companion Phone Controller:** [https://thinkkreekyr-cyber.github.io/vr-hand-simulator/controller.html](https://thinkkreekyr-cyber.github.io/vr-hand-simulator/controller.html)
 
 ---
 
-## Controls Quick Reference
+## Global UX & Blender MCP Pipeline (`build_all_assets.py`)
 
-| Control Mode | Mode 1: Hand Sandbox & Sandwich Kitchen | Mode 2: Proving Grounds Driving Simulator |
-| :--- | :--- | :--- |
-| **Camera (Mode 1 Only)** | Full 5-finger articulated tracking, unclamped splay/rotation, pinhole Z-depth; defaults to Cube `01` on table with **Left-Wall Sandwich Bar** toggle; **Thumb + Index ONLY Pinch-to-Orbit** (middle/ring/pinky extended) | *(Removed from Driving Sim for locked 120 FPS)* |
-| **Nintendo Switch (Bluetooth + User-Relative IMU)** | L/R Sticks move X/Z · `ZL`/`ZR` grab · WebHID IMU drives forearm/wrist 3D rotation | **User-Relative Roll ($\phi$)** = Car Steering / Jet Aileron Roll · **Pitch ($\theta$)** = Car Camera Pitch / Jet Elevator Pitch · **Yaw ($\psi$)** = Car Head-Look / Jet Rudder Yaw · **`+` (Plus)** Transform (`Car ↔ Jet ↔ Mecha`) · `ZR/R` Gas/Afterburner · `ZL/L` Brake/Airbrake · `A` Handbrake/Mecha Jump-Hover · `Y` Reverse/Jet Gear · `B/−` Flip · `D-Left` Reassemble · `L3/R3` Zero |
-| **Keyboard (Order-Independent Zero-Drop)** | Left: `WASD`/`QE` + `Space`/`F` Grab (`G` Lock) + `Z`/`X` Roll · Right: `IJKL`/`UO` + `Enter`/`H` | **`V` / `Tab` Transform (`Car ↔ Jet ↔ Mecha`)** · **`F` Deploy/Stow Weapons** · **`Enter` / Left-Click Fire Laser Blasters** · **`E` / Right-Click Mecha Forearm-Sword 3-Hit Combo** · **Car:** `WASD`, `Q/E` Gear −/+, `Shift` NOS, `Space` Drift · **Jet:** `W/S` Pitch, `A/D` Roll, `Q/E` Rudder, `Shift` 150% Afterburner, `G` Landing Gear, `B` Airbrake · **Mecha:** `WASD` Move (`Alt` Walk), `Shift` Sprint, `Space` Jump/Double-Jump/Hold Hover, `Ctrl`/`C` Dash · **Global:** `H` Ring-Free Reassemble · `T` Customs · `L` Lights · `R` Flip · `Shift+R` Spawn · `ESC` Menu |
+- **One-Click Fullscreen (`F11` / `Alt+Enter` / Top-Right `⛶ Fullscreen` Button)**: Resizes WebGL canvas, HUD overlays, and camera aspect cleanly.
+- **Context-Sensitive Control Hint Pill**: Live bottom-left pill updating automatically for active Tab, Vehicle Form, or Hero/Alien.
+- **38 Smooth-Shaded Clearcoat/PBR `.glb` Assets (`public/models/`)**: Generated & code-audited via Blender MCP (`build_all_assets.py`) covering vehicles, weapons, hands, sandwich ingredients, all 8 Heroes, all 20 Ben 10 Aliens, Straw Dummy, and Apex Overlord Boss.
 
 ---
 
 ## Local Development & GitHub Pages Deployment
 
-No build step required locally (native ES modules + importmap):
-
 ```bash
 python3 server.py 8080 --open
 ```
 
-Vite production config (`vite.config.js` with `base: '/vr-hand-simulator/'`) and GitHub Actions Pages deployment workflow (`.github/workflows/deploy.yml`) are included so pushing to `main` publishes automatically to GitHub Pages with zero broken asset paths.
-
-Open `http://localhost:8080` in Chrome or Edge (recommended for WebHID Nintendo Switch Joy-Con 6-axis IMU support).
+Pushing to `main` automatically deploys the full static site (including `controller.html` and `public/models/*.glb`) to GitHub Pages via `.github/workflows/deploy.yml`.

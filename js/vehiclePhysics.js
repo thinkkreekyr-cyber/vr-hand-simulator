@@ -931,11 +931,7 @@ export class VehiclePhysics {
       }
     };
 
-    if (this.position.x > limit) applyWallBounce(-1, 0, this.position.x - limit);
-    if (this.position.x < -limit) applyWallBounce(1, 0, -limit - this.position.x);
-    if (this.position.z > limit) applyWallBounce(0, -1, this.position.z - limit);
-    if (this.position.z < -limit) applyWallBounce(0, 1, -limit - this.position.z);
-
+    // Unrestricted Free World Travel: ZERO outer artificial boundary wall clamps!
     for (const b of this.facility.staticBlocks) {
       if (this.position.y > b.h + 0.8) continue;
       const dx = this.position.x - b.cx;

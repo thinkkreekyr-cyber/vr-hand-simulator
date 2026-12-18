@@ -3,6 +3,9 @@ import { CameraTracker } from './cameraTracker.js';
 import { SwitchController } from './switchController.js';
 import { KeyboardController } from './keyboardController.js';
 import { DEFAULT_CUSTOMS, CUSTOMS_PRESETS } from './drivingWorld.js';
+import { HERO_ROSTER, BEN10_ALIENS } from './heroSimWorld.js';
+import { PhoneControllerBridge } from './phoneBridge.js';
+import { runThreePassVerification } from './verifySuite.js';
 
 const MODES = ['camera', 'switch', 'keyboard'];
 
@@ -66,10 +69,59 @@ const shopIngredientBtns = document.getElementById('shop-ingredient-btns');
 const btnServeSandwich = document.getElementById('btn-serve-sandwich');
 const btnResetSandwich = document.getElementById('btn-reset-sandwich');
 
-// Context-aware top actions
+// Context-aware top actions & global utility buttons
 const actionsWorkbench = document.getElementById('actions-workbench');
 const actionsSandwich = document.getElementById('actions-sandwich');
+const actionsHero = document.getElementById('actions-hero');
 const actionsDriving = document.getElementById('actions-driving');
+const btnFullscreen = document.getElementById('btn-fullscreen');
+const btnPhoneCtrl = document.getElementById('btn-phone-ctrl');
+const btnMobileHudToggle = document.getElementById('btn-mobile-hud-toggle');
+const btnBlasterL = document.getElementById('btn-blaster-l');
+const btnBlasterR = document.getElementById('btn-blaster-r');
+const btnSwordL = document.getElementById('btn-sword-l');
+const btnSwordR = document.getElementById('btn-sword-r');
+const shopTotalDollars = document.getElementById('shop-total-dollars');
+const shopCashPopup = document.getElementById('shop-cash-popup');
+const btnShopRecipes = document.getElementById('btn-shop-recipes');
+const shopRecipeSheet = document.getElementById('shop-recipe-sheet');
+const btnCloseRecipes = document.getElementById('btn-close-recipes');
+const shopRecipeCards = document.getElementById('shop-recipe-cards');
+const heroSimHud = document.getElementById('hero-sim-hud');
+const heroRosterBar = document.getElementById('hero-roster-bar');
+const heroActiveName = document.getElementById('hero-active-name');
+const heroActiveForm = document.getElementById('hero-active-form');
+const heroMovesStrip = document.getElementById('hero-moves-strip');
+const heroSpecialFlags = document.getElementById('hero-special-flags');
+const heroBossName = document.getElementById('hero-boss-name');
+const heroBossHpTxt = document.getElementById('hero-boss-hp-txt');
+const heroBossHpFill = document.getElementById('hero-boss-hp-fill');
+const heroAimReticle = document.getElementById('hero-aim-reticle');
+const omnitrixDialHud = document.getElementById('omnitrix-dial-hud');
+const btnOmniBank1 = document.getElementById('btn-omni-bank1');
+const btnOmniBank2 = document.getElementById('btn-omni-bank2');
+const btnOmniPrev = document.getElementById('btn-omni-prev');
+const btnOmniNext = document.getElementById('btn-omni-next');
+const omniWatchCore = document.getElementById('omni-watch-core');
+const omniHourglassSvg = document.getElementById('omni-hourglass-svg');
+const omniDialName = document.getElementById('omni-dial-name');
+const omniDialMove = document.getElementById('omni-dial-move');
+const btnOmniSlam = document.getElementById('btn-omni-slam');
+const omniAlienGrid = document.getElementById('omni-alien-grid');
+const btnHeroForm = document.getElementById('btn-hero-form');
+const btnHeroBossReset = document.getElementById('btn-hero-boss-reset');
+const phoneModal = document.getElementById('phone-modal');
+const btnPhoneClose = document.getElementById('btn-phone-close');
+const phoneDirectLink = document.getElementById('phone-direct-link');
+const phoneRoomCodeEl = document.getElementById('phone-room-code');
+const btnPhoneNewRoom = document.getElementById('btn-phone-new-room');
+const phoneQrCanvas = document.getElementById('phone-qr-canvas');
+const phoneConnPill = document.getElementById('phone-conn-pill');
+const mobileTouchHud = document.getElementById('mobile-touch-hud');
+const mobStickBase = document.getElementById('mob-stick-base');
+const mobStickKnob = document.getElementById('mob-stick-knob');
+const ctxPillMode = document.getElementById('ctx-pill-mode');
+const ctxPillKeys = document.getElementById('ctx-pill-keys');
 const btnGotoSandwich = document.getElementById('btn-goto-sandwich');
 const btnShopResetBoard = document.getElementById('btn-shop-reset-board');
 const btnShopRecenter = document.getElementById('btn-shop-recenter');
@@ -230,6 +282,30 @@ let activeMode = 'camera';
 let cockpitSpeedoEnabled = false;
 let toastTimer = null;
 let lastSandwichSig = '';
+let lastPopupRenderedId = 0;
+let pendingHeroDashTap = false;
+
+const mobileTouchState = {
+  enabled: Boolean(window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0),
+  stickX: 0,
+  stickY: 0,
+  gas: 0,
+  brake: 0,
+  fire: false,
+};
+
+function toggleFullscreen() {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  } else {
+    document.exitFullscreen?.().catch(() => {});
+  }
+}
+document.addEventListener('fullscreenchange', () => {
+  const isFs = Boolean(document.fullscreenElement);
+  if (btnFullscreen) btnFullscreen.textContent = isFs ? '⛶ Exit FS' : '⛶ Fullscreen';
+  envManager.resize();
+});
 
 function showWorldToast(text, borderHex = '#fbbf24') {
   worldEventToast.textContent = text;
@@ -265,8 +341,30 @@ function updateSandwichShopHud() {
   if (sig === lastSandwichSig) return;
   lastSandwichSig = sig;
 
-  shopCashVal.textContent = `$${st.wallet.cash}`;
-  shopTipsVal.textContent = `$${st.wallet.tips}`;
+  shopCashVal.textContent = `$${st.wallet.cash.toFixed(2)}`;
+  shopTipsVal.textContent = `$${st.wallet.tips.toFixed(2)}`;
+  if (shopTotalDollars) shopTotalDollars.textContent = st.walletTotalFormatted;
+  if (st.lastPopup && st.lastPopup.id !== lastPopupRenderedId && shopCashPopup) {
+    lastPopupRenderedId = st.lastPopup.id;
+    shopCashPopup.textContent = st.lastPopup.text;
+    shopCashPopup.classList.remove('hidden');
+    shopCashPopup.style.animation = 'none';
+    void shopCashPopup.offsetWidth;
+    shopCashPopup.style.animation = '';
+  }
+  if (shopRecipeCards && st.recipes) {
+    shopRecipeCards.innerHTML = st.recipes
+      .map((r) => `
+        <div class="recipe-card-item ${r.isActive ? 'active-order' : ''}">
+          <strong style="color:${r.isActive ? '#fbbf24' : '#f8fafc'}">${r.isActive ? '★ ' : ''}${r.name}</strong>
+          <div style="color:#34d399;font-family:monospace;margin:3px 0;">$${r.basePay.toFixed(2)} + Tip</div>
+          <ol style="margin:4px 0 0 16px;padding:0;color:#cbd5e1;">
+            ${r.layers.map((l) => `<li>${l}</li>`).join('')}
+          </ol>
+        </div>
+      `)
+      .join('');
+  }
   shopStreakVal.textContent = `${st.streak}×`;
   shopServedVal.textContent = String(st.wallet.served);
   shopAccuracyPill.textContent = `Accuracy: ${st.accuracy}%`;
@@ -599,11 +697,93 @@ function setVehicleForm(nextForm) {
   showWorldToast(banner, f === 'jet' ? '#38bdf8' : f === 'mecha' ? '#a855f7' : '#34d399');
 }
 
-function handleGlobalAction(action) {
-  if (action === 'toggleMenu') {
+function handleGlobalAction(action, payload) {
+  if (action === 'toggleFullscreen') {
+    toggleFullscreen();
+  } else if (action === 'toggleMenu') {
     setMenuVisible(envMenuOverlay.classList.contains('hidden'));
   } else if (action === 'cycleForm') {
     if (envManager.activeEnvId === 'driving') setVehicleForm(null);
+    else if (envManager.activeEnvId === 'hero') {
+      const f = envManager.hero.cycleForm();
+      showWorldToast(`FORM / OMNITRIX -> ${f.toUpperCase()}`, '#22c55e');
+      syncHeroSimUi();
+    }
+  } else if (action === 'toggleBlasterRight' || action === 'toggleBlasterR') {
+    if (envManager.activeEnvId === 'driving') {
+      const on = envManager.driving.toggleBlaster('right');
+      showWorldToast(on ? 'RIGHT BLASTER DEPLOYING (0.45s)' : 'RIGHT BLASTER STOWING', on ? '#38bdf8' : '#94a3b8');
+    }
+  } else if (action === 'toggleBlasterLeft' || action === 'toggleBlasterL') {
+    if (envManager.activeEnvId === 'driving') {
+      const on = envManager.driving.toggleBlaster('left');
+      showWorldToast(on ? 'LEFT BLASTER DEPLOYING (0.45s)' : 'LEFT BLASTER STOWING', on ? '#38bdf8' : '#94a3b8');
+    }
+  } else if (action === 'toggleSwordRight' || action === 'toggleSwordR') {
+    if (envManager.activeEnvId === 'driving') {
+      if (envManager.driving.getForm() !== 'mecha') setVehicleForm('mecha');
+      const on = envManager.driving.toggleSword('right');
+      showWorldToast(on ? 'RIGHT FOREARM SWORD UNFOLDING (0.45s)' : 'RIGHT FOREARM SWORD STOWING', on ? '#a855f7' : '#94a3b8');
+    }
+  } else if (action === 'toggleSwordLeft' || action === 'toggleSwordL') {
+    if (envManager.activeEnvId === 'driving') {
+      if (envManager.driving.getForm() !== 'mecha') setVehicleForm('mecha');
+      const on = envManager.driving.toggleSword('left');
+      showWorldToast(on ? 'LEFT FOREARM SWORD UNFOLDING (0.45s)' : 'LEFT FOREARM SWORD STOWING', on ? '#a855f7' : '#94a3b8');
+    }
+  } else if (action === 'heroCycleForm') {
+    const f = envManager.hero.cycleForm();
+    showWorldToast(`HERO FORM -> ${f.toUpperCase()}`, '#22c55e');
+    syncHeroSimUi();
+  } else if (action === 'heroSkillE') {
+    envManager.hero.triggerSecondarySkill();
+  } else if (action === 'heroUltR') {
+    envManager.hero.triggerUltimateSkill();
+  } else if (action === 'heroJumpTap' || action === 'jumpTap') {
+    if (envManager.activeEnvId === 'hero') envManager.hero.handleJumpTap(performance.now());
+  } else if (action === 'heroDashTap') {
+    pendingHeroDashTap = true;
+  } else if (action === 'selectHeroIndex') {
+    const h = HERO_ROSTER[payload];
+    if (h) {
+      envManager.hero.selectHero(h.id);
+      syncHeroSimUi();
+      showWorldToast(`HERO SELECTED · ${h.name.toUpperCase()}`, h.accent);
+    }
+  } else if (action === 'omnitrixPrev') {
+    envManager.hero.rotateOmnitrixDial(-1);
+    syncHeroSimUi();
+  } else if (action === 'omnitrixNext') {
+    envManager.hero.rotateOmnitrixDial(1);
+    syncHeroSimUi();
+  } else if (action === 'omnitrixToggleBank') {
+    envManager.hero.setOmnitrixBank(envManager.hero.omnitrixBank === 1 ? 2 : 1);
+    syncHeroSimUi();
+  } else if (action === 'omnitrixMorph') {
+    if (envManager.hero.heroId === 'ben10') {
+      envManager.hero.selectBen10Alien(envManager.hero.dialSelectedIndex);
+      syncHeroSimUi();
+      showWorldToast(`OMNITRIX SLAM! -> ${envManager.hero.getActiveFormLabel().toUpperCase()}`, '#22c55e');
+    }
+  } else if (action === 'primaryFire') {
+    if (envManager.activeEnvId === 'hero') envManager.hero.triggerPrimaryAttack();
+  } else if (action === 'swordOrSkillE') {
+    if (envManager.activeEnvId === 'hero') envManager.hero.triggerSecondarySkill();
+    else if (envManager.activeEnvId === 'driving') envManager.driving.triggerSwordSlash();
+  } else if (action === 'ultOrReassemble') {
+    if (envManager.activeEnvId === 'hero') envManager.hero.triggerUltimateSkill();
+    else if (envManager.activeEnvId === 'driving') envManager.driving.triggerReassembly();
+  } else if (action === 'nextHero') {
+    if (envManager.activeEnvId !== 'hero') setEnvironment('hero');
+    const curIdx = HERO_ROSTER.findIndex((h) => h.id === envManager.hero.heroId);
+    const nextH = HERO_ROSTER[(curIdx + 1) % HERO_ROSTER.length];
+    envManager.hero.selectHero(nextH.id);
+    syncHeroSimUi();
+  } else if (action === 'nextAlien') {
+    if (envManager.activeEnvId !== 'hero') setEnvironment('hero');
+    envManager.hero.selectHero('ben10');
+    envManager.hero.selectBen10Alien((envManager.hero.alienIndex + 1) % BEN10_ALIENS.length);
+    syncHeroSimUi();
   } else if (action === 'toggleWeapons') {
     if (envManager.activeEnvId === 'driving') {
       const dep = envManager.driving.toggleWeapons();
@@ -741,9 +921,121 @@ const keyCtrl = new KeyboardController({
 });
 
 function syncWeaponsUi(deployed) {
+  const w = envManager.driving.weapons;
+  const s = w?.slots;
   btnWeaponsToggle.textContent = deployed ? 'Arms: ON' : 'Arms: OFF';
   btnWeaponsToggle.classList.toggle('active-chip', deployed);
-  btnPanelWeapons.textContent = deployed ? 'Stow Arms (F)' : 'Deploy Arms (F)';
+  btnPanelWeapons.textContent = deployed ? 'Stow All (F)' : 'All Arms (F)';
+  if (s) {
+    if (btnBlasterL) btnBlasterL.classList.toggle('active', s.leftBlaster.state === 'DEPLOYED' || s.leftBlaster.state === 'DEPLOYING');
+    if (btnBlasterR) btnBlasterR.classList.toggle('active', s.rightBlaster.state === 'DEPLOYED' || s.rightBlaster.state === 'DEPLOYING');
+    if (btnSwordL) btnSwordL.classList.toggle('active', s.leftSword.state === 'DEPLOYED' || s.leftSword.state === 'DEPLOYING');
+    if (btnSwordR) btnSwordR.classList.toggle('active', s.rightSword.state === 'DEPLOYED' || s.rightSword.state === 'DEPLOYING');
+  }
+}
+
+function initHeroRosterDom() {
+  if (!heroRosterBar) return;
+  heroRosterBar.innerHTML = HERO_ROSTER
+    .map((h, i) => `<button type="button" class="hero-pick-btn" data-hero-id="${h.id}">${i + 1}. ${h.name}</button>`)
+    .join('');
+  heroRosterBar.querySelectorAll('[data-hero-id]').forEach((b) => {
+    b.addEventListener('click', () => {
+      envManager.hero.selectHero(b.dataset.heroId);
+      syncHeroSimUi();
+      b.blur();
+    });
+  });
+}
+
+let omniRotationDeg = 0;
+function syncHeroSimUi() {
+  if (!heroSimHud) return;
+  const st = envManager.hero.getHeroStatus();
+  heroRosterBar?.querySelectorAll('[data-hero-id]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.heroId === st.heroId);
+  });
+  heroActiveName.textContent = st.heroName;
+  heroActiveForm.textContent = st.formLabel;
+  heroMovesStrip.innerHTML = [
+    `<span><b>LMB</b> ${st.moves.lmb || 'Attack'}</span>`,
+    `<span><b>E</b> ${st.moves.e || 'Skill'}</span>`,
+    `<span><b>R</b> ${st.moves.r || 'Ultimate'}</span>`,
+    `<span><b>RMB</b> Zoom Aim</span>`,
+  ].join('');
+
+  const flags = [];
+  if (st.handsInPockets) flags.push('HANDS IN POCKETS (KICKS ONLY)');
+  if (st.isFlying) flags.push('6-DOF FLIGHT');
+  if (st.isSwinging) flags.push('PENDULUM WEB-SWING');
+  if (st.isWallRunning) flags.push('SKYSCRAPER WALL-RUN');
+  if (st.isWallCrawling) flags.push('WALL-CRAWL');
+  if (st.isIntangible) flags.push('INTANGIBLE PHASE');
+  if (st.timeSlowActive) flags.push(`SPEED-FORCE TIME-SLOW (${st.timeSlowRemaining}s · 0.2×)`);
+  if (st.machTier > 0) flags.push(`MACH ${st.machTier}`);
+  heroSpecialFlags.textContent = flags.length ? flags.join(' · ') : `DMG DEALT: ${st.totalDamageDealt} · KOs: ${st.koCount}`;
+
+  if (heroAimReticle) heroAimReticle.classList.toggle('zoomed', st.isAiming);
+
+  if (st.boss) {
+    heroBossName.textContent = st.boss.defeated ? `${st.boss.name} (DEFEATED)` : `${st.boss.name} · PHASE ${st.boss.phase}`;
+    heroBossHpTxt.textContent = `${st.boss.hp} / ${st.boss.maxHp}`;
+    heroBossHpFill.style.width = `${Math.round((st.boss.hp / st.boss.maxHp) * 100)}%`;
+  }
+
+  const showOmni = st.heroId === 'ben10';
+  omnitrixDialHud.classList.toggle('hidden', !showOmni);
+  if (showOmni) {
+    btnOmniBank1.classList.toggle('active', st.omnitrixBank === 1);
+    btnOmniBank2.classList.toggle('active', st.omnitrixBank === 2);
+    if (st.dialAlien) {
+      omniDialName.textContent = `#${st.dialAlien.idx + 1} ${st.dialAlien.name}`;
+      omniDialMove.textContent = st.dialAlien.move;
+    }
+    const bankStart = st.omnitrixBank === 1 ? 0 : 10;
+    const slice = BEN10_ALIENS.slice(bankStart, bankStart + 10);
+    omniAlienGrid.innerHTML = slice
+      .map((a) => `<button type="button" class="omni-alien-chip ${st.alienIndex === a.idx ? 'active' : ''}" data-alien-idx="${a.idx}" title="${a.name}: ${a.move}">#${a.idx + 1} ${a.name}</button>`)
+      .join('');
+    omniAlienGrid.querySelectorAll('[data-alien-idx]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const idx = parseInt(chip.dataset.alienIdx, 10);
+        envManager.hero.selectBen10Alien(idx);
+        omniRotationDeg += 36;
+        if (omniHourglassSvg) omniHourglassSvg.style.transform = `rotate(${omniRotationDeg}deg)`;
+        syncHeroSimUi();
+        chip.blur();
+      });
+    });
+  }
+}
+
+function updateContextControlPill() {
+  if (!ctxPillMode || !ctxPillKeys) return;
+  const envId = envManager.activeEnvId;
+  if (envId === 'driving') {
+    const f = envManager.driving.getForm();
+    if (f === 'jet') {
+      ctxPillMode.textContent = 'TAB 1 · 6-DOF JET';
+      ctxPillKeys.textContent = 'W/S Pitch (+65° Turn) · A/D Roll · Z/X Rudder · Shift Afterburner · G Gear · Q/E L/R Wing Guns · V Mecha';
+    } else if (f === 'mecha') {
+      ctxPillMode.textContent = 'TAB 1 · MECHA MODE';
+      ctxPillKeys.textContent = 'WASD Move · Shift Sprint · Space Jump/Hover · Q/E L/R Blasters · Shift+Q/E L/R Swords · LMB Fire · RMB Slash';
+    } else {
+      ctxPillMode.textContent = 'TAB 1 · 4WD CAR';
+      ctxPillKeys.textContent = 'WASD Drive · Space Drift · [/] Gear · Q/E L/R Blasters (Strict 0.45s Lock) · H 1-by-1 18m/s Repair · T Customs · V Jet';
+    }
+  } else if (envId === 'workbench') {
+    ctxPillMode.textContent = 'TAB 2 · HAND SANDBOX';
+    ctxPillKeys.textContent = '5-Finger Webcam Depth · Closed Fist Snaps Solid · Strict <0.035m Thumb+Index (3 Ext) Pinch-to-Orbit · R Reset';
+  } else if (envId === 'sandwich') {
+    ctxPillMode.textContent = 'TAB 3 · SANDWICH SHOP';
+    ctxPillKeys.textContent = 'Grab or Click Ingredients onto Board · Check 3D Recipe Board / 📋 Sheet · Serve Order for Cash + Tips!';
+  } else if (envId === 'hero') {
+    const st = envManager.hero.getHeroStatus();
+    ctxPillMode.textContent = `TAB 4 · ${st.heroName.toUpperCase()}`;
+    ctxPillKeys.textContent = '1–8 Heroes · WASD Move · Space Jump/Double-Tap Fly/Geppo/Swing · Shift Sprint/Wall-Run · V Form/Alien · LMB/E/R Powers · RMB Aim';
+  }
 }
 
 function syncManualControllersFromHands() {
@@ -757,7 +1049,7 @@ function syncManualControllersFromHands() {
 
 function setControlMode(mode) {
   // Enforce Section 1: Driving Sim uses Joy-Con ('switch') + 'keyboard' ONLY!
-  if (envManager.activeEnvId === 'driving' && mode === 'camera') {
+  if ((envManager.activeEnvId === 'driving' || envManager.activeEnvId === 'hero') && mode === 'camera') {
     mode = 'keyboard';
   }
   if (!MODES.includes(mode)) return;
@@ -782,6 +1074,7 @@ function setEnvironment(envId) {
   const isDriving = envId === 'driving';
   const isWorkbench = envId === 'workbench';
   const isSandwich = envId === 'sandwich';
+  const isHero = envId === 'hero';
 
   envButtons.forEach((btn) => {
     const selected = btn.dataset.env === envId;
@@ -789,32 +1082,37 @@ function setEnvironment(envId) {
     btn.setAttribute('aria-pressed', String(selected));
   });
 
-  // Hide Camera control option in Proving Grounds (locked high-FPS physics); allow Camera in Sandbox & Sandwich Shop!
-  btnCamMode.classList.toggle('hidden', isDriving);
-  if (isDriving && activeMode === 'camera') {
+  // Hide Camera control option in Proving Grounds & Hero Sim (locked high-FPS physics); allow Camera in Sandbox & Sandwich Shop!
+  btnCamMode.classList.toggle('hidden', isDriving || isHero);
+  if ((isDriving || isHero) && activeMode === 'camera') {
     setControlMode('keyboard');
   }
 
   actionsWorkbench.classList.toggle('hidden', !isWorkbench);
   actionsSandwich.classList.toggle('hidden', !isSandwich);
+  if (actionsHero) actionsHero.classList.toggle('hidden', !isHero);
   actionsDriving.classList.toggle('hidden', !isDriving);
   hudDrivePill.classList.toggle('hidden', !isDriving);
   drivingDistrictBox.classList.toggle('hidden', !isDriving);
   sandwichShopHud.classList.toggle('hidden', !isSandwich);
-  switchMapWorkbench.classList.toggle('hidden', isDriving);
-  switchMapDriving.classList.toggle('hidden', !isDriving);
-  keyMapWorkbench.classList.toggle('hidden', isDriving);
-  keyMapDriving.classList.toggle('hidden', !isDriving);
+  if (shopRecipeSheet && !isSandwich) shopRecipeSheet.classList.add('hidden');
+  if (heroSimHud) heroSimHud.classList.toggle('hidden', !isHero);
+  switchMapWorkbench.classList.toggle('hidden', isDriving || isHero);
+  switchMapDriving.classList.toggle('hidden', !(isDriving || isHero));
+  keyMapWorkbench.classList.toggle('hidden', isDriving || isHero);
+  keyMapDriving.classList.toggle('hidden', !(isDriving || isHero));
 
   hudViewHint.textContent = isDriving
-    ? 'Tab 1: 5.6 km Proving Grounds & Boss Arena · V: Transform · F: Weapons · L-Click: Laser · R-Click/E: Mecha Sword'
+    ? 'Tab 1: Unrestricted World · V: Transform · Q/E: L/R Blasters · Shift+Q/E: Swords · F11: Fullscreen'
+    : isHero
+    ? 'Tab 4: Hero Sim · 8 Heroes & 20 Ben 10 Aliens · RMB Over-Shoulder Aim + Auto Lock-On · V: Form'
     : isSandwich
-    ? 'Tab 3: Sandwich Shop · Stack Ingredients & Serve Customers for Cash + Tips · Thumb+Index Pinch to Orbit'
-    : 'Tab 2: 5-Finger Hand Sandbox · Table Cube 01 · Thumb+Index Pinch to Orbit · ESC: Menu';
+    ? 'Tab 3: Sandwich Shop · Check Lit 3D Recipe Board · Serve Customers for Cash + Tips'
+    : 'Tab 2: Pure 5-Finger Hand Sandbox · Strict <0.035m Thumb+Index Orbit · ESC: Menu';
 
   camEnvTip.textContent = isSandwich
     ? 'Grab ingredients with 5-finger hands (or click directly on counter/buttons) and stack them onto the center maple board!'
-    : 'Move hands & all 5 fingers naturally in open space. Thumb+Index pinch open air to orbit!';
+    : 'Move hands & all 5 fingers naturally in open space. Strict Thumb+Index (<0.035m, 3 extended) pinch to orbit!';
 
   if (!isDriving) {
     setCustomsVisible(false);
@@ -824,12 +1122,15 @@ function setEnvironment(envId) {
     if (isSandwich) {
       lastSandwichSig = '';
       updateSandwichShopHud();
+    } else if (isHero) {
+      syncHeroSimUi();
     }
   } else {
     syncFormUi();
     syncWeaponsUi(envManager.driving.weapons.deployed);
   }
 
+  updateContextControlPill();
   updateCruiseButton();
 }
 
@@ -884,17 +1185,173 @@ btnPanelWeapons.addEventListener('click', () => {
 });
 btnPanelSlash.addEventListener('click', () => {
   if (envManager.driving.getForm() !== 'mecha') setVehicleForm('mecha');
-  envManager.driving.triggerSwordSlash();
-  syncWeaponsUi(true);
+  const swung = envManager.driving.triggerSwordSlash();
+  if (!swung) showWorldToast('FOREARM SWORD UNFOLDING (0.45s) · SLASH READY ONCE DEPLOYED!', '#a855f7');
+  syncWeaponsUi(envManager.driving.weapons.deployed);
   btnPanelSlash.blur();
 });
-btnAuditWorld.addEventListener('click', () => {
-  const report = envManager.driving.facility.runPhysicalTraversalAudit();
+
+// Dual-Arm Weapon Buttons, Fullscreen, Recipe Sheet, Hero Sim, Omnitrix, Mobile Touch & Wireless Phone Controller
+btnBlasterL?.addEventListener('click', () => { handleGlobalAction('toggleBlasterLeft'); btnBlasterL.blur(); });
+btnBlasterR?.addEventListener('click', () => { handleGlobalAction('toggleBlasterRight'); btnBlasterR.blur(); });
+btnSwordL?.addEventListener('click', () => { handleGlobalAction('toggleSwordLeft'); btnSwordL.blur(); });
+btnSwordR?.addEventListener('click', () => { handleGlobalAction('toggleSwordRight'); btnSwordR.blur(); });
+btnFullscreen?.addEventListener('click', () => { toggleFullscreen(); btnFullscreen.blur(); });
+
+btnShopRecipes?.addEventListener('click', () => {
+  shopRecipeSheet?.classList.toggle('hidden');
+  btnShopRecipes.blur();
+});
+btnCloseRecipes?.addEventListener('click', () => shopRecipeSheet?.classList.add('hidden'));
+
+initHeroRosterDom();
+btnHeroForm?.addEventListener('click', () => { handleGlobalAction('heroCycleForm'); btnHeroForm.blur(); });
+btnHeroBossReset?.addEventListener('click', () => {
+  const b = envManager.hero.respawnBoss(true);
+  syncHeroSimUi();
+  showWorldToast(`${b.name} RESPAWNED!`, '#a855f7');
+  btnHeroBossReset.blur();
+});
+btnOmniBank1?.addEventListener('click', () => { envManager.hero.setOmnitrixBank(1); syncHeroSimUi(); });
+btnOmniBank2?.addEventListener('click', () => { envManager.hero.setOmnitrixBank(2); syncHeroSimUi(); });
+btnOmniPrev?.addEventListener('click', () => {
+  omniRotationDeg -= 36;
+  if (omniHourglassSvg) omniHourglassSvg.style.transform = `rotate(${omniRotationDeg}deg)`;
+  envManager.hero.rotateOmnitrixDial(-1);
+  syncHeroSimUi();
+});
+btnOmniNext?.addEventListener('click', () => {
+  omniRotationDeg += 36;
+  if (omniHourglassSvg) omniHourglassSvg.style.transform = `rotate(${omniRotationDeg}deg)`;
+  envManager.hero.rotateOmnitrixDial(1);
+  syncHeroSimUi();
+});
+omniWatchCore?.addEventListener('click', () => handleGlobalAction('omnitrixMorph'));
+btnOmniSlam?.addEventListener('click', () => { handleGlobalAction('omnitrixMorph'); btnOmniSlam.blur(); });
+
+// Wireless Phone Controller Bridge (PeerJS WebRTC + BroadcastChannel + QR Code)
+const phoneBridge = new PhoneControllerBridge({
+  onAction: (act, payload) => handleGlobalAction(act, payload),
+  onStatusChange: (info) => {
+    if (phoneRoomCodeEl) phoneRoomCodeEl.textContent = info.roomCode;
+    if (phoneDirectLink) {
+      phoneDirectLink.href = info.url;
+      phoneDirectLink.textContent = `/controller.html?room=${info.roomCode}`;
+    }
+    if (phoneConnPill) {
+      phoneConnPill.textContent = info.connected
+        ? `CONNECTED · PHONE PAD ACTIVE (${info.transport.toUpperCase()})`
+        : `Waiting for Phone on Room ${info.roomCode}...`;
+      phoneConnPill.dataset.state = info.connected ? 'active' : 'idle';
+    }
+    if (btnPhoneCtrl) btnPhoneCtrl.classList.toggle('active-chip', info.connected);
+  },
+});
+
+function refreshPhoneModal() {
+  if (phoneRoomCodeEl) phoneRoomCodeEl.textContent = phoneBridge.roomCode;
+  if (phoneDirectLink) {
+    phoneDirectLink.href = phoneBridge.getControllerUrl();
+    phoneDirectLink.textContent = `/controller.html?room=${phoneBridge.roomCode}`;
+  }
+  phoneBridge.renderQRCode(phoneQrCanvas);
+}
+btnPhoneCtrl?.addEventListener('click', () => {
+  phoneModal?.classList.toggle('hidden');
+  if (!phoneModal?.classList.contains('hidden')) refreshPhoneModal();
+  btnPhoneCtrl.blur();
+});
+btnPhoneClose?.addEventListener('click', () => phoneModal?.classList.add('hidden'));
+btnPhoneNewRoom?.addEventListener('click', () => {
+  phoneBridge.regenerateRoom();
+  refreshPhoneModal();
+});
+
+// Responsive Mobile Multi-Touch HUD Setup
+function setMobileHudEnabled(on) {
+  mobileTouchState.enabled = Boolean(on);
+  mobileTouchHud?.classList.toggle('hidden', !mobileTouchState.enabled);
+  btnMobileHudToggle?.classList.toggle('active-chip', mobileTouchState.enabled);
+  if (mobileTouchState.enabled) {
+    envManager.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  }
+}
+setMobileHudEnabled(mobileTouchState.enabled);
+btnMobileHudToggle?.addEventListener('click', () => {
+  setMobileHudEnabled(!mobileTouchState.enabled);
+  btnMobileHudToggle.blur();
+});
+
+if (mobStickBase) {
+  let mobPtr = null;
+  const moveStick = (cx, cy) => {
+    const r = mobStickBase.getBoundingClientRect();
+    const ox = r.left + r.width * 0.5;
+    const oy = r.top + r.height * 0.5;
+    const maxR = r.width * 0.36;
+    let dx = cx - ox;
+    let dy = cy - oy;
+    const d = Math.hypot(dx, dy);
+    if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
+    mobileTouchState.stickX = dx / maxR;
+    mobileTouchState.stickY = -dy / maxR;
+    if (mobStickKnob) mobStickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+  };
+  const endStick = () => {
+    mobPtr = null;
+    mobileTouchState.stickX = 0;
+    mobileTouchState.stickY = 0;
+    if (mobStickKnob) mobStickKnob.style.transform = 'translate(0px,0px)';
+  };
+  mobStickBase.addEventListener('pointerdown', (e) => { mobPtr = e.pointerId; mobStickBase.setPointerCapture(e.pointerId); moveStick(e.clientX, e.clientY); });
+  mobStickBase.addEventListener('pointermove', (e) => { if (e.pointerId === mobPtr) moveStick(e.clientX, e.clientY); });
+  mobStickBase.addEventListener('pointerup', (e) => { if (e.pointerId === mobPtr) endStick(); });
+  mobStickBase.addEventListener('pointercancel', endStick);
+}
+const bindMobHold = (id, fn) => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.addEventListener('pointerdown', (e) => { e.preventDefault(); fn(true); });
+  el.addEventListener('pointerup', (e) => { e.preventDefault(); fn(false); });
+  el.addEventListener('pointerleave', () => fn(false));
+  el.addEventListener('pointercancel', () => fn(false));
+};
+bindMobHold('mob-pedal-gas', (v) => {
+  mobileTouchState.gas = v ? 1 : 0;
+  if (v && envManager.activeEnvId === 'hero') envManager.hero.handleJumpTap(performance.now());
+});
+bindMobHold('mob-pedal-brake', (v) => { mobileTouchState.brake = v ? 1 : 0; });
+bindMobHold('mob-btn-fire', (v) => {
+  mobileTouchState.fire = v;
+  if (v && envManager.activeEnvId === 'hero') envManager.hero.triggerPrimaryAttack();
+});
+document.querySelectorAll('[data-mob-act]').forEach((b) => {
+  b.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const a = b.dataset.mobAct;
+    if (a === 'cycleForm') handleGlobalAction('cycleForm');
+    if (a === 'blasterL') handleGlobalAction('toggleBlasterLeft');
+    if (a === 'blasterR') handleGlobalAction('toggleBlasterRight');
+    if (a === 'slashOrSkill') handleGlobalAction('swordOrSkillE');
+  });
+});
+btnAuditWorld.addEventListener('click', async () => {
+  btnAuditWorld.textContent = 'Auditing...';
+  const rep = await runThreePassVerification(window.__simApp);
+  btnAuditWorld.textContent = rep.allPassed ? '3-Pass: PASS' : '3-Pass: CHECK';
+  let outEl = document.getElementById('audit-report-dom');
+  if (!outEl) {
+    outEl = document.createElement('pre');
+    outEl.id = 'audit-report-dom';
+    outEl.style.cssText = 'margin:6px 0 0;padding:6px;background:#020617;border:1px solid #38bdf8;border-radius:8px;font:600 9.5px monospace;color:#a7f3d0;white-space:pre-wrap;max-height:160px;overflow:auto;';
+    drivingDistrictBox.appendChild(outEl);
+  }
+  outEl.textContent = JSON.stringify(rep, null, 2);
   showWorldToast(
-    report.allPassed
-      ? `TRAVERSAL AUDIT PASS: ${report.totalSamples}/${report.totalSamples} CLEAR (0 INVISIBLE WALLS)`
-      : `TRAVERSAL AUDIT: ${report.totalBlocked} BLOCKED SAMPLES`,
-    report.allPassed ? '#34d399' : '#ef4444'
+    rep.allPassed
+      ? `3-PASS VERIFICATION SUITE: 100% PASSED (${rep.pass1.traversalSamples} SAMPLES · PITCH ${rep.pass1.jetTurnPitchDeg}°)`
+      : '3-PASS SUITE COMPLETED — SEE PANEL DETAILS',
+    rep.allPassed ? '#34d399' : '#ef4444'
   );
   btnAuditWorld.blur();
 });
@@ -1208,8 +1665,41 @@ function tick(now) {
     switchCtrl.update(dt, false, envId);
   }
 
-  // Step active environment (Tab 1: Driving/Boss, Tab 2: Hand Sandbox, Tab 3: Sandwich Shop)
-  if (envId === 'workbench' || envId === 'sandwich') {
+  // Merge Mobile On-Screen Touch & Wireless Phone Controller inputs seamlessly with Keyboard / Switch!
+  const ph = phoneBridge.isActiveInput() ? phoneBridge.state : null;
+  const mob = mobileTouchState.enabled ? mobileTouchState : null;
+  if (ph || mob) {
+    const addSteer = (ph ? ph.steer : 0) + (mob ? mob.stickX : 0);
+    if (Math.abs(addSteer) > 0.04) {
+      driveInputs.keyboardSteer = Math.max(-1, Math.min(1, (driveInputs.keyboardSteer || 0) + addSteer));
+    }
+    driveInputs.throttle = Math.max(driveInputs.throttle || 0, ph ? ph.throttle : 0, mob ? mob.gas : 0);
+    driveInputs.brake = Math.max(driveInputs.brake || 0, ph ? ph.brake : 0, mob ? mob.brake : 0);
+    driveInputs.boostShift = Boolean(driveInputs.boostShift || (ph && ph.boost));
+    driveInputs.handbrake = Boolean(driveInputs.handbrake || (ph && ph.jumpHeld));
+    driveInputs.fireWeapon = Boolean(driveInputs.fireWeapon || (ph && ph.fireHeld) || (mob && mob.fire));
+  }
+
+  updateContextControlPill();
+
+  // Step active environment (Tab 1: Driving/Boss, Tab 2: Hand Sandbox, Tab 3: Sandwich Shop, Tab 4: Hero Sim)
+  if (envId === 'hero') {
+    const kh = keyCtrl.getHeroInputs();
+    const heroIn = {
+      forward: Math.max(kh.forward, ph ? Math.max(0, ph.stickY, ph.throttle) : 0, mob ? Math.max(0, mob.stickY) : 0),
+      backward: Math.max(kh.backward, ph ? Math.max(0, -ph.stickY, ph.brake) : 0, mob ? Math.max(0, -mob.stickY, mob.brake) : 0),
+      left: Math.max(kh.left, ph ? Math.max(0, -ph.steer) : 0, mob ? Math.max(0, -mob.stickX) : 0),
+      right: Math.max(kh.right, ph ? Math.max(0, ph.steer) : 0, mob ? Math.max(0, mob.stickX) : 0),
+      sprint: Boolean(kh.sprint || (ph && ph.boost)),
+      jumpHeld: Boolean(kh.jumpHeld || (ph && ph.jumpHeld) || (mob && mob.gas > 0)),
+      dashTap: pendingHeroDashTap,
+    };
+    pendingHeroDashTap = false;
+    envManager.hero.step(dt, heroIn);
+    syncHeroSimUi();
+    hudLeftState.textContent = `HERO: ${envManager.hero.heroId.toUpperCase()}`;
+    hudRightState.textContent = envManager.hero.getActiveFormLabel().toUpperCase();
+  } else if (envId === 'workbench' || envId === 'sandwich') {
     const worldObj = envId === 'sandwich' ? envManager.sandwich : envManager.workbench;
     const smoothRate = activeMode === 'camera' ? 16 : 22;
     leftHand.setTarget(handTargets.left);
@@ -1242,8 +1732,13 @@ function tick(now) {
     btnFlipCar.classList.toggle('active-chip', driveRes.isFlipped);
     partsStatusBadge.textContent = driveRes.partsStatus;
     if (driveRes.weapons) {
-      syncWeaponsUi(driveRes.weapons.deployed);
-      weaponsStatusBadge.textContent = `${driveRes.weapons.deployed ? 'DEPLOYED' : 'STOWED'} · HEAT ${driveRes.weapons.heatPct}%${driveRes.weapons.comboStep ? ` · COMBO ${driveRes.weapons.comboStep}/3` : ''}`;
+      const w = driveRes.weapons;
+      syncWeaponsUi(w.deployed);
+      const lb = (w.leftBlasterState || 'STO').slice(0, 3);
+      const rb = (w.rightBlasterState || 'STO').slice(0, 3);
+      const ls = (w.leftSwordState || 'STO').slice(0, 3);
+      const rs = (w.rightSwordState || 'STO').slice(0, 3);
+      weaponsStatusBadge.textContent = `G(L:${lb}/R:${rb}) S(L:${ls}/R:${rs}) · ${w.heatPct}%`;
     }
     hudLeftState.textContent = formatHandState('LEFT HAND', driveRes.leftState);
     hudLeftState.dataset.state = driveRes.leftState;
@@ -1304,6 +1799,6 @@ function tick(now) {
 }
 
 // Expose clean runtime API for automated telemetry & 3-pass physics/geometry verification
-window.__simApp = { envManager, keyCtrl, switchCtrl, applyCustomsUpdate, setEnvironment, setControlMode, setVehicleForm };
+window.__simApp = { envManager, keyCtrl, switchCtrl, phoneBridge, applyCustomsUpdate, setEnvironment, setControlMode, setVehicleForm, toggleFullscreen, runThreePassVerification };
 
 requestAnimationFrame(tick);

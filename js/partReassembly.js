@@ -1,17 +1,14 @@
 import * as THREE from 'three';
 
 const ALL_PLANES = ['front', 'rear', 'left', 'right', 'top', 'bottom'];
+export const FIXED_RETURN_SPEED_MPS = 18.0; // Strict fixed constant linear speed v_return = 18.0 m/s!
 
 /**
- * Omni-Planar 6-Plane Destructible Crash Physics & Ring-Free Levitating Self-Reassembly System:
- *   - Subdivides all exterior panels across Car Mode, Jet Mode & Bipedal Transformer Mecha Mode
- *     into 6 explicit structural planes: FRONT, REAR, LEFT, RIGHT, TOP, and BOTTOM.
- *   - Impact normals in vehicle-local space shear off panels from the struck plane(s) cleanly as
- *     independent 6-DOF dynamic rigid bodies that bounce, tumble & scrape across multi-level terrain.
- *   - Triggers real mechanical/aerodynamic callbacks (wheel loss, Jet asymmetric wing/tail/gear loss!).
- *   - After configurable auto-reassembly delay (or immediately on H key / Joy-Con D-Left), detached parts
- *     levitate with a clean cyan-gold surface glow (ZERO circular torus rings!) and home along smooth
- *     cubic-Bezier trajectories straight back into their live sockets in Car, Jet, or Mecha form.
+ * Omni-Planar 6-Plane Destructible Crash Physics & Sequential 1-by-1 Fixed-Speed Reassembly:
+ *   - Subdivides all exterior panels across Car, Jet & Mecha into 6 planes (FRONT, REAR, LEFT, RIGHT, TOP, BOTTOM).
+ *   - Detached parts tumble as independent 6-DOF rigid bodies with zero smoke clouds.
+ *   - Auto-delay or pressing H recalls detached parts strictly ONE AT A TIME in an ordered queue at a
+ *     fixed constant linear speed (v_return = 18.0 m/s), rotating smoothly to snap back onto the moving vehicle!
  */
 export class DetachablePartsSystem {
   constructor(scene, facility, { onWheelDetachedChange } = {}) {
@@ -20,9 +17,11 @@ export class DetachablePartsSystem {
     this.onWheelDetachedChange = onWheelDetachedChange || (() => {});
     this.parts = [];
     this.settleDelaySec = 1.8;
-    this.reassemblyDurationSec = 1.35;
+    this.returnSpeedMps = FIXED_RETURN_SPEED_MPS;
     this.fragilityMult = 1.15;
     this.lastStruckPlane = null;
+    this.recallQueue = [];       // Ordered FIFO queue of parts waiting to return ONE AT A TIME
+    this.activeReturnPart = null; // Strictly 1 single part actively flying back at 18.0 m/s!
   }
 
   setTuning({ fragilityMult, settleDelaySec } = {}) {
@@ -37,7 +36,7 @@ export class DetachablePartsSystem {
   registerPart(id, mesh, socketParent, {
     wheelIndex = -1,
     plane = 'front',
-    form = 'all', // 'all' | 'car' | 'jet' | 'mecha'
+    form = 'all',
     thresholdDv = 7.5,
     onDetachChange = null,
   } = {}) {
@@ -52,16 +51,14 @@ export class DetachablePartsSystem {
       onDetachChange,
       socketPos: mesh.position.clone(),
       socketQuat: mesh.quaternion.clone(),
-      state: 'attached', // 'attached' | 'detached' | 'reassembling'
+      state: 'attached', // 'attached' | 'detached' | 'queued' | 'reassembling'
       worldPos: new THREE.Vector3(),
       worldQuat: new THREE.Quaternion(),
       vel: new THREE.Vector3(),
       angVel: new THREE.Vector3(),
       detachTimer: 0,
-      reassembleT: 0,
-      p0: new THREE.Vector3(),
-      p1: new THREE.Vector3(),
-      qStart: new THREE.Quaternion(),
+      initialDist: 1,
+      lastStepSpeedMps: 0,
     });
   }
 
@@ -73,15 +70,21 @@ export class DetachablePartsSystem {
     return n;
   }
 
+  getActiveReassemblingCount() {
+    let n = 0;
+    for (const p of this.parts) {
+      if (p.state === 'reassembling') n += 1;
+    }
+    return n;
+  }
+
   getTotalPartCount() {
     return this.parts.length;
   }
 
   getPlaneIntegritySummary() {
     const summary = {};
-    for (const pl of ALL_PLANES) {
-      summary[pl] = { total: 0, detached: 0 };
-    }
+    for (const pl of ALL_PLANES) summary[pl] = { total: 0, detached: 0 };
     for (const p of this.parts) {
       const pl = summary[p.plane] ? p.plane : 'front';
       summary[pl].total += 1;
@@ -92,12 +95,16 @@ export class DetachablePartsSystem {
 
   getStatusLabel() {
     let detached = 0;
+    let queued = 0;
     let homing = 0;
     for (const p of this.parts) {
       if (p.state === 'detached') detached += 1;
+      else if (p.state === 'queued') queued += 1;
       else if (p.state === 'reassembling') homing += 1;
     }
-    if (homing > 0) return `REASSEMBLING (${homing}/${this.parts.length})`;
+    if (homing > 0 || queued > 0) {
+      return `RECALL 1-BY-1 @ 18m/s (${homing} FLYING · ${queued} QUEUED)`;
+    }
     if (detached > 0) {
       const tag = this.lastStruckPlane ? `${this.lastStruckPlane.toUpperCase()} · ` : '';
       return `${tag}${detached}/${this.parts.length} DETACHED (H)`;
@@ -105,25 +112,16 @@ export class DetachablePartsSystem {
     return `INTACT (${this.parts.length}/${this.parts.length})`;
   }
 
-  /**
-   * Resolves which of the 6 structural planes was struck from world impact normal + vehicle quaternion.
-   * Local axes: -Z = Front, +Z = Rear, -X = Left, +X = Right, +Y = Top, -Y = Bottom.
-   */
   classifyImpactPlane(impactNormalWorld, carQuat, explicitPlane = null) {
     if (explicitPlane && ALL_PLANES.includes(explicitPlane)) return explicitPlane;
     if (!impactNormalWorld || !carQuat) return 'front';
-    // Surface pushes INWARD on the struck face, so outward face normal = -impactNormal
     const invQ = carQuat.clone().invert();
     const localPush = impactNormalWorld.clone().applyQuaternion(invQ);
     const ax = Math.abs(localPush.x);
     const ay = Math.abs(localPush.y);
     const az = Math.abs(localPush.z);
-    if (ay >= ax && ay >= az) {
-      return localPush.y > 0 ? 'bottom' : 'top';
-    }
-    if (ax >= az) {
-      return localPush.x > 0 ? 'left' : 'right';
-    }
+    if (ay >= ax && ay >= az) return localPush.y > 0 ? 'bottom' : 'top';
+    if (ax >= az) return localPush.x > 0 ? 'left' : 'right';
     return localPush.z > 0 ? 'front' : 'rear';
   }
 
@@ -132,9 +130,6 @@ export class DetachablePartsSystem {
     if (p.onDetachChange) p.onDetachChange(detached);
   }
 
-  /**
-   * Omni-Planar Impulse Breakaway: shears panels matching the struck structural plane & active form!
-   */
   triggerCrashDetachment(impactDv, carPos, carVel, forceAll = false, opts = {}) {
     const {
       impactNormal = null,
@@ -149,7 +144,6 @@ export class DetachablePartsSystem {
     const effDv = impactDv * this.fragilityMult;
     const severity = forceAll ? 1.0 : THREE.MathUtils.clamp((effDv - 6.0) / 14.0, 0.32, 1.0);
 
-    // Filter eligible panels visible/active in current form (or all if forceAll)
     const eligible = this.parts.filter((p) => {
       if (p.state !== 'attached') return false;
       if (forceAll) return true;
@@ -158,8 +152,6 @@ export class DetachablePartsSystem {
     });
     if (eligible.length === 0) return 0;
 
-    // Plane-priority scoring: struck plane gets top priority so clipping Left Wing shears Left Plane,
-    // belly slams shear Bottom Plane, rollovers shear Top Plane, nose hits shear Front Plane, etc.!
     const maxDetach = forceAll
       ? eligible.length
       : Math.max(4, Math.round(eligible.length * (0.28 + 0.72 * severity)));
@@ -188,9 +180,7 @@ export class DetachablePartsSystem {
     for (let i = 0; i < candidates.length; i++) {
       if (!forceAll && count >= maxDetach) break;
       const p = candidates[i].p;
-      // Preserve opposite-side panels on lateral/directional hits unless catastrophic (e.g. Left Wing clip shears ONLY Left Wing -> 62% integrity & asymmetric roll!)
       if (!forceAll && impactDv < 34.0 && p.plane === oppositePlane) continue;
-      // On moderate impacts, keep detachment focused on the struck plane first
       if (!forceAll && severity < 0.78 && p.plane !== struckPlane && count >= 5) break;
 
       p.mesh.updateWorldMatrix(true, false);
@@ -219,14 +209,12 @@ export class DetachablePartsSystem {
 
       p.state = 'detached';
       p.detachTimer = 0;
-      p.reassembleT = 0;
       this._notifyDetach(p, true);
       count += 1;
     }
     return count;
   }
 
-  /** Helper for explicit per-plane verification tests (Front/Rear/Left/Right/Top/Bottom) */
   triggerPlaneImpactTest(plane, carPos, carVel, activeForm = 'car') {
     return this.triggerCrashDetachment(16.0, carPos, carVel, false, {
       explicitPlane: plane,
@@ -234,45 +222,61 @@ export class DetachablePartsSystem {
     });
   }
 
-  triggerReassemblyNow() {
-    let started = 0;
-    for (const p of this.parts) {
-      if (p.state === 'detached') {
-        this._beginPartReassembly(p);
-        started += 1;
+  _enqueueForSequentialReturn(p) {
+    if (p.state !== 'detached') return;
+    p.state = 'queued';
+    this.recallQueue.push(p);
+    this._promoteNextInQueue();
+  }
+
+  _promoteNextInQueue() {
+    if (this.activeReturnPart && this.activeReturnPart.state === 'reassembling') return;
+    while (this.recallQueue.length > 0) {
+      const next = this.recallQueue.shift();
+      if (next && next.state === 'queued') {
+        next.state = 'reassembling';
+        next.socketParent.updateWorldMatrix(true, false);
+        const targetPos = next.socketPos.clone().applyMatrix4(next.socketParent.matrixWorld);
+        next.initialDist = Math.max(0.25, next.worldPos.distanceTo(targetPos));
+        this.activeReturnPart = next;
+        return;
       }
     }
-    return started;
+    this.activeReturnPart = null;
+  }
+
+  triggerReassemblyNow() {
+    let queuedNow = 0;
+    for (const p of this.parts) {
+      if (p.state === 'detached') {
+        this._enqueueForSequentialReturn(p);
+        queuedNow += 1;
+      }
+    }
+    this._promoteNextInQueue();
+    return queuedNow + (this.activeReturnPart ? 1 : 0);
   }
 
   resetAllAttached() {
+    this.recallQueue.length = 0;
+    this.activeReturnPart = null;
     for (const p of this.parts) {
       p.socketParent.add(p.mesh);
       p.mesh.position.copy(p.socketPos);
       p.mesh.quaternion.copy(p.socketQuat);
       p.state = 'attached';
       p.detachTimer = 0;
-      p.reassembleT = 0;
+      p.lastStepSpeedMps = 0;
       this._notifyDetach(p, false);
     }
     this.lastStruckPlane = null;
   }
 
-  _beginPartReassembly(p) {
-    p.state = 'reassembling';
-    p.reassembleT = 0;
-    p.p0.copy(p.worldPos);
-    p.p1.copy(p.worldPos).add(new THREE.Vector3(0, 2.4 + Math.random() * 1.2, 0));
-    p.qStart.copy(p.worldQuat);
-  }
-
   update(dt) {
+    // 1. Physics tumble & ground friction for waiting ('detached' & 'queued') rigid-body parts
     for (const p of this.parts) {
-      if (p.state === 'attached') continue;
-
-      if (p.state === 'detached') {
+      if (p.state === 'detached' || p.state === 'queued') {
         p.detachTimer += dt;
-
         p.vel.y -= 9.81 * dt;
         p.worldPos.addScaledVector(p.vel, dt);
 
@@ -281,7 +285,6 @@ export class DetachablePartsSystem {
         );
         p.worldQuat.premultiply(dq).normalize();
 
-        // Multi-level terrain support so detached pieces bounce & rest on elevated Bridges & +56m Summit Plaza!
         const surf = this.facility.sampleSupportSurface(p.worldPos.x, p.worldPos.y + 0.6, p.worldPos.z);
         const groundY = surf.height + (p.wheelIndex >= 0 ? 0.34 : 0.14);
         if (p.worldPos.y < groundY) {
@@ -296,41 +299,42 @@ export class DetachablePartsSystem {
         p.mesh.position.copy(p.worldPos);
         p.mesh.quaternion.copy(p.worldQuat);
 
-        if (p.detachTimer >= this.settleDelaySec) {
-          this._beginPartReassembly(p);
+        if (p.state === 'detached' && p.detachTimer >= this.settleDelaySec) {
+          this._enqueueForSequentialReturn(p);
         }
-      } else if (p.state === 'reassembling') {
-        p.reassembleT = Math.min(1.0, p.reassembleT + dt / this.reassemblyDurationSec);
-        const t = p.reassembleT;
-        const u = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      }
+    }
 
-        p.socketParent.updateWorldMatrix(true, false);
-        const targetPos = p.socketPos.clone().applyMatrix4(p.socketParent.matrixWorld);
-        const parentQuat = new THREE.Quaternion();
-        p.socketParent.getWorldQuaternion(parentQuat);
-        const targetQuat = parentQuat.multiply(p.socketQuat);
+    // 2. Strict ONE-AT-A-TIME Fixed Constant Linear Speed Return (v_return = 18.0 m/s!)
+    this._promoteNextInQueue();
+    const p = this.activeReturnPart;
+    if (p && p.state === 'reassembling') {
+      p.socketParent.updateWorldMatrix(true, false);
+      const targetPos = p.socketPos.clone().applyMatrix4(p.socketParent.matrixWorld);
+      const parentQuat = new THREE.Quaternion();
+      p.socketParent.getWorldQuaternion(parentQuat);
+      const targetQuat = parentQuat.multiply(p.socketQuat);
 
-        // Clean levitating cubic-Bezier homing trajectory directly back to moving Car / Jet / Mecha (ZERO circular rings!)
-        const p2 = targetPos.clone().add(new THREE.Vector3(0, 1.45, 0));
-        const one = 1 - u;
-        const pos = new THREE.Vector3()
-          .addScaledVector(p.p0, one * one * one)
-          .addScaledVector(p.p1, 3 * one * one * u)
-          .addScaledVector(p2, 3 * one * u * u)
-          .addScaledVector(targetPos, u * u * u);
+      const toTarget = targetPos.clone().sub(p.worldPos);
+      const dist = toTarget.length();
+      const stepDist = this.returnSpeedMps * dt; // Exact 18.0 m/s linear displacement!
 
-        p.worldPos.copy(pos);
-        p.worldQuat.copy(p.qStart).slerp(targetQuat, u);
+      if (dist <= stepDist || dist < 0.05) {
+        p.socketParent.add(p.mesh);
+        p.mesh.position.copy(p.socketPos);
+        p.mesh.quaternion.copy(p.socketQuat);
+        p.state = 'attached';
+        p.lastStepSpeedMps = this.returnSpeedMps;
+        this._notifyDetach(p, false);
+        this.activeReturnPart = null;
+        this._promoteNextInQueue();
+      } else {
+        p.worldPos.addScaledVector(toTarget.divideScalar(dist), stepDist);
+        p.lastStepSpeedMps = this.returnSpeedMps;
+        const rotFrac = THREE.MathUtils.clamp(stepDist / Math.max(0.25, dist), 0.12, 1.0);
+        p.worldQuat.slerp(targetQuat, rotFrac);
         p.mesh.position.copy(p.worldPos);
         p.mesh.quaternion.copy(p.worldQuat);
-
-        if (p.reassembleT >= 1.0) {
-          p.socketParent.add(p.mesh);
-          p.mesh.position.copy(p.socketPos);
-          p.mesh.quaternion.copy(p.socketQuat);
-          p.state = 'attached';
-          this._notifyDetach(p, false);
-        }
       }
     }
   }
