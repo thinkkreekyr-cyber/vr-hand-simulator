@@ -41,7 +41,7 @@
           <p>Unrestricted Car / 6-DOF Jet / Bipedal Mecha simulator with E/Q Dual Blasters, Shift+E/Q Forearm Swords, Dark Hill Pass, and OMEGA-TITAN MK-IV Boss.</p>
           <ul class="env-card-specs">
             <li>μ=1.00 default friction across Car, Jet &amp; Mecha + 0.01–10.00 strips</li>
-            <li>Sequential 1-by-1 18 m/s reassembly + strict deployed-only weapons</li>
+            <li>All-at-once 60 mph reassembly + strict deployed-only weapons</li>
             <li>Joy-Con IMU, Zero-Drop Keyboard, Mobile Touch &amp; Wireless Phone Pad</li>
           </ul>
           <span class="env-card-cta">Launch Proving Grounds →</span>
@@ -544,6 +544,24 @@
             </div>
           </div>
           <p class="tip">Press F to deploy Car Hood Turrets, Jet Wing Cannons, or Mecha Forearm-Folding Blasters &amp; 2.2m Sword. Left-Click / Enter fires lasers; Right-Click / E executes 3-hit Mecha Sword combos!</p>
+        </div>
+
+        <div id="key-map-hero" class="mode-section hidden">
+          <div class="key-group">
+            <div class="key-group-title left-accent">Hero Controls</div>
+            <div class="key-grid">
+              <kbd data-key="KeyW">W Fwd</kbd><kbd data-key="KeyA">A Left</kbd><kbd data-key="KeyS">S Back</kbd>
+              <kbd data-key="KeyD">D Right</kbd><kbd data-key="Space">Space Jump</kbd><kbd data-key="ShiftLeft">Shift Dash</kbd>
+            </div>
+            <div class="key-meta">
+              <span>L-Click Attack</span>
+              <span><kbd data-key="KeyE">E</kbd> Skill</span>
+              <span><kbd data-key="KeyR">R</kbd> Ultimate</span>
+              <span>R-Click Aim / Lock-On</span>
+              <span><kbd data-key="KeyV">V</kbd> Change Form / Alien</span>
+              <span>Double-tap Space: Fly</span>
+            </div>
+          </div>
         </div>
       </section>
     </div>
@@ -1070,7 +1088,7 @@
   <!-- Context-Sensitive Bottom-Left On-Screen Control Hint Pill -->
   <div id="context-control-pill" class="context-control-pill" aria-live="polite">
     <strong id="ctx-pill-mode">TAB 1 · CAR MODE</strong>
-    <span id="ctx-pill-keys">WASD Drive · V Transform · Q/E L/R Blasters · H 1-by-1 Repair · F11 Fullscreen</span>
+    <span id="ctx-pill-keys">WASD Drive · V Transform · Q/E L/R Blasters · H Repair (60 mph) · F11 Fullscreen</span>
   </div>
 
   <!-- Bottom Telemetry HUD -->
