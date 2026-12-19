@@ -19,6 +19,7 @@ export class EnvironmentManager {
       canvas: this.canvas,
       antialias: true,
       powerPreference: 'high-performance',
+      logarithmicDepthBuffer: true, // crisp roads on grass at long view distances
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);

@@ -151,6 +151,7 @@ export class KeyboardController {
         if (code === 'KeyV') this.onAction('cycleForm');
         if (code === 'KeyF') this.onAction('toggleWeapons');
         if (code === 'KeyG') this.onAction('toggleLandingGear');
+        if (code === 'KeyM') this.onAction('cycleVehicleModel');
         if (code === 'KeyE') {
           if (e.shiftKey) this.onAction('toggleSwordRight');
           else this.onAction('toggleBlasterRight');

@@ -132,6 +132,25 @@ const btnWeaponsToggle = document.getElementById('btn-weapons-toggle');
 const btnCustoms = document.getElementById('btn-customs');
 const btnFormCycle = document.getElementById('btn-form-cycle');
 const formPickButtons = Array.from(document.querySelectorAll('[data-form]'));
+const selCarModel = document.getElementById('sel-car-model');
+const selJetModel = document.getElementById('sel-jet-model');
+function applyVehicleModel(kind, id, announce = true) {
+  const d = envManager.driving;
+  const label = kind === 'jet' ? d.setJetModel(id) : d.setCarModel(id);
+  if (!label) return;
+  if (kind === 'jet' && selJetModel) selJetModel.value = id;
+  if (kind === 'car' && selCarModel) selCarModel.value = id;
+  if (announce) showWorldToast(`${kind === 'jet' ? 'AIRCRAFT' : 'VEHICLE'} -> ${label.toUpperCase()}`, '#38bdf8');
+}
+function cycleVehicleModel() {
+  const d = envManager.driving;
+  const kind = d.getForm() === 'jet' ? 'jet' : 'car';
+  const ids = kind === 'jet' ? ['fighter', 'delta', 'airliner'] : ['gt', 'truck', 'supercar'];
+  const cur = kind === 'jet' ? (d.jetModel || 'fighter') : (d.carModel || 'gt');
+  applyVehicleModel(kind, ids[(ids.indexOf(cur) + 1) % ids.length]);
+}
+selCarModel?.addEventListener('change', () => { applyVehicleModel('car', selCarModel.value); selCarModel.blur(); });
+selJetModel?.addEventListener('change', () => { applyVehicleModel('jet', selJetModel.value); selJetModel.blur(); });
 const btnHudToggle = document.getElementById('btn-hud-toggle');
 const btnFlipCar = document.getElementById('btn-flip-car');
 const btnCruise = document.getElementById('btn-cruise');
@@ -703,6 +722,8 @@ function handleGlobalAction(action, payload) {
     toggleFullscreen();
   } else if (action === 'toggleMenu') {
     setMenuVisible(envMenuOverlay.classList.contains('hidden'));
+  } else if (action === 'cycleVehicleModel') {
+    if (envManager.activeEnvId === 'driving') cycleVehicleModel();
   } else if (action === 'cycleForm') {
     if (envManager.activeEnvId === 'driving') setVehicleForm(null);
     else if (envManager.activeEnvId === 'hero') {
@@ -1024,7 +1045,7 @@ function updateContextControlPill() {
       ctxPillKeys.textContent = 'WASD Move · Shift Sprint · Space Jump/Hover · Q/E L/R Blasters · Shift+Q/E L/R Swords · LMB Fire · RMB Slash';
     } else {
       ctxPillMode.textContent = 'TAB 1 · 4WD CAR';
-      ctxPillKeys.textContent = 'WASD Drive · Space Drift · [/] Gear · Q/E L/R Blasters (Strict 0.45s Lock) · H Repair All (60 mph) · T Customs · V Jet';
+      ctxPillKeys.textContent = 'WASD Drive · Space Drift · [/] Gear · Q/E L/R Blasters (Strict 0.45s Lock) · H Repair All (60 mph) · T Customs · M Model · V Jet';
     }
   } else if (envId === 'workbench') {
     ctxPillMode.textContent = 'TAB 2 · HAND SANDBOX';
@@ -1811,6 +1832,6 @@ function tick(now) {
 }
 
 // Expose clean runtime API for automated telemetry & 3-pass physics/geometry verification
-window.__simApp = { envManager, keyCtrl, switchCtrl, phoneBridge, applyCustomsUpdate, setEnvironment, setControlMode, setVehicleForm, toggleFullscreen, runThreePassVerification };
+window.__simApp = { applyVehicleModel, envManager, keyCtrl, switchCtrl, phoneBridge, applyCustomsUpdate, setEnvironment, setControlMode, setVehicleForm, toggleFullscreen, runThreePassVerification };
 
 requestAnimationFrame(tick);

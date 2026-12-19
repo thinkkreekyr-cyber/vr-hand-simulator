@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TerrainWorld } from './terrainWorld.js';
 
 /**
  * 5.6 km × 5.6 km Interconnected Automotive Proving Grounds, Elliptical Superspeedway & Open-Road Network:
@@ -439,6 +440,15 @@ export class TestFacility {
     }
 
     this._buildVisuals();
+
+    // Grass, solid rolling hills, mountains, dusk sky and the Highlands Hill Run district.
+    this.terrain = new TerrainWorld(this, this.scene, DISTRICT_SPAWNS);
+    if (this.terrain.highlandsSpawn) {
+      const hs = this.terrain.highlandsSpawn;
+      DISTRICT_SPAWNS.highlands = { label: 'Highlands Hill Run', x: hs.x, z: hs.z, yaw: hs.yaw };
+    }
+    if (this.terrain.bowlSpawn) DISTRICT_SPAWNS.bowl = { label: 'Stunt Bowl', ...this.terrain.bowlSpawn };
+    if (this.terrain.megaSpawn) DISTRICT_SPAWNS.megaramp = { label: 'Mega Ramp', ...this.terrain.megaSpawn };
   }
 
   // === ANALYTICAL TERRAIN & MULTI-LEVEL DECK EVALUATORS ===
@@ -710,6 +720,9 @@ export class TestFacility {
 
     // 7. Boss Battle Arena Perimeter Strafing Ramps (flat at all 4 wide gates!)
     y = Math.max(y, this._evalBossArenaRimHeight(x, z));
+
+    // 8. Rolling hills & mountain range (only ever in open land, see terrainWorld.js)
+    if (this.terrain) y = Math.max(y, this.terrain.heightAt(x, z));
 
     return y;
   }
@@ -1289,6 +1302,7 @@ export class TestFacility {
   // === INTERACTIVE LANDMARKS: SPEED-TRAP RADARS, LAP TIMER & ANIMATED FLAGS ===
 
   updateLandmarks(dt, carPos, carVel, forwardSpeedMps) {
+    this.terrain?.update(dt);
     const mph = Math.round(Math.abs(forwardSpeedMps * 2.23694));
     const kmh = Math.round(Math.abs(forwardSpeedMps * 3.6));
     let triggeredTrap = null;
