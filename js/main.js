@@ -150,6 +150,9 @@ function cycleVehicleModel() {
   applyVehicleModel(kind, ids[(ids.indexOf(cur) + 1) % ids.length]);
 }
 selCarModel?.addEventListener('change', () => { applyVehicleModel('car', selCarModel.value); selCarModel.blur(); });
+if (envManager.driving.coaster) envManager.driving.coaster.onEvent = (t) => showWorldToast(t, '#f472b6');
+// Start with the smooth curved GT body.
+try { applyVehicleModel('car', 'gt', false); } catch (err) { console.warn('[Vehicle] GT body init failed', err); }
 selJetModel?.addEventListener('change', () => { applyVehicleModel('jet', selJetModel.value); selJetModel.blur(); });
 const btnHudToggle = document.getElementById('btn-hud-toggle');
 const btnFlipCar = document.getElementById('btn-flip-car');
@@ -722,6 +725,11 @@ function handleGlobalAction(action, payload) {
     toggleFullscreen();
   } else if (action === 'toggleMenu') {
     setMenuVisible(envMenuOverlay.classList.contains('hidden'));
+  } else if (action === 'toggleBoat') {
+    if (envManager.activeEnvId === 'driving') {
+      const on = envManager.driving.toggleBoatMode();
+      showWorldToast(on ? 'BOAT MODE · WHEELS UP, HULL DOWN' : 'CAR MODE', '#38bdf8');
+    }
   } else if (action === 'cycleVehicleModel') {
     if (envManager.activeEnvId === 'driving') cycleVehicleModel();
   } else if (action === 'cycleForm') {
@@ -1045,7 +1053,7 @@ function updateContextControlPill() {
       ctxPillKeys.textContent = 'WASD Move · Shift Sprint · Space Jump/Hover · Q/E L/R Blasters · Shift+Q/E L/R Swords · LMB Fire · RMB Slash';
     } else {
       ctxPillMode.textContent = 'TAB 1 · 4WD CAR';
-      ctxPillKeys.textContent = 'WASD Drive · Space Drift · [/] Gear · Q/E L/R Blasters (Strict 0.45s Lock) · H Repair All (60 mph) · T Customs · M Model · V Jet';
+      ctxPillKeys.textContent = 'WASD Drive · Space Drift · [/] Gear · Q/E L/R Blasters (Strict 0.45s Lock) · H Repair All (60 mph) · T Customs · M Model · N Boat · V Jet';
     }
   } else if (envId === 'workbench') {
     ctxPillMode.textContent = 'TAB 2 · HAND SANDBOX';

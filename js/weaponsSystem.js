@@ -421,6 +421,9 @@ export class WeaponsSystem {
 
         // Energy blade: hilt flips out, then three blade sections ignite in sequence with a glow sheath.
         mw.swordRig.foldHinge.rotation.x = (1 - sEase) * Math.PI;
+        // Draw flourish: the blade swings out to the side and spins back in as it ignites.
+        mw.swordRig.foldHinge.rotation.z = Math.sin(Math.PI * Math.min(1, sEase)) * 0.9 * mw.sx;
+        mw.swordRig.bladePivot.rotation.y = sEase < 1 ? (1 - sEase) * Math.PI * 2 : 0;
         const bladeExtend = THREE.MathUtils.clamp((sEase - 0.35) / 0.65, 0, 1);
         mw.swordRig.bladePivot.scale.set(1, 1, 1);
         mw.swordRig.segs.forEach((g, i) => {

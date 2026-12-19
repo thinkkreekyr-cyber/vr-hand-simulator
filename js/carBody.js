@@ -1,0 +1,157 @@
+import * as THREE from 'three';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+
+/**
+ * Curved car bodies built as one smooth lofted shell (cross-sections swept along the car),
+ * with wheel arches, a glass canopy, and real panels (doors, hood, bumpers, engine cover,
+ * glass, roof) cut from the SAME surface so they sit flush and still detach in crashes.
+ * Car space: x = right, y = up (ground at about -0.56), z = back (front of the car is -z).
+ */
+
+const AXLE_Z = [-1.31, 1.31];
+const WHEEL_R = 0.345, WHEEL_Y = -0.21;
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
+// piecewise-smooth profile from [z, value] keys
+const profile = (keys) => (z) => {
+  if (z <= keys[0][0]) return keys[0][1];
+  for (let i = 1; i < keys.length; i++) {
+    if (z <= keys[i][0]) { const [z0, v0] = keys[i - 1], [z1, v1] = keys[i]; const t = (z - z0) / (z1 - z0); return lerp(v0, v1, t * t * (3 - 2 * t)); }
+  }
+  return keys[keys.length - 1][1];
+};
+
+export const BODY_STYLES = {
+  // Front-engine GT coupe: long hood, cabin set back, fastback roof.
+  gt: {
+    len: [-2.3, 2.3],
+    halfW: profile([[-2.3, 0.62], [-2.05, 0.86], [-1.3, 0.92], [0, 0.9], [1.3, 0.93], [2.05, 0.86], [2.3, 0.7]]),
+    top: profile([[-2.3, 0.05], [-2.1, 0.28], [-1.4, 0.42], [-0.9, 0.46], [1.2, 0.46], [1.9, 0.5], [2.3, 0.36]]),
+    bot: -0.24,
+    round: profile([[-2.3, 2.4], [-1.6, 3.2], [0, 3.6], [1.6, 3.2], [2.3, 2.6]]),
+    canopy: { z0: -0.95, z1: 1.45, base: 0.42, top: profile([[-0.95, 0.42], [-0.35, 0.96], [0.55, 0.98], [1.45, 0.47]]), halfW: profile([[-0.95, 0.78], [0.2, 0.74], [1.45, 0.66]]) },
+    beltY: 0.4,
+    panels: { hood: [-2.1, -0.95], door: [-0.72, 0.78], trunk: [1.45, 2.2], bumperF: [-2.3, -1.98], bumperR: [1.98, 2.3] },
+  },
+  // Mid-engine hypercar: short sloping nose, cab-forward canopy, long vented rear deck, wide haunches.
+  supercar: {
+    len: [-2.35, 2.35],
+    halfW: profile([[-2.35, 0.55], [-2.1, 0.84], [-1.3, 0.93], [0.1, 0.9], [1.25, 1.0], [2.05, 0.94], [2.35, 0.78]]),
+    top: profile([[-2.35, -0.02], [-2.05, 0.16], [-1.2, 0.3], [-0.7, 0.36], [0.8, 0.44], [1.8, 0.42], [2.35, 0.32]]),
+    bot: -0.27,
+    round: profile([[-2.35, 2.2], [-1.4, 3.0], [0, 3.4], [1.4, 3.0], [2.35, 2.4]]),
+    canopy: { z0: -0.85, z1: 1.2, base: 0.34, top: profile([[-0.85, 0.34], [-0.2, 0.8], [0.45, 0.82], [1.2, 0.44]]), halfW: profile([[-0.85, 0.72], [0.2, 0.7], [1.2, 0.56]]) },
+    beltY: 0.33,
+    panels: { hood: [-2.1, -0.85], door: [-0.65, 0.7], trunk: [1.2, 2.25], bumperF: [-2.35, -2.02], bumperR: [2.0, 2.35] },
+  },
+};
+
+// Lower edge of the body side: rises over each wheel to form a clean arch.
+function bottomAt(style, z) {
+  let y = style.bot;
+  for (const az of AXLE_Z) {
+    const dz = Math.abs(z - az);
+    const arch = WHEEL_Y + Math.sqrt(Math.max(0, (WHEEL_R + 0.07) ** 2 - dz * dz)) + 0.02;
+    if (dz < WHEEL_R + 0.07) y = Math.max(y, arch);
+  }
+  return y;
+}
+
+/** Point on the body surface. u: 0..1 along the car (front->rear); a: angle around (0 = right side, pi/2 = top). */
+function bodyPoint(style, u, a, out) {
+  const z = lerp(style.len[0], style.len[1], u);
+  const hw = style.halfW(z), top = style.top(z), n = style.round(z);
+  const c = Math.cos(a), s = Math.sin(a);
+  const ex = 2 / n;
+  const x = hw * Math.sign(c) * Math.pow(Math.abs(c), ex);
+  // upper half follows the roof-line, lower half tucks in towards the (arched) bottom edge
+  const yc = style.beltY * 0.5;
+  let y;
+  if (s >= 0) y = yc + (top - yc) * Math.pow(s, ex);
+  else {
+    const side = Math.abs(c) > 0.55 ? bottomAt(style, z) : style.bot;
+    y = yc + (side - yc) * Math.pow(-s, ex);
+  }
+  return out.set(x, y, z);
+}
+
+function canopyPoint(style, u, a, out) {
+  const cp = style.canopy;
+  const z = lerp(cp.z0, cp.z1, u);
+  const hw = cp.halfW(z) * (0.55 + 0.45 * Math.sin(Math.PI * Math.min(1, u * 1.25)) ** 0.3);
+  const top = cp.top(z);
+  const c = Math.cos(a), s = Math.sin(a);
+  const x = hw * Math.sign(c) * Math.pow(Math.abs(c), 0.75) * (1 - 0.18 * s); // tumblehome
+  const y = cp.base + (top - cp.base) * Math.pow(Math.max(0, s), 0.55);
+  return out.set(x, y, z);
+}
+
+/** Build a surface patch over u in [u0,u1], a in [a0,a1]. offset pushes it outward (panels sit proud). */
+function patch(pointFn, style, u0, u1, a0, a1, nu, na, offset = 0) {
+  const pos = [], idx = [], p = new THREE.Vector3(), q = new THREE.Vector3(), r = new THREE.Vector3();
+  for (let i = 0; i <= nu; i++) {
+    const u = lerp(u0, u1, i / nu);
+    for (let j = 0; j <= na; j++) {
+      const a = lerp(a0, a1, j / na);
+      pointFn(style, u, a, p);
+      if (offset) {
+        pointFn(style, Math.min(1, u + 0.002), a, q).sub(p);
+        pointFn(style, u, a + 0.01, r).sub(p);
+        const nrm = q.cross(r).normalize();
+        p.addScaledVector(nrm, offset);
+      }
+      pos.push(p.x, p.y, p.z);
+    }
+  }
+  const row = na + 1;
+  for (let i = 0; i < nu; i++) for (let j = 0; j < na; j++) {
+    const k = i * row + j;
+    idx.push(k, k + 1, k + row, k + 1, k + row + 1, k + row); // outward-facing
+  }
+  let g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g = mergeVertices(g, 1e-5);
+  g.computeVertexNormals();
+  return g;
+}
+
+const zToU = (style, z) => (z - style.len[0]) / (style.len[1] - style.len[0]);
+const czToU = (style, z) => (z - style.canopy.z0) / (style.canopy.z1 - style.canopy.z0);
+
+/**
+ * Build everything for one style. Returns:
+ *  shell:  one smooth closed body (not detachable)
+ *  canopy: glass greenhouse base (not detachable)
+ *  panels: { key: geometry-in-car-space } for parts that can fly off
+ */
+export function buildCarBody(styleId) {
+  const st = BODY_STYLES[styleId];
+  if (!st) return null;
+  const P = Math.PI;
+  const shell = patch(bodyPoint, st, 0, 1, -P, P, 64, 56);
+  // end caps (closing the nose and tail) are implicit: width/height pinch at u = 0 / 1.
+  const canopy = patch(canopyPoint, st, 0, 1, 0.02, P - 0.02, 28, 26);
+  const p = st.panels;
+  const OFF = 0.012;
+  const panels = {
+    hood: patch(bodyPoint, st, zToU(st, p.hood[0]), zToU(st, p.hood[1]), 0.5, P - 0.5, 18, 20, OFF),
+    trunkLid: patch(bodyPoint, st, zToU(st, p.trunk[0]), zToU(st, p.trunk[1]), 0.55, P - 0.55, 14, 18, OFF),
+    leftDoor: patch(bodyPoint, st, zToU(st, p.door[0]), zToU(st, p.door[1]), P - 0.55, P + 0.62, 16, 12, OFF),
+    rightDoor: patch(bodyPoint, st, zToU(st, p.door[0]), zToU(st, p.door[1]), -0.62, 0.55, 16, 12, OFF),
+    frontBumper: patch(bodyPoint, st, zToU(st, p.bumperF[0]) + 0.03, zToU(st, p.bumperF[1]), -P + 0.7, -0.7, 8, 20, OFF),
+    rearBumper: patch(bodyPoint, st, zToU(st, p.bumperR[0]), zToU(st, p.bumperR[1]) - 0.03, -P + 0.7, -0.7, 8, 20, OFF),
+    windshield: patch(canopyPoint, st, 0.02, czToU(st, -0.3), 0.35, P - 0.35, 10, 16, 0.006),
+    rearWindow: patch(canopyPoint, st, czToU(st, st.canopy.z1 - 0.62), 0.98, 0.35, P - 0.35, 10, 16, 0.006),
+    roofCap: patch(canopyPoint, st, czToU(st, -0.28), czToU(st, st.canopy.z1 - 0.65), 0.75, P - 0.75, 12, 10, 0.008),
+    leftWindow: patch(canopyPoint, st, czToU(st, -0.3), czToU(st, st.canopy.z1 - 0.6), P - 0.72, P - 0.08, 12, 6, 0.006),
+    rightWindow: patch(canopyPoint, st, czToU(st, -0.3), czToU(st, st.canopy.z1 - 0.6), 0.08, 0.72, 12, 6, 0.006),
+  };
+  return { shell, canopy, panels, style: st };
+}
+
+// Parts that a real car doesn't shed as separate blocks: hidden while a lofted body is active.
+export const LOFT_HIDDEN_PARTS = [
+  'frontSplitter', 'grille', 'rearDiffuser', 'frontFenderL', 'rearFenderL', 'frontFenderR', 'rearFenderR',
+  'sideSkirtL', 'sideSkirtR', 'underSkidFront', 'underSkidRear', 'sideStepL', 'sideStepR',
+];

@@ -116,13 +116,13 @@ export function buildModelKits(THREE, sculptBox, mats) {
   // ---- Hypercar: side intakes, flared rear fenders, canards, quad exhaust ----
   const hyper = new THREE.Group();
   for (const sx of [-1, 1]) {
-    add(hyper, sculptBox(0.08, 0.26, 0.62, { radius: 0.8, taperFront: 0.6 }), dark, sx * 0.9, 0.22, 0.72);   // intakes
-    add(hyper, sculptBox(0.16, 0.36, 1.1, { radius: 0.9, bulgeX: 0.07, side: sx }), paint, sx * 0.93, 0.2, 1.38); // flares
-    add(hyper, sculptBox(0.34, 0.03, 0.16, { radius: 0.6, airfoil: 0.3 }), trim, sx * 0.78, 0.02, -2.06, 0, sx * 0.25, 0); // canards
+    add(hyper, sculptBox(0.08, 0.26, 0.62, { radius: 0.8, taperFront: 0.6 }), dark, sx * 0.97, 0.12, 0.72);   // intakes
+    add(hyper, sculptBox(0.16, 0.36, 1.1, { radius: 0.9, bulgeX: 0.07, side: sx }), paint, sx * 0.93, 0.2, 1.38).userData.blocky = true; // flares
+    add(hyper, sculptBox(0.34, 0.03, 0.16, { radius: 0.6, airfoil: 0.3 }), trim, sx * 0.78, 0.02, -2.06, 0, sx * 0.25, 0).userData.blocky = true; // canards
     for (const o of [0.12, 0.27]) add(hyper, tube(0.055, 0.14), chrome, sx * o, -0.04, 2.1, Math.PI / 2);   // quad exhaust
   }
-  add(hyper, sculptBox(1.3, 0.03, 0.42, { radius: 0.6, crown: 0.6 }), dark, 0, 0.45, -1.35);  // hood vent panel
-  add(hyper, sculptBox(1.5, 0.05, 0.08, { radius: 0.8, wrap: 0.4 }), lightBar, 0, 0.3, -2.08); // LED light strip
+  add(hyper, sculptBox(1.3, 0.03, 0.42, { radius: 0.6, crown: 0.6 }), dark, 0, 0.45, -1.35).userData.blocky = true;  // hood vent panel
+  add(hyper, sculptBox(1.5, 0.05, 0.08, { radius: 0.8, wrap: 0.4 }), lightBar, 0, 0.3, -2.08).userData.blocky = true; // LED light strip
 
   // ---- Delta interceptor: one triangular delta wing per side ----
   const deltaGeo = (() => {
@@ -170,3 +170,40 @@ export const CAR_LAYOUT = {
   truck:    { roof: [1, 1.05, 0.62], roofZ: -0.25, trunk: 0.0001, wheel: [1.22, 1.3, 1.3] },
   supercar: { roof: [0.94, 0.7, 0.78], roofZ: 0.12, trunk: 1, wheel: [1.4, 0.98, 0.98] },
 };
+
+// ---- Boat kit: V-hull, side pontoons, outboard motor with spinning prop, windscreen ----
+export function buildBoatKit(THREE, sculptBox, mats) {
+  const { paint, trim, chrome } = mats;
+  const hullMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.35, metalness: 0.1 });
+  const stripe = new THREE.MeshStandardMaterial({ color: '#0ea5e9', roughness: 0.4 });
+  const g = new THREE.Group();
+  // V-hull from a lofted triangle-ish section (pointed bow at the front, -z)
+  const shape = new THREE.Shape();
+  shape.moveTo(0, -0.55); shape.quadraticCurveTo(0.95, -0.35, 1.08, 0.05); shape.lineTo(-1.08, 0.05); shape.quadraticCurveTo(-0.95, -0.35, 0, -0.55);
+  const hullGeo = new THREE.ExtrudeGeometry(shape, { depth: 4.2, bevelEnabled: true, bevelSize: 0.06, bevelThickness: 0.06, bevelSegments: 3, curveSegments: 12 });
+  hullGeo.translate(0, 0, -2.1);
+  // taper the bow
+  const p = hullGeo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const z = p.getZ(i);
+    if (z < -0.6) { const k = Math.min(1, (-0.6 - z) / 1.6); p.setX(i, p.getX(i) * (1 - 0.92 * k * k)); p.setY(i, p.getY(i) + 0.25 * k * k * (p.getY(i) < -0.2 ? 1 : 0)); }
+  }
+  hullGeo.computeVertexNormals();
+  const hull = new THREE.Mesh(hullGeo, hullMat);
+  hull.position.y = -0.2;
+  g.add(hull);
+  const band = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.08, 3.4), stripe); band.position.set(0, -0.12, 0.3); g.add(band);
+  // outboard motor
+  const motor = new THREE.Group(); motor.position.set(0, 0.1, 2.25);
+  const cowl = new THREE.Mesh(sculptBox(0.42, 0.55, 0.5, { radius: 0.7, crown: 0.2 }), trim); cowl.position.y = 0.2; motor.add(cowl);
+  const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.9, 12), chrome); leg.position.y = -0.4; motor.add(leg);
+  const prop = new THREE.Group(); prop.position.set(0, -0.82, 0.12); motor.add(prop);
+  for (let k = 0; k < 3; k++) { const bl = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.32, 0.03), chrome); bl.rotation.z = (k * Math.PI * 2) / 3; bl.position.y = 0; prop.add(bl); }
+  g.add(motor);
+  // wake/spray particles
+  const N = 60, pos = new Float32Array(N * 3);
+  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const spray = new THREE.Points(sg, new THREE.PointsMaterial({ color: '#e0f2fe', size: 0.18, transparent: true, opacity: 0.8, depthWrite: false }));
+  spray.frustumCulled = false;
+  return { group: g, hull, motor, prop, spray, sprayVel: new Float32Array(N * 3), sprayAge: new Float32Array(N).fill(9) };
+}

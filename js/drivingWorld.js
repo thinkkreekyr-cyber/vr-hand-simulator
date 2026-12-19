@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { smoothBox, sculptBox } from './smoothGeometry.js';
-import { CAR_MODELS, JET_MODELS, CAR_LAYOUT, buildModelKits } from './vehicleModels.js';
+import { CAR_MODELS, JET_MODELS, CAR_LAYOUT, buildModelKits, buildBoatKit } from './vehicleModels.js';
+import { buildCarBody, LOFT_HIDDEN_PARTS } from './carBody.js';
 import { TestFacility, FACILITY_HALF_SIZE, DISTRICT_SPAWNS } from './testFacility.js';
 import { VehiclePhysics, DEFAULT_CUSTOMS, CUSTOMS_PRESETS } from './vehiclePhysics.js';
 import { FlightPhysics } from './flightPhysics.js';
@@ -108,6 +109,7 @@ export class DrivingWorld {
 
     this._initScene();
     this.facility = new TestFacility(this.scene);
+    this.coaster = this.facility.terrain?.coaster || null;
     this.physics = new VehiclePhysics(this.facility);
     this.flight = new FlightPhysics(this.physics, this.facility);
     this.mecha = new MechaPhysics(this.physics, this.facility);
@@ -220,6 +222,127 @@ export class DrivingWorld {
     }
     p.needsUpdate = true;
     fx.sparks.material.opacity = 1 - k;
+    // Panels "unfold": every attached body panel lifts out from the body and settles back in,
+    // with a little twist, while the frame underneath reconfigures.
+    const lift = Math.sin(Math.PI * Math.min(1, k)) * 0.32;
+    for (const pt of this.partsSystem.parts) {
+      if (pt.state !== 'attached' || pt.id.startsWith('wheel_')) continue;
+      const out = pt.socketPos.clone();
+      const len = out.length() || 1;
+      pt.mesh.position.copy(pt.socketPos).addScaledVector(out, lift / len);
+      pt.mesh.quaternion.copy(pt.socketQuat);
+      if (lift > 0.001) pt.mesh.rotateY(lift * 0.6 * Math.sign(out.x || 1));
+    }
+    if (k + dt / 1.1 >= 1) for (const pt of this.partsSystem.parts) if (pt.state === 'attached' && !pt.id.startsWith('wheel_')) { pt.mesh.position.copy(pt.socketPos); pt.mesh.quaternion.copy(pt.socketQuat); }
+  }
+
+  /** Swap in the smooth lofted body (or remove it for boxy models like the pickup). */
+  _applyLoftBody(loft) {
+    if (this.loftGroup) {
+      this.carBodyPivot.remove(this.loftGroup);
+      this.loftGroup.traverse((o) => o.geometry?.dispose());
+      this.loftGroup = null;
+    }
+    const tub = this.carBodyPivot.children.find((c) => c.geometry?.userData?.sculpt?.opts?.key === 'lowerTub');
+    if (tub) tub.visible = !loft;
+    // Block-style add-ons from the older kit are replaced by the curved shell.
+    this.kits?.hyper.children.forEach((c) => { if (c.userData.blocky) c.visible = !loft; });
+    if (!loft) return;
+    // Hypercar keeps its intakes/flares kit; the extra body shell replaces the blocky tub.
+    this.exteriorRoofGroup.scale.set(1, 1, 1);
+    this.exteriorRoofGroup.position.z = 0;
+    const g = new THREE.Group();
+    const shell = new THREE.Mesh(loft.shell, this.bodyPaintMat);
+    const canopy = new THREE.Mesh(loft.canopy, this.glassMat);
+    shell.castShadow = true;
+    g.add(shell, canopy);
+    this.carBodyPivot.add(g);
+    this.loftGroup = g;
+    // Re-cut the real panels from the same surface, expressed in each part's own local space.
+    this.carRig.updateMatrixWorld(true);
+    const rigInv = new THREE.Matrix4().copy(this.carRig.matrixWorld).invert();
+    for (const pt of this.partsSystem.parts) {
+      const geo = loft.panels[pt.id];
+      if (geo) {
+        const toCar = new THREE.Matrix4().multiplyMatrices(rigInv, pt.mesh.matrixWorld);
+        const local = geo.clone().applyMatrix4(toCar.invert());
+        pt.mesh.userData.origGeo = pt.mesh.geometry;
+        pt.mesh.geometry = local;
+      } else if (LOFT_HIDDEN_PARTS.includes(pt.id)) {
+        pt.mesh.userData.loftHidden = true;
+        pt.mesh.scale.setScalar(0.0001);
+      }
+    }
+    for (const k of Object.keys(loft.panels)) loft.panels[k].dispose();
+  }
+
+  /** Boat mode: car form only. Auto-switches at the shoreline; N toggles it by hand. */
+  toggleBoatMode(force) {
+    if (this.form !== 'car') return false;
+    const next = force ?? !this.boatMode;
+    if (next === this.boatMode) return this.boatMode;
+    this.boatMode = next;
+    this._startTransformFx(next ? 'boat' : 'car');
+    if (this._tfx) { const c = next ? '#38bdf8' : '#a3e635'; this._tfx.ring.material.color.set(c); this._tfx.shock.material.color.set(c); }
+    return this.boatMode;
+  }
+
+  _updateBoat(dt) {
+    const f = this.facility, t = f.terrain;
+    if (!this.boatKit) {
+      this.boatKit = buildBoatKit(THREE, sculptBox, { paint: this.bodyPaintMat, trim: this.trimMat, chrome: this.chromeMat });
+      this.carRig.add(this.boatKit.group);
+      this.scene.add(this.boatKit.spray);
+      this.boatBlend = 0;
+      this.boatMode = false;
+    }
+    const p = this.physics.position;
+    // Automatic switching at the shoreline (car form only).
+    if (t && this.form === 'car' && !this.coaster?.riding) {
+      const bed = t.lakeBed(p.x, p.z);
+      if (!this.boatMode && bed < -0.5 && p.y < 0.6) this.toggleBoatMode(true);
+      if (this.boatMode && !t.inLake(p.x, p.z)) { this._boatOnLand = (this._boatOnLand || 0) + dt; if (this._boatOnLand > 0.6) this.toggleBoatMode(false); }
+      else this._boatOnLand = 0;
+    }
+    if (this.form !== 'car' && this.boatMode) this.boatMode = false;
+    f.waterSurfaceActive = !!this.boatMode;
+    // Transformation animation: wheels fold up, hull drops in from below, motor tilts down.
+    const target = this.boatMode ? 1 : 0;
+    this.boatBlend += Math.sign(target - this.boatBlend) * Math.min(Math.abs(target - this.boatBlend), dt / 0.9);
+    const k = this.boatBlend, e = k * k * (3 - 2 * k);
+    const bk = this.boatKit;
+    bk.group.visible = k > 0.01;
+    bk.group.scale.set(1, Math.max(0.01, e), 1);
+    bk.group.position.y = -0.45 * (1 - e) + Math.sin(performance.now() * 0.003) * 0.04 * e;
+    bk.motor.rotation.x = (1 - e) * -1.2;
+    const spd = Math.hypot(this.physics.velocity.x, this.physics.velocity.z);
+    bk.prop.rotation.z += dt * (6 + spd * 3) * e;
+    // Water drag: boats top out around 20 m/s (45 mph).
+    if (this.boatMode && spd > 20) { const k2 = Math.max(0.97, 1 - (spd - 20) * 0.004); this.physics.velocity.x *= k2; this.physics.velocity.z *= k2; }
+    if (k > 0 || this._boatWheelsTouched) {
+      this._boatWheelsTouched = k > 0;
+      const L = CAR_LAYOUT[this.carModel] || CAR_LAYOUT.gt;
+      for (const pt of this.partsSystem.parts) {
+        if (!pt.id.startsWith('wheel_') || pt.state !== 'attached') continue;
+        const w = 1 - 0.7 * e;
+        pt.mesh.scale.set(L.wheel[0] * w, L.wheel[1] * w, L.wheel[2] * w);
+      }
+    }
+    // Spray from the stern while moving on water.
+    const pos = bk.spray.geometry.attributes.position;
+    const back = new THREE.Vector3(0, 0, 2.3).applyQuaternion(this.physics.quaternion).add(p);
+    for (let i = 0; i < pos.count; i++) {
+      bk.sprayAge[i] += dt;
+      if (bk.sprayAge[i] > 0.9 && e > 0.9 && spd > 2 && Math.random() < 0.25) {
+        bk.sprayAge[i] = 0; pos.setXYZ(i, back.x + (Math.random() - 0.5), 0.1, back.z + (Math.random() - 0.5));
+        bk.sprayVel[i * 3] = (Math.random() - 0.5) * 3; bk.sprayVel[i * 3 + 1] = 1.5 + Math.random() * 2.5; bk.sprayVel[i * 3 + 2] = (Math.random() - 0.5) * 3;
+      }
+      if (bk.sprayAge[i] < 0.9) {
+        bk.sprayVel[i * 3 + 1] -= 9.8 * dt;
+        pos.setXYZ(i, pos.getX(i) + bk.sprayVel[i * 3] * dt, Math.max(0.05, pos.getY(i) + bk.sprayVel[i * 3 + 1] * dt), pos.getZ(i) + bk.sprayVel[i * 3 + 2] * dt);
+      } else pos.setY(i, -50);
+    }
+    pos.needsUpdate = true;
   }
 
   _ensureKits() {
@@ -240,7 +363,14 @@ export class DrivingWorld {
     const m = CAR_MODELS[id];
     if (!m) return null;
     this.carModel = id;
-    this.carModelScale = new THREE.Vector3(...m.scale);
+    this.partsSystem.resetAllAttached();
+    // Put every part back to its original shape first (a previous loft body may have replaced it).
+    for (const pt of this.partsSystem.parts) {
+      if (pt.mesh.userData.origGeo) { pt.mesh.geometry = pt.mesh.userData.origGeo; delete pt.mesh.userData.origGeo; }
+      if (pt.mesh.userData.loftHidden) { pt.mesh.scale.setScalar(1); delete pt.mesh.userData.loftHidden; }
+    }
+    const loft = buildCarBody(id);
+    this.carModelScale = new THREE.Vector3(...(loft ? [1, 1, 1] : m.scale));
     const reshape = (root) => root.traverse((o) => {
       const sc = o.isMesh && o.geometry?.userData?.sculpt;
       if (!sc) return;
@@ -259,6 +389,7 @@ export class DrivingWorld {
     for (const p of this.partsSystem.parts) if (p.id.startsWith('wheel_')) p.mesh.scale.set(...L.wheel);
     this.kits.truck.visible = id === 'truck';
     this.kits.hyper.visible = id === 'supercar';
+    this._applyLoftBody(loft);
     if (this.spoilerGroup) {
       this.spoilerGroup.visible = m.spoiler !== false;
       this.spoilerGroup.scale.setScalar(m.spoilerScale ?? 1);
@@ -1872,6 +2003,8 @@ export class DrivingWorld {
     }
 
     // Sync Tri-Form rig, detachable parts, Tri-Form Weapons, OMEGA-TITAN Boss, interactive landmarks & cones (ZERO smoke!)
+    this._updateBoat(clampedDt);
+    this.coaster?.afterPhysics(clampedDt, this, driveInputs);
     this._syncVisualsFromPhysics();
     const isFiring = Boolean(fireWeapon) || this._mouseFiring;
     const weaponRes = this.weapons.update(clampedDt, {

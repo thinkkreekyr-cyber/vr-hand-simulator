@@ -451,6 +451,8 @@ export class TestFacility {
     if (this.terrain.megaSpawn) DISTRICT_SPAWNS.megaramp = { label: 'Mega Ramp', ...this.terrain.megaSpawn };
     if (this.terrain.citySpawn) DISTRICT_SPAWNS.city = { label: 'Neon Heights City', ...this.terrain.citySpawn };
     if (this.terrain.ranchSpawn) DISTRICT_SPAWNS.ranch = { label: 'Ranch Paddock', ...this.terrain.ranchSpawn };
+    if (this.terrain.lakeSpawn) DISTRICT_SPAWNS.lake = { label: 'Crystal Lake (Boat Mode)', ...this.terrain.lakeSpawn };
+    if (this.terrain.coasterSpawn) DISTRICT_SPAWNS.coaster = { label: 'Skyloop Coaster', ...this.terrain.coasterSpawn };
   }
 
   // === ANALYTICAL TERRAIN & MULTI-LEVEL DECK EVALUATORS ===
@@ -725,6 +727,11 @@ export class TestFacility {
 
     // 8. Rolling hills & mountain range (only ever in open land, see terrainWorld.js)
     if (this.terrain) y = Math.max(y, this.terrain.heightAt(x, z));
+    // 9. Lake: bed dips below 0. A boat (waterSurfaceActive) rides on the surface at y = 0.
+    if (this.terrain && y <= 0.0001) {
+      const bed = this.terrain.lakeBed(x, z);
+      if (bed < 0) y = this.waterSurfaceActive ? 0 : bed;
+    }
 
     return y;
   }
@@ -738,6 +745,9 @@ export class TestFacility {
     const dhdx = (this._heightOnly(x + eps, z) - this._heightOnly(x - eps, z)) / (2 * eps);
     const dhdz = (this._heightOnly(x, z + eps) - this._heightOnly(x, z - eps)) / (2 * eps);
     const normal = new THREE.Vector3(-dhdx, 1.0, -dhdz).normalize();
+
+    // 0. Water: slippery, boat-like grip on the lake surface.
+    if (this.waterSurfaceActive && this.terrain?.inLake(x, z)) return { height: h, normal, mu: 0.32, crr: 0.03, zone: 'LAKE WATER' };
 
     // 1. Check West 8 Parallel Multi-Friction Lanes (0.01 .. 10.00)
     for (const ln of this.frictionLanes) {

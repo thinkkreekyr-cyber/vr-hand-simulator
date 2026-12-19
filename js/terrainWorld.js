@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RollerCoaster } from './rollerCoaster.js';
 
 /**
  * Terrain & environment dressing for the Proving Grounds.
@@ -64,6 +65,12 @@ export class TerrainWorld {
       this._buildStuntStructures();
       this._buildTurbinesAndBalloons();
       this._buildCity();
+      this._buildLake();
+      if (this.coasterSite) {
+        // Track spans roughly x 0..140, z -365..60 around its origin: centre it on the site.
+        this.coaster = new RollerCoaster(this.scene, new THREE.Vector3(this.coasterSite.x - 70, 0, this.coasterSite.z + 150));
+        this.coasterSpawn = this.coaster.spawn;
+      }
       this._buildRanchFences();
     } catch (err) {
       console.warn('[Terrain] dressing failed, falling back to flat ground:', err);
@@ -254,6 +261,18 @@ export class TerrainWorld {
       this.city = { x: cs.x, z: cs.z, half: 210 };
       avoid.push({ x: cs.x, z: cs.z, r: 240 });
       blocked.push({ minX: cs.x - 240, maxX: cs.x + 240, minZ: cs.z - 240, maxZ: cs.z + 240 });
+    }
+    const ls = findSpot(250, avoid);
+    if (ls) {
+      this.lake = { x: ls.x, z: ls.z, rx: 230, rz: 170, depth: 7, shore: 40 };
+      avoid.push({ x: ls.x, z: ls.z, r: 250 });
+      blocked.push({ minX: ls.x - 250, maxX: ls.x + 250, minZ: ls.z - 250, maxZ: ls.z + 250 });
+    }
+    const cos = findSpot(245, avoid);
+    if (cos) {
+      this.coasterSite = { x: cos.x, z: cos.z };
+      avoid.push({ x: cos.x, z: cos.z, r: 245 });
+      blocked.push({ minX: cos.x - 245, maxX: cos.x + 245, minZ: cos.z - 245, maxZ: cos.z + 245 });
     }
     const rs = findSpot(150, avoid);
     if (rs) {
@@ -633,6 +652,54 @@ export class TerrainWorld {
     this.update(0);
   }
 
+  /** Lake bed height (negative inside the lake, 0 elsewhere). */
+  lakeBed(x, z) {
+    const L = this.lake; if (!L) return 0;
+    const e = Math.hypot((x - L.x) / L.rx, (z - L.z) / L.rz);
+    if (e >= 1) return 0;
+    const distIn = (1 - e) * Math.min(L.rx, L.rz);          // approx metres inside the shoreline
+    const k = Math.min(1, distIn / L.shore);
+    return -L.depth * k * k * (3 - 2 * k);
+  }
+  inLake(x, z) { const L = this.lake; return !!L && Math.hypot((x - L.x) / L.rx, (z - L.z) / L.rz) < 1; }
+
+  _buildLake() {
+    const L = this.lake; if (!L) return;
+    // Sandy lake bowl following the bed, plus a gently animated water surface.
+    const bowl = this._buildTerrainMesh(Math.max(L.rx, L.rz) * 2 + 40, 90, L.x, L.z, (x, z) => this.lakeBed(x, z) - 0.02);
+    bowl.material.vertexColors = false; bowl.material.map = null; bowl.material.color.set('#8d7a55');
+    bowl.material.polygonOffset = true; bowl.material.polygonOffsetFactor = -1; bowl.material.polygonOffsetUnits = -1;
+    // keep only the lake interior visible: push outside vertices under the grass
+    const pa = bowl.geometry.attributes.position;
+    for (let i = 0; i < pa.count; i++) if (!this.inLake(pa.getX(i), pa.getZ(i))) pa.setY(i, -2);
+    pa.needsUpdate = true; bowl.geometry.computeVertexNormals();
+    this.scene.add(bowl);
+    const wg = new THREE.CircleGeometry(1, 72); wg.rotateX(-Math.PI / 2); wg.scale(L.rx, 1, L.rz);
+    this.waterMat = new THREE.MeshStandardMaterial({ color: '#1e6f9f', roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.82 });
+    const water = new THREE.Mesh(wg, this.waterMat);
+    water.position.set(L.x, 0.05, L.z);
+    this.scene.add(water);
+    // Buoys and a jetty with a sign
+    const buoyMat = new THREE.MeshStandardMaterial({ color: '#f97316', roughness: 0.5 });
+    this.buoys = [];
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2, b = new THREE.Mesh(new THREE.SphereGeometry(0.8, 12, 8), buoyMat);
+      b.position.set(L.x + Math.cos(a) * L.rx * 0.6, 0.3, L.z + Math.sin(a) * L.rz * 0.6); this.scene.add(b); this.buoys.push(b);
+    }
+    const wood = new THREE.MeshStandardMaterial({ color: '#7c5a3a', roughness: 0.9 });
+    const jetty = new THREE.Mesh(new THREE.BoxGeometry(6, 0.4, 40), wood);
+    jetty.position.set(L.x, 0.35, L.z + L.rz - 12); this.scene.add(jetty);
+    this.lakeSpawn = { x: L.x, z: L.z + L.rz + 45, yaw: 0 };
+    // Ring course over the water
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI * 2 + 0.3;
+      const pos = new THREE.Vector3(L.x + Math.cos(a) * L.rx * 0.45, 3.5, L.z + Math.sin(a) * L.rz * 0.45);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(5, 0.35, 10, 32), new THREE.MeshBasicMaterial({ color: '#38bdf8' }));
+      ring.position.copy(pos); ring.rotation.y = -a; this.scene.add(ring);
+      this.facility.stuntRings.push({ name: `LAKE RING ${k + 1}`, pos, radius: 5, color: '#38bdf8', rotY: -a, mesh: ring, cooldown: 0, pulse: 0 });
+    }
+  }
+
   _windowTexture() {
     const c = document.createElement('canvas'); c.width = 64; c.height = 64;
     const x = c.getContext('2d');
@@ -753,6 +820,8 @@ export class TerrainWorld {
   /** Animate turbines and balloons, knock over fences you drive through (called every frame). */
   update(dt, carPos = null, carVel = null) {
     for (const b of this.beacons || []) b.visible = (performance.now() % 1400) < 700;
+    const tNow = performance.now() * 0.001;
+    (this.buoys || []).forEach((b, i) => { b.position.y = 0.3 + Math.sin(tNow * 1.6 + i) * 0.15; });
     if (carPos && this.fenceSegs && Math.abs(carPos.x - this.ranch.x) < this.ranch.half + 10 && Math.abs(carPos.z - this.ranch.z) < this.ranch.half + 10) {
       let moved = false;
       for (const s of this.fenceSegs) {
