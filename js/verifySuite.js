@@ -85,6 +85,12 @@ export async function runThreePassVerification(app) {
   const slashedWhileStowed = driving.triggerSwordSlash();
   const lockClicked = w.lockClickCount > lockBefore;
 
+  // Player presses E and Q (the only way to deploy blasters) and Shift+E for the right sword.
+  const autoDeployed = w.slots.rightBlaster.want || w.slots.leftBlaster.want || w.slots.rightSword.want;
+  w.toggleBlaster('right');
+  w.toggleBlaster('left');
+  w.toggleSword('right');
+
   // Step 0.18s (still DEPLOYING, < 0.45s) -> MUST STILL NOT fire or swing!
   for (let i = 0; i < 8; i++) {
     driving.stepDriving(0.018, lH, rH, { mode: 'keyboard', fireWeapon: true, throttle: 0, brake: 0, keyboardSteer: 0 });
@@ -105,6 +111,7 @@ export async function runThreePassVerification(app) {
   report.pass2.strictWeaponLockout =
     !firedWhileStowed &&
     !slashedWhileStowed &&
+    !autoDeployed &&
     lockClicked &&
     !firedWhileDeploying &&
     !slashedWhileDeploying &&

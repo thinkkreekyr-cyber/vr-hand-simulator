@@ -63,6 +63,8 @@ export class TerrainWorld {
       this._buildHighlandsFun();
       this._buildStuntStructures();
       this._buildTurbinesAndBalloons();
+      this._buildCity();
+      this._buildRanchFences();
     } catch (err) {
       console.warn('[Terrain] dressing failed, falling back to flat ground:', err);
       this.hills = [];
@@ -245,6 +247,18 @@ export class TerrainWorld {
       const start = new THREE.Vector2(ms.x, ms.z).addScaledVector(dir, -total / 2);
       this.megaRamp = { x: start.x, z: start.y, dir, side: new THREE.Vector2(-dir.y, dir.x), halfW: 11, runLen: 110, gap: 55, landLen: 90, H: 24, landH: 16 };
       blocked.push({ minX: ms.x - 200, maxX: ms.x + 200, minZ: ms.z - 200, maxZ: ms.z + 200 });
+    }
+
+    const cs = findSpot(240, avoid);
+    if (cs) {
+      this.city = { x: cs.x, z: cs.z, half: 210 };
+      avoid.push({ x: cs.x, z: cs.z, r: 240 });
+      blocked.push({ minX: cs.x - 240, maxX: cs.x + 240, minZ: cs.z - 240, maxZ: cs.z + 240 });
+    }
+    const rs = findSpot(150, avoid);
+    if (rs) {
+      this.ranch = { x: rs.x, z: rs.z, half: 120 };
+      blocked.push({ minX: rs.x - 150, maxX: rs.x + 150, minZ: rs.z - 150, maxZ: rs.z + 150 });
     }
 
     // 3. Scattered rolling hills across the rest of the open land.
@@ -560,6 +574,11 @@ export class TerrainWorld {
           idx.push(a + 1, a, b2 + 1, b2 + 1, a, b2);           // side 1
           idx.push(a + 2, a + 3, b2 + 2, b2 + 2, a + 3, b2 + 3); // side 2
         }
+        // End faces: the tall lip of the run-up and the front wall of the landing are solid,
+        // so they must be drawn too (otherwise they act like invisible walls).
+        const e0 = 0, e1 = segU * 4;
+        idx.push(e0, e0 + 1, e0 + 2, e0 + 2, e0 + 1, e0 + 3);
+        idx.push(e1, e1 + 2, e1 + 1, e1 + 1, e1 + 2, e1 + 3);
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
         const mesh = new THREE.Mesh(g, mat); mesh.material.side = THREE.DoubleSide; this.scene.add(mesh);
@@ -614,8 +633,144 @@ export class TerrainWorld {
     this.update(0);
   }
 
-  /** Animate turbines and balloons (called every frame by the facility). */
-  update(dt) {
+  _windowTexture() {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+    const x = c.getContext('2d');
+    x.fillStyle = '#1b2230'; x.fillRect(0, 0, 64, 64);
+    const rnd = mulberry32(5);
+    for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) {
+      const lit = rnd() < 0.55;
+      x.fillStyle = lit ? (rnd() < 0.5 ? '#fde68a' : '#bae6fd') : '#0f172a';
+      x.fillRect(k * 16 + 3, r * 16 + 4, 10, 9);
+    }
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
+  }
+
+  _buildCity() {
+    const c = this.city; if (!c) return;
+    const f = this.facility;
+    const winTex = this._windowTexture();
+    const rnd = mulberry32(314);
+    // Separate texture objects for colour and glow: some GPU drivers reject one texture bound to both.
+    const facade = new THREE.MeshStandardMaterial({ map: winTex, emissiveMap: winTex.clone(), emissive: '#ffffff', emissiveIntensity: 0.55, roughness: 0.6, metalness: 0.3 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: '#2a3140', roughness: 0.8 });
+    const asphalt = new THREE.MeshStandardMaterial({ color: '#23272f', roughness: 0.95 });
+    const neonCols = ['#f472b6', '#22d3ee', '#a3e635', '#fbbf24', '#c084fc'];
+    // Street grid base
+    const base = new THREE.Mesh(new THREE.PlaneGeometry(c.half * 2 + 30, c.half * 2 + 30).rotateX(-Math.PI / 2), asphalt);
+    base.position.set(c.x, 0.03, c.z); this.scene.add(base);
+    const lineMat = new THREE.MeshBasicMaterial({ color: '#e2e8f0' });
+    const blockSize = 70, street = 24, n = 5;
+    const start = -((n * blockSize + (n - 1) * street) / 2);
+    for (let i = 0; i < n - 1; i++) {
+      const o = start + (i + 1) * blockSize + i * street + street / 2;
+      for (const vert of [true, false]) {
+        const line = new THREE.Mesh(new THREE.PlaneGeometry(vert ? 0.35 : c.half * 2, vert ? c.half * 2 : 0.35).rotateX(-Math.PI / 2), lineMat);
+        line.position.set(c.x + (vert ? o : 0), 0.05, c.z + (vert ? 0 : o)); this.scene.add(line);
+      }
+    }
+    // Buildings: each lot in the grid gets a tower (centre plaza left open for stunts).
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      if (i === 2 && j === 2) continue; // central plaza
+      const cx = c.x + start + i * (blockSize + street) + blockSize / 2;
+      const cz = c.z + start + j * (blockSize + street) + blockSize / 2;
+      const w = 34 + rnd() * 26, d = 34 + rnd() * 26;
+      const centreBoost = 1.6 - Math.hypot(i - 2, j - 2) * 0.28;
+      const h = (18 + rnd() * 50) * centreBoost;
+      const g = new THREE.BoxGeometry(w, h, d);
+      const uv = g.attributes.uv; // tile windows by real size (one 4x4 window tile = 12 m)
+      const nrm = g.attributes.normal;
+      for (let k = 0; k < uv.count; k++) {
+        const ax = Math.abs(nrm.getX(k)) > 0.5 ? d : w;
+        if (Math.abs(nrm.getY(k)) > 0.5) uv.setXY(k, 0, 0); else uv.setXY(k, uv.getX(k) * ax / 12, uv.getY(k) * h / 12);
+      }
+      const b = new THREE.Mesh(g, [facade, facade, roofMat, roofMat, facade, facade]);
+      b.position.set(cx, h / 2, cz); this.scene.add(b);
+      f.staticBlocks.push({ cx, cz, hx: w / 2, hz: d / 2, h });
+      // Neon trim band and a rooftop beacon on the taller towers
+      const neon = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 0.6, d + 0.6), new THREE.MeshBasicMaterial({ color: neonCols[(i + j) % neonCols.length] }));
+      neon.position.set(cx, Math.min(h - 2, 9), cz); this.scene.add(neon);
+      if (h > 55) {
+        const beacon = new THREE.Mesh(new THREE.SphereGeometry(1.2, 10, 8), new THREE.MeshBasicMaterial({ color: '#ef4444' }));
+        beacon.position.set(cx, h + 3, cz); this.scene.add(beacon);
+        (this.beacons ||= []).push(beacon);
+      }
+    }
+    // Rooftop sky-rings hopping between the tallest towers for the jet.
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI * 2 + 0.6;
+      const pos = new THREE.Vector3(c.x + Math.cos(a) * 95, 92, c.z + Math.sin(a) * 95);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(12, 0.7, 12, 40), new THREE.MeshBasicMaterial({ color: '#22d3ee' }));
+      ring.position.copy(pos); ring.rotation.y = -a; this.scene.add(ring);
+      f.stuntRings.push({ name: `NEON HEIGHTS SKY RING ${k + 1}`, pos, radius: 12, color: '#22d3ee', rotY: -a, mesh: ring, cooldown: 0, pulse: 0 });
+    }
+    // Spawn on the first north-south avenue, just south of town, facing up the street.
+    this.citySpawn = { x: c.x + start + blockSize + street / 2, z: c.z + c.half + 35, yaw: 0 };
+  }
+
+  _buildRanchFences() {
+    const r = this.ranch; if (!r) return;
+    const wood = new THREE.MeshStandardMaterial({ color: '#8a6a45', roughness: 0.95 });
+    const postGeo = new THREE.BoxGeometry(0.22, 1.5, 0.22);
+    const railGeo = new THREE.BoxGeometry(0.1, 0.16, 3.0);
+    this.fenceSegs = [];
+    const addLine = (x0, z0, x1, z1) => {
+      const len = Math.hypot(x1 - x0, z1 - z0), n = Math.floor(len / 3);
+      const ang = Math.atan2(x1 - x0, z1 - z0);
+      for (let i = 0; i < n; i++) {
+        const t = (i + 0.5) / n;
+        this.fenceSegs.push({ x: x0 + (x1 - x0) * t, z: z0 + (z1 - z0) * t, ang, fall: 0, fallen: false, dir: 1, timer: 0 });
+      }
+    };
+    // Paddock with a gate gap on each side, plus a hay-bale jump line in the middle.
+    const h = r.half;
+    for (const [ax, az, bx, bz] of [[-h, -h, -12, -h], [12, -h, h, -h], [h, -h, h, -12], [h, 12, h, h], [h, h, 12, h], [-12, h, -h, h], [-h, h, -h, 12], [-h, -12, -h, -h]]) addLine(r.x + ax, r.z + az, r.x + bx, r.z + bz);
+    for (let k = -2; k <= 2; k++) addLine(r.x - 40 + k * 18, r.z - 20, r.x - 40 + k * 18, r.z + 20);
+    // One instanced mesh for all posts and one for all rails: ~2 draw calls for the whole paddock.
+    const n = this.fenceSegs.length;
+    this.fencePosts = new THREE.InstancedMesh(postGeo, wood, n);
+    this.fenceRails = new THREE.InstancedMesh(railGeo, wood, n * 2);
+    this.scene.add(this.fencePosts, this.fenceRails);
+    this._fenceTmp = { g: new THREE.Object3D(), c: new THREE.Object3D() };
+    this.fenceSegs.forEach((sg, i) => this._placeFence(sg, i));
+    const hay = new THREE.MeshStandardMaterial({ color: '#d6b34c', roughness: 1 });
+    for (let k = 0; k < 6; k++) {
+      const bale = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 1.6, 16), hay);
+      bale.rotation.z = Math.PI / 2; bale.position.set(r.x + 40, 0.9, r.z - 40 + k * 16); this.scene.add(bale);
+    }
+    this.ranchSpawn = { x: r.x, z: r.z + h + 40, yaw: 0 };
+  }
+
+  _placeFence(sg, i) {
+    const { g, c } = this._fenceTmp;
+    g.position.set(sg.x, 0, sg.z); g.rotation.set(0, sg.ang, 0); g.rotateZ(sg.dir * sg.fall * 1.45); g.updateMatrix();
+    const put = (mesh, idx, x, y, z) => { c.position.set(x, y, z); c.updateMatrix(); c.matrix.premultiply(g.matrix); mesh.setMatrixAt(idx, c.matrix); };
+    put(this.fencePosts, i, 0, 0.75, -1.5);
+    put(this.fenceRails, i * 2, 0, 0.55, 0);
+    put(this.fenceRails, i * 2 + 1, 0, 1.1, 0);
+  }
+
+  /** Animate turbines and balloons, knock over fences you drive through (called every frame). */
+  update(dt, carPos = null, carVel = null) {
+    for (const b of this.beacons || []) b.visible = (performance.now() % 1400) < 700;
+    if (carPos && this.fenceSegs && Math.abs(carPos.x - this.ranch.x) < this.ranch.half + 10 && Math.abs(carPos.z - this.ranch.z) < this.ranch.half + 10) {
+      let moved = false;
+      for (const s of this.fenceSegs) {
+        if (!s.fallen && Math.abs(carPos.x - s.x) < 2.6 && Math.abs(carPos.z - s.z) < 2.6 && carPos.y < 3) {
+          s.fallen = true;
+          const side = carVel ? Math.sign((carVel.x * Math.cos(s.ang) - carVel.z * Math.sin(s.ang)) || 1) : 1;
+          s.dir = side; s.timer = 12; s.idx ??= this.fenceSegs.indexOf(s);
+        }
+        if (s.fallen) {
+          s.fall = Math.min(1, s.fall + dt * 3);
+          s.timer -= dt;
+          if (s.timer <= 0) { s.fall = Math.max(0, s.fall - dt * 2); if (s.fall === 0) s.fallen = false; } // fence rebuilds itself
+          this._placeFence(s, s.idx ?? this.fenceSegs.indexOf(s));
+          moved = true;
+        }
+      }
+      if (moved) { this.fencePosts.instanceMatrix.needsUpdate = true; this.fenceRails.instanceMatrix.needsUpdate = true; }
+    }
     for (const r of this.turbines || []) r.rotation.z += dt * 1.1;
     for (const b of this.balloons || []) {
       b.a += dt * b.w;

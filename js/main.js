@@ -811,7 +811,7 @@ function handleGlobalAction(action, payload) {
       const dep = envManager.driving.toggleWeapons();
       syncWeaponsUi(dep);
       showWorldToast(
-        dep ? 'WEAPONS DEPLOYED (0.4s) · L-CLICK/ENTER FIRE · MECHA R-CLICK/E SWORD' : 'WEAPONS STOWED FLUSH INTO CHASSIS',
+        'ALL WEAPONS STOWED · DEPLOY WITH E / Q (BLASTERS) OR SHIFT+E / SHIFT+Q (BLADES)',
         dep ? '#38bdf8' : '#94a3b8'
       );
     }
@@ -947,7 +947,7 @@ function syncWeaponsUi(deployed) {
   const s = w?.slots;
   btnWeaponsToggle.textContent = deployed ? 'Arms: ON' : 'Arms: OFF';
   btnWeaponsToggle.classList.toggle('active-chip', deployed);
-  btnPanelWeapons.textContent = deployed ? 'Stow All (F)' : 'All Arms (F)';
+  btnPanelWeapons.textContent = 'Stow All (F)';
   if (s) {
     if (btnBlasterL) btnBlasterL.classList.toggle('active', s.leftBlaster.state === 'DEPLOYED' || s.leftBlaster.state === 'DEPLOYING');
     if (btnBlasterR) btnBlasterR.classList.toggle('active', s.rightBlaster.state === 'DEPLOYED' || s.rightBlaster.state === 'DEPLOYING');

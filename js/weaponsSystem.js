@@ -109,14 +109,10 @@ export class WeaponsSystem {
   }
 
   toggleDeployed() {
-    const next = !this.deployed;
-    this.slots.rightBlaster.want = next;
-    this.slots.leftBlaster.want = next;
-    if (!next) {
-      this.slots.rightSword.want = false;
-      this.slots.leftSword.want = false;
-    }
-    return next;
+    // F / "Stow All": puts every weapon away. Deploying is only ever E / Q (blasters)
+    // and Shift+E / Shift+Q (swords), one arm at a time.
+    for (const k of Object.keys(this.slots)) this.slots[k].want = false;
+    return false;
   }
 
   setDeployed(val) {
@@ -267,7 +263,54 @@ export class WeaponsSystem {
       foldHinge.add(housingPanel, hilt, guard, emitter, bladePivot);
       const swordRig = { swordMount, foldHinge, bladePivot, bladeLight };
 
-      this.mechaWeapons[side] = { dorsalFlapPivot, blasterBarrelGroup, muzzle, swordRig, sx };
+      // --- Arm-cannon transformation parts (own design): telescoping sleeves, rotor drum, charge rings ---
+      const sleeves = [];
+      for (let i = 0; i < 3; i++) {
+        const sl = new THREE.Mesh(new THREE.CylinderGeometry(0.075 - i * 0.012, 0.085 - i * 0.012, 0.22, 24, 1, true), chromeMat);
+        sl.position.set(0, -0.36, 0);
+        blasterBarrelGroup.add(sl);
+        sleeves.push(sl);
+      }
+      const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.16, 6), gunMetal);
+      drum.position.set(0, -0.22, 0);
+      blasterBarrelGroup.add(drum);
+      const chargeMat = new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0 });
+      const chargeRings = [];
+      for (let i = 0; i < 3; i++) {
+        const cr = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.012, 6, 20), chargeMat);
+        cr.rotation.x = Math.PI / 2;
+        cr.position.set(0, -0.5 - i * 0.1, 0);
+        blasterBarrelGroup.add(cr);
+        chargeRings.push(cr);
+      }
+      const flash = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8), new THREE.MeshBasicMaterial({ color: '#e0f2fe', transparent: true, opacity: 0 }));
+      flash.position.copy(muzzle.position);
+      blasterBarrelGroup.add(flash);
+
+      // --- Segmented energy blade: three sections ignite one after another ---
+      coreBlade.visible = false;
+      edgeBlade.visible = false;
+      const segs = [];
+      const segMatCore = new THREE.MeshBasicMaterial({ color: '#7dd3fc', transparent: true, opacity: 0.95 });
+      const segMatEdge = new THREE.MeshBasicMaterial({ color: '#f43f5e', transparent: true, opacity: 0.85 });
+      for (let i = 0; i < 3; i++) {
+        const g = new THREE.Group();
+        g.position.set(0, -i * 0.74, 0);
+        const c = new THREE.Mesh(smoothBox(0.1, 0.74, 0.24), segMatCore);
+        c.position.y = -0.37;
+        const e = new THREE.Mesh(smoothBox(0.15, 0.76, 0.06), segMatEdge);
+        e.position.set(0, -0.37, -0.07);
+        g.add(c, e);
+        bladePivot.add(g);
+        segs.push(g);
+      }
+      const bladeGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.08, 2.3, 12, 1, true),
+        new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+      bladeGlow.position.y = -1.15;
+      bladePivot.add(bladeGlow);
+      Object.assign(swordRig, { segs, segMatCore, bladeGlow, bladeTip });
+
+      this.mechaWeapons[side] = { dorsalFlapPivot, blasterBarrelGroup, muzzle, swordRig, sx, sleeves, drum, chargeMat, chargeRings, flash, hand: mechaArms[side].handGroup, recoil: 0 };
     }
 
     this.slashTrailMesh = new THREE.Mesh(
@@ -288,10 +331,7 @@ export class WeaponsSystem {
     const rReady = this.slots.rightSword.state === 'DEPLOYED';
     const lReady = this.slots.leftSword.state === 'DEPLOYED';
     if (!rReady && !lReady) {
-      this.lockClickCount += 1;
-      if (!this.slots.rightSword.want && !this.slots.leftSword.want) {
-        this.slots.rightSword.want = true;
-      }
+      this.lockClickCount += 1; // swords deploy only with Shift+E / Shift+Q
       return false;
     }
     if (this.slashTimer > 0.08) return false;
@@ -307,11 +347,11 @@ export class WeaponsSystem {
   update(dt, { activeForm, firing = false, physics, mechaArms, bossArena, onScore }) {
     // STRICT DEPLOYED-ONLY LASER LOCKOUT:
     // If player presses fire while both blasters are stowed, trigger 0.45s auto-deploy & record lock click — NEVER fire until DEPLOYED!
-    if (firing && !this.slots.rightBlaster.want && !this.slots.leftBlaster.want) {
+    // Blasters deploy ONLY with E (right) / Q (left). Firing while stowed just clicks the lock.
+    if (firing && !this.slots.rightBlaster.want && !this.slots.leftBlaster.want && !this._lockHeld) {
       this.lockClickCount += 1;
-      this.slots.rightBlaster.want = true;
-      this.slots.leftBlaster.want = true;
     }
+    this._lockHeld = Boolean(firing);
     if (activeForm !== 'mecha') {
       this.slots.rightSword.want = false;
       this.slots.leftSword.want = false;
@@ -359,11 +399,42 @@ export class WeaponsSystem {
         mw.blasterBarrelGroup.position.y = THREE.MathUtils.lerp(0.18, -0.36, bEase);
         mw.blasterBarrelGroup.visible = activeForm === 'mecha' && bEase > 0.02;
 
+        // Arm-cannon transformation: hand folds away -> sleeves telescope out -> drum spins up -> charge rings light.
+        const ph = (a, b) => THREE.MathUtils.smoothstep(bEase, a, b);
+        const handAway = ph(0.0, 0.35);
+        if (mw.hand) {
+          mw.hand.rotation.x = handAway * 1.6;
+          mw.hand.scale.setScalar(1 - 0.75 * handAway);
+          mw.hand.visible = handAway < 0.98;
+        }
+        mw.sleeves.forEach((sl, i) => { sl.position.y = -0.36 - ph(0.3 + i * 0.15, 0.55 + i * 0.15) * (0.14 + i * 0.13); });
+        mw.drum.rotation.y += dt * (2 + 24 * ph(0.6, 1.0)) * (firing ? 2.2 : 1);
+        const heatK = this.heat / 100;
+        mw.chargeMat.opacity = ph(0.75, 1.0) * (0.55 + 0.45 * Math.sin(performance.now() * 0.012));
+        mw.chargeMat.color.setRGB(0.22 + heatK * 0.76, 0.74 - heatK * 0.5, 0.97 - heatK * 0.8);
+        mw.chargeRings.forEach((cr, i) => cr.scale.setScalar(1 + 0.15 * Math.sin(performance.now() * 0.02 + i)));
+        // Recoil kick and muzzle flash on each shot.
+        mw.recoil = Math.max(0, mw.recoil - dt * 9);
+        mw.blasterBarrelGroup.position.y = THREE.MathUtils.lerp(0.18, -0.36, bEase) + mw.recoil * 0.12;
+        mw.flash.material.opacity = mw.recoil > 0.6 ? (mw.recoil - 0.6) * 2.2 : 0;
+        mw.flash.scale.setScalar(0.6 + mw.recoil * 1.2);
+
+        // Energy blade: hilt flips out, then three blade sections ignite in sequence with a glow sheath.
         mw.swordRig.foldHinge.rotation.x = (1 - sEase) * Math.PI;
         const bladeExtend = THREE.MathUtils.clamp((sEase - 0.35) / 0.65, 0, 1);
-        mw.swordRig.bladePivot.scale.set(1, Math.max(0.001, bladeExtend), 1);
+        mw.swordRig.bladePivot.scale.set(1, 1, 1);
+        mw.swordRig.segs.forEach((g, i) => {
+          const k = THREE.MathUtils.clamp(bladeExtend * 3 - i, 0, 1);
+          g.scale.set(1, Math.max(0.001, k), 1);
+          g.visible = k > 0.01;
+        });
+        mw.swordRig.bladeTip.visible = bladeExtend > 0.97;
+        const hum = 0.85 + 0.15 * Math.sin(performance.now() * 0.03 + mw.sx);
+        mw.swordRig.segMatCore.opacity = 0.9 * hum;
+        mw.swordRig.bladeGlow.material.opacity = bladeExtend * 0.28 * hum * (this.slashTimer > 0 ? 1.8 : 1);
+        mw.swordRig.bladeGlow.scale.set(1, Math.max(0.001, bladeExtend), 1);
         mw.swordRig.bladePivot.visible = activeForm === 'mecha' && bladeExtend > 0.02;
-        mw.swordRig.bladeLight.intensity = activeForm === 'mecha' ? bladeExtend * 3.2 : 0;
+        mw.swordRig.bladeLight.intensity = activeForm === 'mecha' ? bladeExtend * 3.2 * hum : 0;
       }
     }
 
@@ -453,6 +524,10 @@ export class WeaponsSystem {
       this.fireCooldown = this.fireInterval;
       this.heat = Math.min(100, this.heat + 3.0);
       this.muzzleFlashTimer = 0.06;
+      for (const sd of ['left', 'right']) {
+        const mwS = this.mechaWeapons[sd];
+        if (mwS && this.slots[sd === 'left' ? 'leftBlaster' : 'rightBlaster'].state === 'DEPLOYED') mwS.recoil = 1;
+      }
       this.telemetry.shotsFired += 1;
 
       const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(physics.quaternion).normalize();

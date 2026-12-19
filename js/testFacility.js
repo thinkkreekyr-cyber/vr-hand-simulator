@@ -449,6 +449,8 @@ export class TestFacility {
     }
     if (this.terrain.bowlSpawn) DISTRICT_SPAWNS.bowl = { label: 'Stunt Bowl', ...this.terrain.bowlSpawn };
     if (this.terrain.megaSpawn) DISTRICT_SPAWNS.megaramp = { label: 'Mega Ramp', ...this.terrain.megaSpawn };
+    if (this.terrain.citySpawn) DISTRICT_SPAWNS.city = { label: 'Neon Heights City', ...this.terrain.citySpawn };
+    if (this.terrain.ranchSpawn) DISTRICT_SPAWNS.ranch = { label: 'Ranch Paddock', ...this.terrain.ranchSpawn };
   }
 
   // === ANALYTICAL TERRAIN & MULTI-LEVEL DECK EVALUATORS ===
@@ -814,6 +816,9 @@ export class TestFacility {
     const dy = py - cy;
     const dz = pz - cz;
     const radial = Math.hypot(dy, dz);
+    // Only points actually near the loop ring count. Without this, the loop's side rails
+    // extended as invisible walls across the whole map for anything above 0.85 m.
+    if (radial > lp.radius + 6) return null;
 
     let theta = Math.atan2(-dz, -dy);
     if (theta < 0) theta += Math.PI * 2;
@@ -1302,7 +1307,7 @@ export class TestFacility {
   // === INTERACTIVE LANDMARKS: SPEED-TRAP RADARS, LAP TIMER & ANIMATED FLAGS ===
 
   updateLandmarks(dt, carPos, carVel, forwardSpeedMps) {
-    this.terrain?.update(dt);
+    this.terrain?.update(dt, carPos, carVel);
     const mph = Math.round(Math.abs(forwardSpeedMps * 2.23694));
     const kmh = Math.round(Math.abs(forwardSpeedMps * 3.6));
     let triggeredTrap = null;
@@ -2259,8 +2264,8 @@ export class TestFacility {
         this._addSupportColumn(ov.cx + px, ov.cz + pz, ov.deckY - 0.3, 0.85, Math.abs(px) === 24);
       }
     }
-    this._buildHeightPatch(ov.cx + ov.bridgeHalfX, ov.cx + ov.bridgeHalfX + ov.rampLen, ov.cz - ov.bridgeHalfZ, ov.cz + ov.bridgeHalfZ, 24, 6, '#2b3342', '#38bdf8');
-    this._buildHeightPatch(ov.cx - ov.bridgeHalfX - ov.rampLen, ov.cx - ov.bridgeHalfX, ov.cz - ov.bridgeHalfZ, ov.cz + ov.bridgeHalfZ, 24, 6, '#2b3342', '#38bdf8');
+    this._buildHeightPatch(ov.cx + ov.bridgeHalfX, ov.cx + ov.bridgeHalfX + ov.rampLen, ov.cz - ov.bridgeHalfZ - 4, ov.cz + ov.bridgeHalfZ + 4, 24, 8, '#2b3342', '#38bdf8');
+    this._buildHeightPatch(ov.cx - ov.bridgeHalfX - ov.rampLen, ov.cx - ov.bridgeHalfX, ov.cz - ov.bridgeHalfZ - 4, ov.cz + ov.bridgeHalfZ + 4, 24, 8, '#2b3342', '#38bdf8');
     for (const sgn of [-1, 1]) {
       for (let d = 18; d <= ov.rampLen - 14; d += 24) {
         const rx = ov.cx + sgn * (ov.bridgeHalfX + d);

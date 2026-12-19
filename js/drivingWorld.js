@@ -172,6 +172,56 @@ export class DrivingWorld {
     // to float a grey slab over the hood. Skipping it also saves a model download and GPU memory.
   }
 
+  /** Transformation effect (own design): a scanning energy ring sweeps up the body and sparks spray off. */
+  _startTransformFx(nextForm) {
+    if (!this._tfx) {
+      const ringMat = new THREE.MeshBasicMaterial({ color: '#7dd3fc', transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.06, 8, 48), ringMat);
+      ring.rotation.x = Math.PI / 2;
+      const shock = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.1, 48), ringMat.clone());
+      shock.rotation.x = -Math.PI / 2;
+      const N = 90, pos = new Float32Array(N * 3);
+      const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const sparks = new THREE.Points(sg, new THREE.PointsMaterial({ color: '#fde68a', size: 0.12, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+      const g = new THREE.Group(); g.add(ring, shock, sparks); this.scene.add(g);
+      this._tfx = { g, ring, shock, sparks, vel: new Float32Array(N * 3), t: 1 };
+    }
+    const fx = this._tfx; fx.t = 0;
+    fx.color = nextForm === 'jet' ? '#7dd3fc' : nextForm === 'mecha' ? '#f59e0b' : '#a3e635';
+    fx.ring.material.color.set(fx.color); fx.shock.material.color.set(fx.color);
+    const p = fx.sparks.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const a = Math.random() * Math.PI * 2, r = 0.8 + Math.random() * 1.2;
+      p.setXYZ(i, Math.cos(a) * r, 0.3 + Math.random() * 1.6, Math.sin(a) * r);
+      fx.vel[i * 3] = Math.cos(a) * (2 + Math.random() * 4); fx.vel[i * 3 + 1] = 2 + Math.random() * 5; fx.vel[i * 3 + 2] = Math.sin(a) * (2 + Math.random() * 4);
+    }
+    p.needsUpdate = true;
+  }
+
+  _updateTransformFx(dt) {
+    const fx = this._tfx;
+    if (!fx) return;
+    fx.t += dt;
+    const k = fx.t / 1.1;
+    fx.g.visible = k < 1;
+    if (k >= 1) return;
+    fx.g.position.copy(this.physics.position);
+    const top = this.form === 'mecha' ? 4.6 : 1.8;
+    fx.ring.position.y = -0.4 + top * Math.min(1, k * 1.4);
+    fx.ring.scale.setScalar(1 - 0.25 * Math.sin(k * Math.PI));
+    fx.ring.material.opacity = Math.sin(Math.min(1, k * 1.4) * Math.PI) * 0.9;
+    fx.shock.position.y = -0.35;
+    fx.shock.scale.setScalar(1 + k * 9);
+    fx.shock.material.opacity = (1 - k) * 0.6;
+    const p = fx.sparks.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      fx.vel[i * 3 + 1] -= 9.81 * dt;
+      p.setXYZ(i, p.getX(i) + fx.vel[i * 3] * dt, p.getY(i) + fx.vel[i * 3 + 1] * dt, p.getZ(i) + fx.vel[i * 3 + 2] * dt);
+    }
+    p.needsUpdate = true;
+    fx.sparks.material.opacity = 1 - k;
+  }
+
   _ensureKits() {
     if (this.kits) return;
     this.kits = buildModelKits(THREE, sculptBox, { paint: this.bodyPaintMat, trim: this.trimMat, chrome: this.chromeMat, glass: this.glassMat });
@@ -276,6 +326,7 @@ export class DrivingWorld {
     this.prevForm = this.form;
     this.form = nextForm;
     this.transformT = 0.0;
+    this._startTransformFx(nextForm);
 
     if (nextForm === 'jet') {
       this.flight.enterFromVehicle();
@@ -1093,6 +1144,16 @@ export class DrivingWorld {
     reactorCore.rotation.x = Math.PI / 2;
     reactorCore.position.set(0, 0.96, -0.56);
     this.mechaTorso.add(chestArmor, reactorCore);
+    // Endoskeleton under the armour: stays put when the chest plating is blown off.
+    const frameMat = new THREE.MeshStandardMaterial({ color: '#2b3340', roughness: 0.5, metalness: 0.8 });
+    const spine = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 1.25, 16), frameMat);
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.5, 12), frameMat);
+    collar.rotation.z = Math.PI / 2;
+    collar.position.y = 0.5;
+    const ribs = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.05, 8, 24, Math.PI), frameMat);
+    ribs.position.y = 0.05;
+    this.mechaTorso.add(spine, collar, ribs);
+    this.partsSystem.registerPart('mechaChest', chestArmor, this.mechaTorso, { plane: 'front', form: 'mecha', thresholdDv: 9 });
 
     // Top Plane: Head Sensor Helmet + Glowing Visor
     this.mechaHeadPivot = new THREE.Group();
@@ -1113,6 +1174,7 @@ export class DrivingWorld {
     const jetPack = new THREE.Mesh(sculptBox(1.22, 1.05, 0.52, { key: 'jetPack', radius: 0.7, bottomTaper: 0.15, crown: 0.05 }), trim);
     jetPack.position.set(0, 0.92, 0.68);
     this.mechaTorso.add(jetPack);
+    this.partsSystem.registerPart('mechaJetPack', jetPack, this.mechaTorso, { plane: 'rear', form: 'mecha' });
     for (const sx of [-0.38, 0.38]) {
       const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.45, 28), chrome);
       pod.position.set(sx, 0.55, 0.84);
@@ -1123,6 +1185,7 @@ export class DrivingWorld {
       flame.visible = false;
       pod.add(flame);
       this.mechaTorso.add(pod);
+      this.partsSystem.registerPart(`mechaPod${sx < 0 ? 'L' : 'R'}`, pod, this.mechaTorso, { plane: 'rear', form: 'mecha' });
       this.mechaThrusterCones.push(flame);
     }
 
@@ -1144,6 +1207,7 @@ export class DrivingWorld {
       const upperArm = new THREE.Mesh(sculptBox(0.36, 0.95, 0.38, { key: 'upperArm', radius: 0.8, bottomTaper: 0.15 }), trim);
       upperArm.position.set(sx * 0.12, -0.48, 0);
       shoulderPivot.add(upperArm);
+      this.partsSystem.registerPart(`mechaUpperArm${tag}`, upperArm, shoulderPivot, { plane: side, form: 'mecha' });
 
       const elbowPivot = new THREE.Group();
       elbowPivot.position.set(sx * 0.12, -0.96, 0);
@@ -1152,6 +1216,7 @@ export class DrivingWorld {
       const forearmCore = new THREE.Mesh(sculptBox(0.34, 0.88, 0.36, { key: 'forearmCore', radius: 0.8, bottomTaper: -0.12 }), chrome);
       forearmCore.position.set(0, -0.44, 0);
       elbowPivot.add(forearmCore);
+      this.partsSystem.registerPart(`mechaForearm${tag}`, forearmCore, elbowPivot, { plane: side, form: 'mecha', thresholdDv: 9 });
 
       // Destructible Forearm Armor Plate (Left/Right Plane)
       const armPlate = new THREE.Mesh(sculptBox(0.14, 0.78, 0.44, { key: 'armPlate', radius: 0.9, bulgeX: 0.05, side: sx }), paint);
@@ -1175,8 +1240,9 @@ export class DrivingWorld {
       thumb.rotation.z = sx * 0.45;
       handGroup.add(thumb);
       elbowPivot.add(handGroup);
+      this.partsSystem.registerPart(`mechaHand${tag}`, handGroup, elbowPivot, { plane: side, form: 'mecha', thresholdDv: 10 });
 
-      this.mechaArms[side] = { shoulderPivot, elbowPivot };
+      this.mechaArms[side] = { shoulderPivot, elbowPivot, handGroup };
     }
 
     // Articulated Left & Right Hydraulic IK Legs (Thigh -> Knee -> Shin -> Calf Thruster -> Ankle -> Foot)
@@ -1192,6 +1258,8 @@ export class DrivingWorld {
       const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, this.mecha.thighLen * 0.85, 28), chrome);
       piston.position.set(0, -this.mecha.thighLen * 0.5, -0.28);
       hipPivot.add(thigh, piston);
+      const legSide = sx < 0 ? 'left' : 'right', legTag = sx < 0 ? 'L' : 'R';
+      this.partsSystem.registerPart(`mechaThigh${legTag}`, thigh, hipPivot, { plane: legSide, form: 'mecha' });
 
       const kneePivot = new THREE.Group();
       kneePivot.position.set(0, -this.mecha.thighLen, 0);
@@ -1206,7 +1274,12 @@ export class DrivingWorld {
       calfFlame.rotation.x = Math.PI + 0.25;
       calfFlame.visible = false;
       this.mechaThrusterCones.push(calfFlame);
-      kneePivot.add(kneeCap, shin, calfFlame);
+      // Shin endoskeleton strut (the leg frame never comes off, only the armour).
+      const shinStrut = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.1, this.mecha.shinLen * 0.9, 16), chrome);
+      shinStrut.position.copy(shin.position);
+      kneePivot.add(kneeCap, shin, calfFlame, shinStrut);
+      this.partsSystem.registerPart(`mechaKnee${legTag}`, kneeCap, kneePivot, { plane: 'front', form: 'mecha' });
+      this.partsSystem.registerPart(`mechaShin${legTag}`, shin, kneePivot, { plane: legSide, form: 'mecha' });
 
       const anklePivot = new THREE.Group();
       anklePivot.position.set(0, -this.mecha.shinLen, 0);
@@ -1820,6 +1893,7 @@ export class DrivingWorld {
     }
 
     this.partsSystem.update(clampedDt);
+    this._updateTransformFx(clampedDt);
     this._updateCockpitButtons(clampedDt, leftHand, rightHand, false, false);
     this.facility.updateCones(clampedDt, this.physics.position, this.physics.velocity);
     const landmarkEv = this.facility.updateLandmarks(clampedDt, this.physics.position, this.physics.velocity, this.physics.forwardSpeedMps);
