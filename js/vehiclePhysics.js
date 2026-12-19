@@ -433,7 +433,8 @@ export class VehiclePhysics {
     const fwd = this.forwardSpeedMps;
     if (brake > 0.15 && fwd < 0.5 && throttle < 0.05) {
       this.gearIndex = 0;
-    } else if (throttle > 0.05 && this.gearIndex === 0 && fwd > -0.6) {
+    } else if (throttle > 0.05 && this.gearIndex === 0) {
+      // W while rolling backwards now drives forward (slows the car) instead of accelerating in reverse.
       this.gearIndex = 2;
     } else if (this.gearIndex >= 2) {
       const avgOmega =
@@ -716,7 +717,7 @@ export class VehiclePhysics {
         fy = -Math.sign(vr) * Math.min(Math.abs(fy), maxLateralStopForce);
       }
 
-      if (Math.abs(vx) < 0.35 && Math.abs(vr) < 0.35 && throttle < 0.02 && (brake > 0.05 || handbrake || isParked)) {
+      if (Math.abs(vx) < 0.35 && Math.abs(vr) < 0.35 && throttle < 0.02 && ((brake > 0.05 && !autoReversing) || handbrake || isParked)) {
         const stopGain = Math.min(2600 * (this.mass / BASE_MASS_KG), (this.mass * 0.22) / dt);
         fx = THREE.MathUtils.clamp(-vx * stopGain, -fMaxX, fMaxX);
         fy = THREE.MathUtils.clamp(-vr * stopGain, -fMaxY, fMaxY);
@@ -731,7 +732,7 @@ export class VehiclePhysics {
       if (tBrake > 0 && Math.abs(tDrive) < 10 && Math.sign(nextOmega) !== Math.sign(w.omega) && Math.abs(w.omega) < 4) {
         w.omega = 0;
       } else {
-        w.omega = THREE.MathUtils.clamp(nextOmega, -120, 320);
+        w.omega = THREE.MathUtils.clamp(nextOmega, (this.gearIndex === 0 && tDrive < 0) ? Math.min(-42, w.omega) : -120, 320); // reverse tops out near 32 mph
       }
       w.spinAngle += w.omega * dt;
 
@@ -803,6 +804,31 @@ export class VehiclePhysics {
 
     const upNow = new THREE.Vector3(0, 1, 0).applyQuaternion(this.quaternion);
     this.isFlipped = !this.onLoop && upNow.y < 0.35;
+
+    // Beached assist: chassis hung on a deck edge / kerb with some wheels dangling and no traction.
+    // A real car would tip off; nudge it toward the dangling side so the player is never pinned.
+    const nGround = this.wheels.reduce((n, w) => n + (w.grounded && !w.detached ? 1 : 0), 0);
+    const tryingToMove = throttle > 0.1 || brake > 0.1;
+    if (!this.isFlipped && !this.onLoop && nGround > 0 && nGround < 4 && tryingToMove && this.speedMps < 1.2) {
+      this._beachedT = Math.min(3, (this._beachedT || 0) + dt);
+    } else {
+      this._beachedT = Math.max(0, (this._beachedT || 0) - (this.speedMps > 3 ? 4 : 0.5) * dt);
+    }
+    if (this._beachedT > 0.9) {
+      let lx = 0, lz = 0;
+      for (const w of this.wheels) {
+        if (w.grounded && !w.detached) continue;
+        lx += (w.id && w.id[1] === 'L') ? -this.halfW : this.halfW;
+        lz += w.isFront ? -this.Lf : this.Lr;
+      }
+      const dir = new THREE.Vector3(lx, 0, lz).applyQuaternion(this.quaternion);
+      dir.y = 0;
+      if (dir.lengthSq() > 1e-4) {
+        dir.normalize();
+        this.velocity.addScaledVector(dir, 7.0 * dt);
+        this.velocity.y -= 2.0 * dt;
+      }
+    }
 
     if (this.wallHitTimer > 0) this.wallHitTimer = Math.max(0, this.wallHitTimer - dt);
   }
@@ -887,13 +913,13 @@ export class VehiclePhysics {
     if (contactCount > 0) {
       const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
       const surfHere = this.facility.sampleSupportSurface(this.position.x, this.position.y + 0.6, this.position.z);
-      const decel = 7.8 * Math.max(0.15, Math.min(2.5, surfHere.mu / 1.50));
+      const decel = 7.8 * Math.max(0.15, Math.min(2.5, surfHere.mu / 1.50)) * ((this._beachedT || 0) > 0.9 ? 0.1 : 1);
       if (horizSpeed > 0.08) {
         const drop = Math.min(horizSpeed, decel * dt);
         const factor = (horizSpeed - drop) / horizSpeed;
         this.velocity.x *= factor;
         this.velocity.z *= factor;
-      } else {
+      } else if (!((this._beachedT || 0) > 0.9)) {
         this.velocity.x = 0;
         this.velocity.z = 0;
       }

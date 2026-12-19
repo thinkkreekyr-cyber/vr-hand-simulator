@@ -177,24 +177,37 @@ export function buildBoatKit(THREE, sculptBox, mats) {
   const hullMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.35, metalness: 0.1 });
   const stripe = new THREE.MeshStandardMaterial({ color: '#0ea5e9', roughness: 0.4 });
   const g = new THREE.Group();
-  // V-hull from a lofted triangle-ish section (pointed bow at the front, -z)
+  // Deep-V hull, wider than the car so it reads clearly as a boat, with a raised pointed bow.
   const shape = new THREE.Shape();
-  shape.moveTo(0, -0.55); shape.quadraticCurveTo(0.95, -0.35, 1.08, 0.05); shape.lineTo(-1.08, 0.05); shape.quadraticCurveTo(-0.95, -0.35, 0, -0.55);
-  const hullGeo = new THREE.ExtrudeGeometry(shape, { depth: 4.2, bevelEnabled: true, bevelSize: 0.06, bevelThickness: 0.06, bevelSegments: 3, curveSegments: 12 });
-  hullGeo.translate(0, 0, -2.1);
-  // taper the bow
+  shape.moveTo(0, -0.6); shape.quadraticCurveTo(1.1, -0.45, 1.24, 0.15); shape.lineTo(-1.24, 0.15); shape.quadraticCurveTo(-1.1, -0.45, 0, -0.6);
+  const LEN = 5.45, Z0 = -3.0;
+  const hullGeo = new THREE.ExtrudeGeometry(shape, { depth: LEN, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 3, curveSegments: 14, steps: 24 });
+  hullGeo.translate(0, 0, Z0);
+  const bowK = (z) => Math.min(1, Math.max(0, (-1.6 - z) / 1.45));
   const p = hullGeo.attributes.position;
   for (let i = 0; i < p.count; i++) {
-    const z = p.getZ(i);
-    if (z < -0.6) { const k = Math.min(1, (-0.6 - z) / 1.6); p.setX(i, p.getX(i) * (1 - 0.92 * k * k)); p.setY(i, p.getY(i) + 0.25 * k * k * (p.getY(i) < -0.2 ? 1 : 0)); }
+    const z = p.getZ(i), k = bowK(z);
+    if (k <= 0) continue;
+    const y = p.getY(i), low = (0.15 - y) / 0.75; // 0 at gunwale, 1 at keel
+    p.setX(i, p.getX(i) * (1 - 0.94 * k * k));
+    p.setY(i, y + 0.42 * k * k * low + 0.16 * k * (1 - low));
   }
   hullGeo.computeVertexNormals();
   const hull = new THREE.Mesh(hullGeo, hullMat);
   hull.position.y = -0.2;
   g.add(hull);
-  const band = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.08, 3.4), stripe); band.position.set(0, -0.12, 0.3); g.add(band);
+  // Rub rail around the gunwale, following the bow taper.
+  const pts = [];
+  const rim = (side, z) => { const k = bowK(z); return new THREE.Vector3(side * 1.27 * (1 - 0.94 * k * k), 0.15 + 0.16 * k - 0.2, z); };
+  for (let i = 0; i <= 20; i++) pts.push(rim(1, Z0 + LEN - (i / 20) * LEN));
+  for (let i = 1; i < 20; i++) pts.push(rim(-1, Z0 + (i / 20) * LEN));
+  const rail = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 120, 0.055, 8, true), stripe);
+  g.add(rail);
+  // Waterline stripe
+  const wl = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((v) => new THREE.Vector3(v.x * 0.93, v.y - 0.33, v.z)), true), 120, 0.03, 6, true), trim);
+  g.add(wl);
   // outboard motor
-  const motor = new THREE.Group(); motor.position.set(0, 0.1, 2.25);
+  const motor = new THREE.Group(); motor.position.set(0, 0.1, 2.62);
   const cowl = new THREE.Mesh(sculptBox(0.42, 0.55, 0.5, { radius: 0.7, crown: 0.2 }), trim); cowl.position.y = 0.2; motor.add(cowl);
   const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.9, 12), chrome); leg.position.y = -0.4; motor.add(leg);
   const prop = new THREE.Group(); prop.position.set(0, -0.82, 0.12); motor.add(prop);

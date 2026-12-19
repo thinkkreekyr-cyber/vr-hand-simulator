@@ -1078,6 +1078,26 @@ export class TestFacility {
       const m = this._evalLoopPoint(lp, position.x, position.y, position.z);
       if (!m) continue;
 
+      // Car at ground level UNDER the loop deck (drove in from the side, not up the mouth):
+      // low deck = solid kerb wall, high deck = open space to drive under. Never trap the car inside.
+      const deckYHere = m.cy - Math.cos(m.th) * lp.radius;
+      if (m.th > 0.05 && m.th < Math.PI * 2 - 0.05 && position.y < deckYHere - 0.4) {
+        if (deckYHere < position.y + 1.6) {
+          const sign = Math.sign(m.dx) || 1;
+          position.x = m.trackX + sign * (lp.halfW + 0.4);
+          const vIn = -velocity.x * sign;
+          if (vIn > 0) {
+            if (vIn > maxImpactDv) {
+              maxImpactDv = vIn;
+              impactNormal = new THREE.Vector3(sign, 0, 0);
+            }
+            velocity.x = sign * vIn * 0.25;
+            hitWall = true;
+          }
+        }
+        continue;
+      }
+
       const invR = 1 / Math.max(m.radial, 0.01);
       const inwardN = new THREE.Vector3(0, -m.dy * invR, -m.dz * invR).normalize();
       // +θ tangent direction: (0, sin θ, -cos θ) — works identically for Southbound (vTheta<0) & Northbound (vTheta>0)!
@@ -1235,10 +1255,12 @@ export class TestFacility {
     const inWestAccessTunnel = position.x < sw.xMin && Math.abs(dz) < 18.0;
     const bankWallTop = this._evalSpeedwayHeight(position.x, position.z) + 3.4;
     if (!inWestAccessTunnel && rSw > sw.rOuter - 1.8 && rSw < sw.rOuter + 2.6 && position.y < bankWallTop) {
+      // Two-sided: a car hitting the wall from OUTSIDE used to get pulled through it into the track.
       const inv = 1 / Math.max(rSw, 0.01);
-      const nx = -dx * inv;
-      const nz = -dz * inv;
-      const pen = rSw - (sw.rOuter - 1.8);
+      const insideWall = rSw < sw.rOuter + 0.4;
+      const nx = (insideWall ? -dx : dx) * inv;
+      const nz = (insideWall ? -dz : dz) * inv;
+      const pen = insideWall ? rSw - (sw.rOuter - 1.8) : (sw.rOuter + 2.6) - rSw;
       position.x += nx * pen;
       position.z += nz * pen;
       const vn = velocity.x * nx + velocity.z * nz;

@@ -151,6 +151,7 @@ function cycleVehicleModel() {
 }
 selCarModel?.addEventListener('change', () => { applyVehicleModel('car', selCarModel.value); selCarModel.blur(); });
 if (envManager.driving.coaster) envManager.driving.coaster.onEvent = (t) => showWorldToast(t, '#f472b6');
+envManager.driving.onBoatHint = (t) => showWorldToast(t, '#38bdf8');
 // Start with the smooth curved GT body.
 try { applyVehicleModel('car', 'gt', false); } catch (err) { console.warn('[Vehicle] GT body init failed', err); }
 selJetModel?.addEventListener('change', () => { applyVehicleModel('jet', selJetModel.value); selJetModel.blur(); });
@@ -326,7 +327,7 @@ function toggleFullscreen() {
 }
 document.addEventListener('fullscreenchange', () => {
   const isFs = Boolean(document.fullscreenElement);
-  if (btnFullscreen) btnFullscreen.textContent = isFs ? '⛶ Exit FS' : '⛶ Fullscreen';
+  if (btnFullscreen) { btnFullscreen.textContent = isFs ? '⤡' : '⛶'; btnFullscreen.classList.toggle('active-chip', isFs); }
   envManager.resize();
 });
 
@@ -584,10 +585,10 @@ function updateChaseSpeedoHud(d) {
   hudGearBig.classList.toggle('redline', d.form === 'car' ? d.rpm > 6450 : Boolean(d.flight?.stallWarning));
 
   hudBoostVal.textContent = d.form === 'jet'
-    ? `THR ${d.flight.throttlePct}% · ${d.flight.knots} KTS`
+    ? `${d.flight.throttlePct}% · ${d.flight.knots} kt`
     : d.form === 'mecha'
-    ? `GAIT ${d.mecha.gait} · L${d.mecha.leftSlopeDeg}°/R${d.mecha.rightSlopeDeg}°`
-    : `${d.boostPsi.toFixed(1)} PSI / ${d.boostBar.toFixed(2)} BAR`;
+    ? `${String(d.mecha.gait).toLowerCase()}`
+    : `${d.boostPsi.toFixed(1)} psi`;
   const boostPct = d.form === 'jet'
     ? Math.min(100, (d.flight.throttlePct / 150) * 100)
     : d.form === 'mecha'
@@ -595,7 +596,7 @@ function updateChaseSpeedoHud(d) {
     : (d.maxBoostPsi > 0 ? Math.min(100, (d.boostPsi / d.maxBoostPsi) * 100) : 0);
   hudBoostFill.style.width = `${boostPct.toFixed(0)}%`;
 
-  hudNosVal.textContent = `${d.nosPct}% · ${d.stuntScore.toLocaleString()} PTS`;
+  hudNosVal.textContent = d.stuntScore > 0 ? `${d.nosPct}% · ${d.stuntScore.toLocaleString()} pts` : `${d.nosPct}%`;
   hudNosFill.style.width = `${d.nosPct}%`;
 
   hudWeightVal.textContent = `${d.weightLbs.toLocaleString()} lb / ${d.massKg.toLocaleString()} kg`;
@@ -604,8 +605,8 @@ function updateChaseSpeedoHud(d) {
     : d.form === 'mecha'
     ? `JUMP-JET ${d.mecha.jumpJetPct}% · ${d.mecha.grounded ? 'GROUND' : 'AIR'}`
     : `SW ${d.wheelDeg}° · TIRE ${d.centerTireDeg.toFixed(1)}°`;
-  hudZoneBadge.textContent = d.isFlipped ? 'FLIPPED! PRESS R / FLIP' : d.onLoop ? `${d.zone} (μ ${d.muSurface.toFixed(2)})` : `${d.form.toUpperCase()} · ${d.zone}`;
-  hudMuBadge.textContent = `μ ${d.muSurface.toFixed(2)} × ${d.muTire.toFixed(2)} = ${d.muTotal.toFixed(2)}`;
+  hudZoneBadge.textContent = d.isFlipped ? 'FLIPPED! PRESS R / FLIP' : d.onLoop ? `${d.zone} (μ ${d.muSurface.toFixed(2)})` : `${d.zone}`;
+  hudMuBadge.textContent = `grip ${d.muTotal.toFixed(2)}`;
 }
 
 function syncCustomsUiFromState(c) {
@@ -728,7 +729,7 @@ function handleGlobalAction(action, payload) {
   } else if (action === 'toggleBoat') {
     if (envManager.activeEnvId === 'driving') {
       const on = envManager.driving.toggleBoatMode();
-      showWorldToast(on ? 'BOAT MODE · WHEELS UP, HULL DOWN' : 'CAR MODE', '#38bdf8');
+      showWorldToast(on ? 'BOAT MODE · G for land wheels' : 'CAR MODE', '#38bdf8');
     }
   } else if (action === 'cycleVehicleModel') {
     if (envManager.activeEnvId === 'driving') cycleVehicleModel();
@@ -840,7 +841,10 @@ function handleGlobalAction(action, payload) {
       }
     }
   } else if (action === 'toggleLandingGear') {
-    if (envManager.activeEnvId === 'driving' && envManager.driving.getForm() === 'jet') {
+    if (envManager.activeEnvId === 'driving' && envManager.driving.boatMode && envManager.driving.getForm() === 'car') {
+      const down = envManager.driving.toggleBoatWheels();
+      showWorldToast(down ? 'BOAT WHEELS DOWN · drive on land' : 'BOAT WHEELS UP', '#38bdf8');
+    } else if (envManager.activeEnvId === 'driving' && envManager.driving.getForm() === 'jet') {
       const down = envManager.driving.toggleLandingGear();
       showWorldToast(`JET LANDING GEAR: ${down ? 'DEPLOYED (DOWN)' : 'RETRACTED (UP)'}`, down ? '#34d399' : '#38bdf8');
     }
@@ -955,7 +959,7 @@ function syncWeaponsUi(deployed) {
   const s = w?.slots;
   btnWeaponsToggle.textContent = deployed ? 'Arms: ON' : 'Arms: OFF';
   btnWeaponsToggle.classList.toggle('active-chip', deployed);
-  btnPanelWeapons.textContent = 'Stow All (F)';
+  btnPanelWeapons.innerHTML = 'Stow all <kbd>F</kbd>';
   if (s) {
     if (btnBlasterL) btnBlasterL.classList.toggle('active', s.leftBlaster.state === 'DEPLOYED' || s.leftBlaster.state === 'DEPLOYING');
     if (btnBlasterR) btnBlasterR.classList.toggle('active', s.rightBlaster.state === 'DEPLOYED' || s.rightBlaster.state === 'DEPLOYING');
@@ -1046,25 +1050,28 @@ function updateContextControlPill() {
   if (envId === 'driving') {
     const f = envManager.driving.getForm();
     if (f === 'jet') {
-      ctxPillMode.textContent = 'TAB 1 · 6-DOF JET';
-      ctxPillKeys.textContent = 'W/S Pitch (+65° Turn) · A/D Roll · Z/X Rudder · Shift Afterburner · G Gear · Q/E L/R Wing Guns · V Mecha';
+      ctxPillMode.textContent = 'JET';
+      ctxPillKeys.textContent = 'W/S pitch · A/D roll · Z/X rudder · Shift afterburner · G gear · Q/E guns · V transform';
     } else if (f === 'mecha') {
-      ctxPillMode.textContent = 'TAB 1 · MECHA MODE';
-      ctxPillKeys.textContent = 'WASD Move · Shift Sprint · Space Jump/Hover · Q/E L/R Blasters · Shift+Q/E L/R Swords · LMB Fire · RMB Slash';
+      ctxPillMode.textContent = 'MECHA';
+      ctxPillKeys.textContent = 'WASD move · Shift sprint · Space jump · Q/E blasters · ⇧Q/⇧E blades · click fire · right-click slash';
+    } else if (envManager.driving.boatMode) {
+      ctxPillMode.textContent = 'BOAT';
+      ctxPillKeys.textContent = 'W/S throttle · A/D steer · G land wheels · N back to car · V transform';
     } else {
-      ctxPillMode.textContent = 'TAB 1 · 4WD CAR';
-      ctxPillKeys.textContent = 'WASD Drive · Space Drift · [/] Gear · Q/E L/R Blasters (Strict 0.45s Lock) · H Repair All (60 mph) · T Customs · M Model · N Boat · V Jet';
+      ctxPillMode.textContent = 'CAR';
+      ctxPillKeys.textContent = 'WASD drive · Space drift · [ ] gears · Q/E blasters · H repair · M model · N boat · V transform';
     }
   } else if (envId === 'workbench') {
-    ctxPillMode.textContent = 'TAB 2 · HAND SANDBOX';
-    ctxPillKeys.textContent = '5-Finger Webcam Depth · Closed Fist Snaps Solid · Strict <0.035m Thumb+Index (3 Ext) Pinch-to-Orbit · R Reset';
+    ctxPillMode.textContent = 'SANDBOX';
+    ctxPillKeys.textContent = 'Close your fist to grab · pinch thumb + index to orbit · R reset';
   } else if (envId === 'sandwich') {
-    ctxPillMode.textContent = 'TAB 3 · SANDWICH SHOP';
-    ctxPillKeys.textContent = 'Grab or Click Ingredients onto Board · Check 3D Recipe Board / 📋 Sheet · Serve Order for Cash + Tips!';
+    ctxPillMode.textContent = 'SANDWICH SHOP';
+    ctxPillKeys.textContent = 'Grab or click ingredients onto the board · check the recipe · serve for tips';
   } else if (envId === 'hero') {
     const st = envManager.hero.getHeroStatus();
-    ctxPillMode.textContent = `TAB 4 · ${st.heroName.toUpperCase()}`;
-    ctxPillKeys.textContent = '1–8 Heroes · WASD Move · Space Jump/Double-Tap Fly/Geppo/Swing · Shift Sprint/Wall-Run · V Form/Alien · LMB/E/R Powers · RMB Aim';
+    ctxPillMode.textContent = st.heroName.toUpperCase();
+    ctxPillKeys.textContent = '1–8 heroes · WASD move · Space jump (double-tap fly) · Shift sprint · V form · click/E/R powers · right-click aim';
   }
 }
 

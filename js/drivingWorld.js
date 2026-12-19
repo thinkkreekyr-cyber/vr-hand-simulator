@@ -188,7 +188,7 @@ export class DrivingWorld {
       const g = new THREE.Group(); g.add(ring, shock, sparks); this.scene.add(g);
       this._tfx = { g, ring, shock, sparks, vel: new Float32Array(N * 3), t: 1 };
     }
-    const fx = this._tfx; fx.t = 0;
+    const fx = this._tfx; fx.t = 0; fx.kind = nextForm;
     fx.color = nextForm === 'jet' ? '#7dd3fc' : nextForm === 'mecha' ? '#f59e0b' : '#a3e635';
     fx.ring.material.color.set(fx.color); fx.shock.material.color.set(fx.color);
     const p = fx.sparks.geometry.attributes.position;
@@ -224,6 +224,7 @@ export class DrivingWorld {
     fx.sparks.material.opacity = 1 - k;
     // Panels "unfold": every attached body panel lifts out from the body and settles back in,
     // with a little twist, while the frame underneath reconfigures.
+    if (fx.kind === 'boat' || fx.kind === 'boatOff') return; // boat swap animates the hull itself, panels stay put
     const lift = Math.sin(Math.PI * Math.min(1, k)) * 0.32;
     for (const pt of this.partsSystem.parts) {
       if (pt.state !== 'attached' || pt.id.startsWith('wheel_')) continue;
@@ -253,9 +254,9 @@ export class DrivingWorld {
     this.exteriorRoofGroup.position.z = 0;
     const g = new THREE.Group();
     // Dark metal chassis under the panels: what you see when the body gets torn up.
-    this._chassisMat ||= new THREE.MeshStandardMaterial({ color: '#1f242c', roughness: 0.55, metalness: 0.75 });
+    this._chassisMat ||= new THREE.MeshStandardMaterial({ color: '#1f242c', roughness: 0.55, metalness: 0.75, side: THREE.DoubleSide });
     const shell = new THREE.Mesh(loft.shell, this._chassisMat);
-    const canopy = new THREE.Mesh(loft.canopy, this.glassMat);
+    const canopy = new THREE.Mesh(loft.canopy, this._chassisMat); // pillars around the breakable glass
     this._chassisMat ||= new THREE.MeshStandardMaterial({ color: '#1f242c', roughness: 0.6, metalness: 0.7 });
     const frame = new THREE.Mesh(loft.frame, this._chassisMat);
     shell.castShadow = true;
@@ -286,9 +287,33 @@ export class DrivingWorld {
     const next = force ?? !this.boatMode;
     if (next === this.boatMode) return this.boatMode;
     this.boatMode = next;
-    this._startTransformFx(next ? 'boat' : 'car');
+    if (!next) this.boatWheels = false;
+    this._startTransformFx(next ? 'boat' : 'boatOff');
     if (this._tfx) { const c = next ? '#38bdf8' : '#a3e635'; this._tfx.ring.material.color.set(c); this._tfx.shock.material.color.set(c); }
     return this.boatMode;
+  }
+
+  /** Boat form only: G drops three small wheels so the boat can drive on land. */
+  toggleBoatWheels(force) {
+    if (this.form !== 'car' || !this.boatMode) return null;
+    this.boatWheels = force ?? !this.boatWheels;
+    return this.boatWheels;
+  }
+
+  _buildBoatWheels() {
+    const tire = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.85 });
+    const hub = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.3, metalness: 0.9 });
+    const g = new THREE.Group(), wheels = [];
+    const tireGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.14, 20); tireGeo.rotateZ(Math.PI / 2);
+    const hubGeo = new THREE.CylinderGeometry(0.1, 0.1, 0.16, 12); hubGeo.rotateZ(Math.PI / 2);
+    const strutGeo = new THREE.CylinderGeometry(0.035, 0.035, 1, 8); strutGeo.translate(0, -0.5, 0);
+    for (const [x, z] of [[0, -1.55], [-0.82, 1.3], [0.82, 1.3]]) {
+      const leg = new THREE.Group(); leg.position.set(x, -0.3, z);
+      const strut = new THREE.Mesh(strutGeo, hub);
+      const wheel = new THREE.Group(); wheel.add(new THREE.Mesh(tireGeo, tire), new THREE.Mesh(hubGeo, hub));
+      leg.add(strut, wheel); g.add(leg); wheels.push({ leg, strut, wheel });
+    }
+    return { group: g, wheels };
   }
 
   _updateBoat(dt) {
@@ -305,39 +330,73 @@ export class DrivingWorld {
     if (t && this.form === 'car' && !this.coaster?.riding) {
       const bed = t.lakeBed(p.x, p.z);
       if (!this.boatMode && bed < -0.5 && p.y < 0.6) this.toggleBoatMode(true);
-      if (this.boatMode && !t.inLake(p.x, p.z)) { this._boatOnLand = (this._boatOnLand || 0) + dt; if (this._boatOnLand > 0.6) this.toggleBoatMode(false); }
-      else this._boatOnLand = 0;
+      // Leaving the water no longer forces the car back: the boat can stay a boat on land (G = wheels).
+      if (this.boatMode && !t.inLake(p.x, p.z) && !this.boatWheels && !this._boatHinted) { this._boatHinted = true; this.onBoatHint?.('ON LAND · press G for wheels, N for car'); }
+      if (t.inLake(p.x, p.z)) this._boatHinted = false;
     }
-    if (this.form !== 'car' && this.boatMode) this.boatMode = false;
-    f.waterSurfaceActive = !!this.boatMode;
-    // Transformation animation: wheels fold up, hull drops in from below, motor tilts down.
+    if (this.form !== 'car' && this.boatMode) { this.boatMode = false; this.boatWheels = false; }
+    // Nothing goes underwater: the car becomes a boat, the jet taxis like a seaplane, the mecha skims the surface.
+    f.waterSurfaceActive = !!this.boatMode || this.form !== 'car';
+    const onWater = !!(t && t.inLake(p.x, p.z) && p.y < 1.2);
+
+    // Transformation, in three clean beats: wheels tuck away, hull rises around the body, motor swings down.
     const target = this.boatMode ? 1 : 0;
-    this.boatBlend += Math.sign(target - this.boatBlend) * Math.min(Math.abs(target - this.boatBlend), dt / 0.9);
-    const k = this.boatBlend, e = k * k * (3 - 2 * k);
+    this.boatBlend += Math.sign(target - this.boatBlend) * Math.min(Math.abs(target - this.boatBlend), dt / 1.0);
+    const k = this.boatBlend;
+    const sm = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+    const eW = sm(k / 0.45), eH = sm((k - 0.25) / 0.55), eM = sm((k - 0.7) / 0.3);
     const bk = this.boatKit;
-    bk.group.visible = k > 0.01;
-    bk.group.scale.set(1, Math.max(0.01, e), 1);
-    bk.group.position.y = -0.45 * (1 - e) + Math.sin(performance.now() * 0.003) * 0.04 * e;
-    bk.motor.rotation.x = (1 - e) * -1.2;
+    bk.group.visible = eH > 0.005;
+    this._boatWater = (this._boatWater ?? 0) + ((onWater ? 1 : 0) - (this._boatWater ?? 0)) * Math.min(1, dt * 3);
+    const bob = Math.sin(performance.now() * 0.003) * 0.04 * this._boatWater;
+    bk.group.position.y = -1.0 * (1 - eH) + 0.26 - 0.2 * this._boatWater + bob;
+    bk.group.scale.set(0.75 + 0.25 * eH, Math.max(0.05, eH), 0.85 + 0.15 * eH);
+    bk.motor.rotation.x = (1 - eM) * -1.4;
     const spd = Math.hypot(this.physics.velocity.x, this.physics.velocity.z);
-    bk.prop.rotation.z += dt * (6 + spd * 3) * e;
-    // Water drag: boats top out around 20 m/s (45 mph).
-    if (this.boatMode && spd > 20) { const k2 = Math.max(0.97, 1 - (spd - 20) * 0.004); this.physics.velocity.x *= k2; this.physics.velocity.z *= k2; }
+    bk.prop.rotation.z += dt * (6 + spd * 3) * eM;
     if (k > 0 || this._boatWheelsTouched) {
       this._boatWheelsTouched = k > 0;
       const L = CAR_LAYOUT[this.carModel] || CAR_LAYOUT.gt;
       for (const pt of this.partsSystem.parts) {
         if (!pt.id.startsWith('wheel_') || pt.state !== 'attached') continue;
-        const w = 1 - 0.7 * e;
+        const w = Math.max(0.001, 1 - eW);
         pt.mesh.scale.set(L.wheel[0] * w, L.wheel[1] * w, L.wheel[2] * w);
+        pt.mesh.visible = w > 0.01;
       }
+    }
+
+    // Small tricycle wheels (G): struts drop out of the hull and the boat rides up on them.
+    if (!bk.tri) { bk.tri = this._buildBoatWheels(); bk.group.add(bk.tri.group); }
+    const wTarget = this.boatMode && this.boatWheels ? 1 : 0;
+    this.boatWheelBlend = (this.boatWheelBlend || 0) + Math.sign(wTarget - (this.boatWheelBlend || 0)) * Math.min(Math.abs(wTarget - (this.boatWheelBlend || 0)), dt / 0.55);
+    const wb = sm(this.boatWheelBlend);
+    bk.tri.group.visible = wb > 0.01;
+    const reach = 0.05 + 0.5 * wb; // strut length below the hull
+    for (const tw of bk.tri.wheels) {
+      tw.strut.scale.y = reach;
+      tw.wheel.position.y = -reach;
+      tw.wheel.rotation.x -= (this.physics.forwardSpeedMps || 0) / 0.2 * dt * wb;
+    }
+    // Ride height follows the wheels so they really touch the ground.
+    const ph = this.physics;
+    if (wb > 0.001 && this._boatRestBase == null) this._boatRestBase = ph.restLen;
+    if (this._boatRestBase != null) {
+      ph.restLen = this._boatRestBase + 0.24 * wb;
+      if (wb <= 0.001) { ph.restLen = this._boatRestBase; this._boatRestBase = null; }
+    }
+
+    // Water drag: boats top out around 20 m/s (45 mph). On land: wheels down = slow buggy, wheels up = beached hull.
+    if (this.boatMode && onWater && spd > 20) { const k2 = Math.max(0.97, 1 - (spd - 20) * 0.004); ph.velocity.x *= k2; ph.velocity.z *= k2; }
+    if (this.boatMode && !onWater && k > 0.9 && ph.position.y < this.facility._heightOnly(ph.position.x, ph.position.z) + 1.5) {
+      const cap = wb > 0.9 ? 18 : 2.5;
+      if (spd > cap) { const k3 = Math.exp(-3.0 * dt); ph.velocity.x *= k3; ph.velocity.z *= k3; }
     }
     // Spray from the stern while moving on water.
     const pos = bk.spray.geometry.attributes.position;
     const back = new THREE.Vector3(0, 0, 2.3).applyQuaternion(this.physics.quaternion).add(p);
     for (let i = 0; i < pos.count; i++) {
       bk.sprayAge[i] += dt;
-      if (bk.sprayAge[i] > 0.9 && e > 0.9 && spd > 2 && Math.random() < 0.25) {
+      if (bk.sprayAge[i] > 0.9 && eM > 0.9 && onWater && spd > 2 && Math.random() < 0.25) {
         bk.sprayAge[i] = 0; pos.setXYZ(i, back.x + (Math.random() - 0.5), 0.1, back.z + (Math.random() - 0.5));
         bk.sprayVel[i * 3] = (Math.random() - 0.5) * 3; bk.sprayVel[i * 3 + 1] = 1.5 + Math.random() * 2.5; bk.sprayVel[i * 3 + 2] = (Math.random() - 0.5) * 3;
       }
@@ -764,11 +823,11 @@ export class DrivingWorld {
     const trimMat = new THREE.MeshStandardMaterial({ color: '#181e2c', roughness: 0.65, metalness: 0.3 });
     const chromeMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.25, metalness: 0.85 });
     const glassMat = new THREE.MeshStandardMaterial({
-      color: '#0f172a',
-      roughness: 0.08,
+      color: '#16233a',
+      roughness: 0.06,
       metalness: 0.9,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.86,
     });
     this.bodyPaintMat = bodyPaintMat;
     this.trimMat = trimMat;
