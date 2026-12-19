@@ -256,8 +256,10 @@ export class DrivingWorld {
     this._chassisMat ||= new THREE.MeshStandardMaterial({ color: '#1f242c', roughness: 0.55, metalness: 0.75 });
     const shell = new THREE.Mesh(loft.shell, this._chassisMat);
     const canopy = new THREE.Mesh(loft.canopy, this.glassMat);
+    this._chassisMat ||= new THREE.MeshStandardMaterial({ color: '#1f242c', roughness: 0.6, metalness: 0.7 });
+    const frame = new THREE.Mesh(loft.frame, this._chassisMat);
     shell.castShadow = true;
-    g.add(shell, canopy);
+    g.add(frame, shell, canopy);
     this.carBodyPivot.add(g);
     this.loftGroup = g;
     // Re-cut the real panels from the same surface, expressed in each part's own local space.
