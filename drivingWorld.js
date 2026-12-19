@@ -780,7 +780,13 @@ export class DrivingWorld {
     const d = DISTRICT_SPAWNS[districtId] || DISTRICT_SPAWNS.hub;
     this.partsSystem.resetAllAttached();
     this.flight.resetDamage();
+    // Teleporting always lands you as a plain car (a boat left over from the lake would be beached).
+    if (this.boatMode || this.boatWheels) {
+      this.boatMode = false; this.boatWheels = false; this.boatBlend = 0; this.boatWheelBlend = 0;
+      if (this._boatRestBase != null) { this.physics.restLen = this._boatRestBase; this._boatRestBase = null; }
+    }
     this.physics.reset(d.x, d.z, d.yaw);
+    this.physics._beachedT = 0; this.physics._loopExitGrace = 0;
     if (this.form === 'jet') this.flight.enterFromVehicle();
     else if (this.form === 'mecha') this.mecha.enterFromVehicle();
     this.steering.reset();
