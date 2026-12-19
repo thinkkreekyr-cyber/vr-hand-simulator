@@ -198,6 +198,9 @@
           <span>World District / Facility Teleport</span>
           <select id="select-district">
             <option value="hub" selected>Central Hub &amp; Bidirectional Loops (25m / 40m)</option>
+            <option value="highlands">NEW · Highlands Hill Run (Jump Hills, Crest Rings &amp; Boosts)</option>
+            <option value="bowl">NEW · Stunt Bowl (Drive the Walls, Air Rings)</option>
+            <option value="megaramp">NEW · Mega Ramp (24 m Launch, 55 m Gap)</option>
             <option value="arena">SE · Boss Battle Arena (OMEGA-TITAN MK-IV Colosseum)</option>
             <option value="speedway">East · 4.0 km Banked Elliptical Superspeedway</option>
             <option value="touge">North · Mountain Touge, Canyon Bridge &amp; Escape Ramps</option>
@@ -214,6 +217,18 @@
           <button id="btn-form-car" class="mini-chip active" data-form="car">Car</button>
           <button id="btn-form-jet" class="mini-chip" data-form="jet">Jet (V)</button>
           <button id="btn-form-mecha" class="mini-chip" data-form="mecha">Mecha</button>
+        </div>
+        <div class="vehicle-model-row" style="display:flex;gap:6px;margin:6px 0 2px;">
+          <select id="sel-car-model" title="Ground vehicle body (M cycles in car form)" style="flex:1;min-width:0;">
+            <option value="gt" selected>GT Coupe</option>
+            <option value="truck">Ridge Hauler Pickup</option>
+            <option value="supercar">Vortex Hypercar</option>
+          </select>
+          <select id="sel-jet-model" title="Aircraft (M cycles in jet form)" style="flex:1;min-width:0;">
+            <option value="fighter" selected>Strike Fighter</option>
+            <option value="delta">Delta Interceptor</option>
+            <option value="airliner">Sky Cruiser Airliner</option>
+          </select>
         </div>
         <div class="btn-row">
           <button id="btn-blaster-l" class="mini-chip" title="Deploy/Stow Left Blaster (Q)">L-Gun (Q)</button>
