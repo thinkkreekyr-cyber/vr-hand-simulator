@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { smoothBox } from './smoothGeometry.js';
 
 /**
  * Full 5-Finger Articulated Anthropomorphic Cyber-Hand + Forearm Rig
@@ -63,7 +64,7 @@ export class HandRig {
 
     const forearmLen = 0.23;
     const forearmMain = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.029, 0.041, forearmLen, 14),
+      new THREE.CylinderGeometry(0.029, 0.041, forearmLen, 28),
       darkArmorMat
     );
     forearmMain.rotation.x = Math.PI / 2;
@@ -73,7 +74,7 @@ export class HandRig {
     this.forearmGroup.add(forearmMain);
 
     const dorsalPlate = new THREE.Mesh(
-      new THREE.BoxGeometry(0.042, 0.011, forearmLen * 0.78),
+      smoothBox(0.042, 0.011, forearmLen * 0.78),
       shellMat
     );
     dorsalPlate.position.set(0, 0.024, forearmLen * 0.52 + 0.016);
@@ -81,7 +82,7 @@ export class HandRig {
     this.forearmGroup.add(dorsalPlate);
 
     const dorsalLed = new THREE.Mesh(
-      new THREE.BoxGeometry(0.01, 0.004, forearmLen * 0.66),
+      smoothBox(0.01, 0.004, forearmLen * 0.66),
       this.ledMat
     );
     dorsalLed.position.set(0, 0.031, forearmLen * 0.52 + 0.016);
@@ -99,30 +100,30 @@ export class HandRig {
     this.wristGroup = new THREE.Group();
     this.forearmGroup.add(this.wristGroup);
 
-    const wristJoint = new THREE.Mesh(new THREE.SphereGeometry(0.025, 14, 12), jointMat);
+    const wristJoint = new THREE.Mesh(new THREE.SphereGeometry(0.025, 28, 20), jointMat);
     wristJoint.scale.set(1.15, 0.78, 0.9);
     this.wristGroup.add(wristJoint);
 
     const palmLen = 0.086;
     const palmWidth = 0.078;
-    const palmMesh = new THREE.Mesh(new THREE.BoxGeometry(palmWidth, 0.021, palmLen), shellMat);
+    const palmMesh = new THREE.Mesh(smoothBox(palmWidth, 0.021, palmLen), shellMat);
     palmMesh.position.set(0, 0, -palmLen / 2 - 0.006);
     palmMesh.castShadow = true;
     this.wristGroup.add(palmMesh);
 
-    const dorsalCore = new THREE.Mesh(new THREE.BoxGeometry(palmWidth * 0.55, 0.006, palmLen * 0.58), darkArmorMat);
+    const dorsalCore = new THREE.Mesh(smoothBox(palmWidth * 0.55, 0.006, palmLen * 0.58), darkArmorMat);
     dorsalCore.position.set(0, 0.012, -palmLen * 0.5 - 0.006);
     this.wristGroup.add(dorsalCore);
 
-    const palmLed = new THREE.Mesh(new THREE.BoxGeometry(palmWidth * 0.42, 0.004, 0.01), this.ledMat);
+    const palmLed = new THREE.Mesh(smoothBox(palmWidth * 0.42, 0.004, 0.01), this.ledMat);
     palmLed.position.set(0, 0.016, -palmLen * 0.5 - 0.006);
     this.wristGroup.add(palmLed);
 
-    const palmPad = new THREE.Mesh(new THREE.BoxGeometry(palmWidth * 0.82, 0.006, palmLen * 0.78), padMat);
+    const palmPad = new THREE.Mesh(smoothBox(palmWidth * 0.82, 0.006, palmLen * 0.78), padMat);
     palmPad.position.set(0, -0.012, -palmLen * 0.52 - 0.006);
     this.wristGroup.add(palmPad);
 
-    const knuckleBar = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, palmWidth * 0.96, 12), darkArmorMat);
+    const knuckleBar = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, palmWidth * 0.96, 28), darkArmorMat);
     knuckleBar.rotation.z = Math.PI / 2;
     knuckleBar.position.set(0, 0.001, -palmLen - 0.006);
     this.wristGroup.add(knuckleBar);
@@ -165,10 +166,10 @@ export class HandRig {
     const cmcPivot = new THREE.Group();
     mount.add(cmcPivot);
 
-    cmcPivot.add(new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 10), jointMat));
+    cmcPivot.add(new THREE.Mesh(new THREE.SphereGeometry(0.012, 28, 20), jointMat));
 
     const l0 = 0.038;
-    const seg0 = new THREE.Mesh(new THREE.CylinderGeometry(0.0088, 0.0108, l0, 10), shellMat);
+    const seg0 = new THREE.Mesh(new THREE.CylinderGeometry(0.0088, 0.0108, l0, 28), shellMat);
     seg0.rotation.x = Math.PI / 2;
     seg0.position.set(0, 0, -l0 / 2);
     seg0.castShadow = true;
@@ -178,10 +179,10 @@ export class HandRig {
     const mcpPivot = new THREE.Group();
     mcpPivot.position.set(0, 0, -l0);
     cmcPivot.add(mcpPivot);
-    mcpPivot.add(new THREE.Mesh(new THREE.SphereGeometry(0.0096, 10, 10), jointMat));
+    mcpPivot.add(new THREE.Mesh(new THREE.SphereGeometry(0.0096, 28, 20), jointMat));
 
     const l1 = 0.029;
-    const seg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.0080, 0.0088, l1, 10), shellMat);
+    const seg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.0080, 0.0088, l1, 28), shellMat);
     seg1.rotation.x = Math.PI / 2;
     seg1.position.set(0, 0, -l1 / 2);
     seg1.castShadow = true;
@@ -191,20 +192,20 @@ export class HandRig {
     const ipPivot = new THREE.Group();
     ipPivot.position.set(0, 0, -l1);
     mcpPivot.add(ipPivot);
-    ipPivot.add(new THREE.Mesh(new THREE.SphereGeometry(0.0082, 10, 10), jointMat));
+    ipPivot.add(new THREE.Mesh(new THREE.SphereGeometry(0.0082, 28, 20), jointMat));
 
     const l2 = 0.025;
-    const seg2 = new THREE.Mesh(new THREE.CylinderGeometry(0.0068, 0.0080, l2, 10), shellMat);
+    const seg2 = new THREE.Mesh(new THREE.CylinderGeometry(0.0068, 0.0080, l2, 28), shellMat);
     seg2.rotation.x = Math.PI / 2;
     seg2.position.set(0, 0, -l2 / 2);
     seg2.castShadow = true;
     ipPivot.add(seg2);
 
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.005, l2 * 0.72), padMat);
+    const pad = new THREE.Mesh(smoothBox(0.011, 0.005, l2 * 0.72), padMat);
     pad.position.set(0, -0.006, -l2 * 0.55);
     ipPivot.add(pad);
 
-    const tipCap = new THREE.Mesh(new THREE.SphereGeometry(0.0072, 10, 8), this.ledMat);
+    const tipCap = new THREE.Mesh(new THREE.SphereGeometry(0.0072, 28, 20), this.ledMat);
     tipCap.position.set(0, -0.001, -l2);
     ipPivot.add(tipCap);
 
@@ -225,9 +226,9 @@ export class HandRig {
 
     const mcpPivot = new THREE.Group();
     mount.add(mcpPivot);
-    mcpPivot.add(new THREE.Mesh(new THREE.SphereGeometry(r * 1.15, 10, 10), jointMat));
+    mcpPivot.add(new THREE.Mesh(new THREE.SphereGeometry(r * 1.15, 28, 20), jointMat));
 
-    const proxMesh = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.92, r * 1.02, l0, 10), shellMat);
+    const proxMesh = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.92, r * 1.02, l0, 28), shellMat);
     proxMesh.rotation.x = Math.PI / 2;
     proxMesh.position.set(0, 0, -l0 / 2);
     proxMesh.castShadow = true;
@@ -236,9 +237,9 @@ export class HandRig {
     const pipPivot = new THREE.Group();
     pipPivot.position.set(0, 0, -l0);
     mcpPivot.add(pipPivot);
-    pipPivot.add(new THREE.Mesh(new THREE.SphereGeometry(r * 0.98, 10, 10), jointMat));
+    pipPivot.add(new THREE.Mesh(new THREE.SphereGeometry(r * 0.98, 28, 20), jointMat));
 
-    const midMesh = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.82, r * 0.92, l1, 10), shellMat);
+    const midMesh = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.82, r * 0.92, l1, 28), shellMat);
     midMesh.rotation.x = Math.PI / 2;
     midMesh.position.set(0, 0, -l1 / 2);
     midMesh.castShadow = true;
@@ -247,19 +248,19 @@ export class HandRig {
     const dipPivot = new THREE.Group();
     dipPivot.position.set(0, 0, -l1);
     pipPivot.add(dipPivot);
-    dipPivot.add(new THREE.Mesh(new THREE.SphereGeometry(r * 0.85, 10, 10), jointMat));
+    dipPivot.add(new THREE.Mesh(new THREE.SphereGeometry(r * 0.85, 28, 20), jointMat));
 
-    const distMesh = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.68, r * 0.82, l2, 10), shellMat);
+    const distMesh = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.68, r * 0.82, l2, 28), shellMat);
     distMesh.rotation.x = Math.PI / 2;
     distMesh.position.set(0, 0, -l2 / 2);
     distMesh.castShadow = true;
     dipPivot.add(distMesh);
 
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(r * 1.4, 0.004, l2 * 0.72), padMat);
+    const pad = new THREE.Mesh(smoothBox(r * 1.4, 0.004, l2 * 0.72), padMat);
     pad.position.set(0, -r * 0.72, -l2 * 0.55);
     dipPivot.add(pad);
 
-    const tipCap = new THREE.Mesh(new THREE.SphereGeometry(r * 0.74, 10, 8), this.ledMat);
+    const tipCap = new THREE.Mesh(new THREE.SphereGeometry(r * 0.74, 28, 20), this.ledMat);
     tipCap.position.set(0, 0, -l2);
     dipPivot.add(tipCap);
 

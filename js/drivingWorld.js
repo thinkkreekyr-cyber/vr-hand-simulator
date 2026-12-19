@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { smoothBox } from './smoothGeometry.js';
 import { TestFacility, FACILITY_HALF_SIZE, DISTRICT_SPAWNS } from './testFacility.js';
 import { VehiclePhysics, DEFAULT_CUSTOMS, CUSTOMS_PRESETS } from './vehiclePhysics.js';
 import { FlightPhysics } from './flightPhysics.js';
@@ -527,48 +528,48 @@ export class DrivingWorld {
     this.carBodyPivot = new THREE.Group();
     this.carRig.add(this.carBodyPivot);
 
-    const lowerTub = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.38, 4.02), bodyPaintMat);
+    const lowerTub = new THREE.Mesh(smoothBox(1.66, 0.38, 4.02), bodyPaintMat);
     lowerTub.position.set(0, 0.04, 0.05);
     this.carBodyPivot.add(lowerTub);
 
     // === OMNI-PLANAR 6-PLANE DESTRUCTIBLE CAR & SHARED PANELS (FRONT / REAR / LEFT / RIGHT / TOP / BOTTOM) ===
-    const hood = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.14, 1.45), bodyPaintMat);
+    const hood = new THREE.Mesh(smoothBox(1.62, 0.14, 1.45), bodyPaintMat);
     hood.position.set(0, 0.34, -1.40);
     hood.rotation.x = 0.05;
     this.carBodyPivot.add(hood);
     this.partsSystem.registerPart('hood', hood, this.carBodyPivot, { plane: 'top', form: 'all' });
 
-    const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.30, 0.24), trimMat);
+    const frontBumper = new THREE.Mesh(smoothBox(1.82, 0.30, 0.24), trimMat);
     frontBumper.position.set(0, 0.02, -2.14);
     this.carBodyPivot.add(frontBumper);
     this.partsSystem.registerPart('frontBumper', frontBumper, this.carBodyPivot, { plane: 'front', form: 'all' });
 
-    const frontSplitter = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.06, 0.34), trimMat);
+    const frontSplitter = new THREE.Mesh(smoothBox(1.88, 0.06, 0.34), trimMat);
     frontSplitter.position.set(0, -0.16, -2.18);
     this.carBodyPivot.add(frontSplitter);
     this.partsSystem.registerPart('frontSplitter', frontSplitter, this.carBodyPivot, { plane: 'front', form: 'all' });
 
-    const grille = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.20, 0.10), trimMat);
+    const grille = new THREE.Mesh(smoothBox(1.24, 0.20, 0.10), trimMat);
     grille.position.set(0, 0.16, -2.10);
     this.carBodyPivot.add(grille);
     this.partsSystem.registerPart('grille', grille, this.carBodyPivot, { plane: 'front', form: 'all' });
 
-    const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.30, 0.24), trimMat);
+    const rearBumper = new THREE.Mesh(smoothBox(1.82, 0.30, 0.24), trimMat);
     rearBumper.position.set(0, 0.02, 2.22);
     this.carBodyPivot.add(rearBumper);
     this.partsSystem.registerPart('rearBumper', rearBumper, this.carBodyPivot, { plane: 'rear', form: 'all' });
 
-    const rearDiffuser = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.12, 0.28), trimMat);
+    const rearDiffuser = new THREE.Mesh(smoothBox(1.68, 0.12, 0.28), trimMat);
     rearDiffuser.position.set(0, -0.15, 2.20);
     this.carBodyPivot.add(rearDiffuser);
     this.partsSystem.registerPart('rearDiffuser', rearDiffuser, this.carBodyPivot, { plane: 'rear', form: 'all' });
 
-    const leftDoor = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.46, 1.56), bodyPaintMat);
+    const leftDoor = new THREE.Mesh(smoothBox(0.11, 0.46, 1.56), bodyPaintMat);
     leftDoor.position.set(-0.88, 0.14, 0.08);
     this.carBodyPivot.add(leftDoor);
     this.partsSystem.registerPart('leftDoor', leftDoor, this.carBodyPivot, { plane: 'left', form: 'all' });
 
-    const rightDoor = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.46, 1.56), bodyPaintMat);
+    const rightDoor = new THREE.Mesh(smoothBox(0.11, 0.46, 1.56), bodyPaintMat);
     rightDoor.position.set(0.88, 0.14, 0.08);
     this.carBodyPivot.add(rightDoor);
     this.partsSystem.registerPart('rightDoor', rightDoor, this.carBodyPivot, { plane: 'right', form: 'all' });
@@ -577,41 +578,41 @@ export class DrivingWorld {
     for (const sx of [-1, 1]) {
       const side = sx < 0 ? 'left' : 'right';
       const tag = sx < 0 ? 'L' : 'R';
-      const fFender = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.34, 1.05), bodyPaintMat);
+      const fFender = new THREE.Mesh(smoothBox(0.12, 0.34, 1.05), bodyPaintMat);
       fFender.position.set(sx * 0.89, 0.18, -1.32);
       this.carBodyPivot.add(fFender);
       this.partsSystem.registerPart(`frontFender${tag}`, fFender, this.carBodyPivot, { plane: side, form: 'all' });
 
-      const rFender = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.34, 1.05), bodyPaintMat);
+      const rFender = new THREE.Mesh(smoothBox(0.12, 0.34, 1.05), bodyPaintMat);
       rFender.position.set(sx * 0.89, 0.18, 1.42);
       this.carBodyPivot.add(rFender);
       this.partsSystem.registerPart(`rearFender${tag}`, rFender, this.carBodyPivot, { plane: side, form: 'all' });
     }
 
-    const sideSkirtL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 2.15), trimMat);
+    const sideSkirtL = new THREE.Mesh(smoothBox(0.12, 0.14, 2.15), trimMat);
     sideSkirtL.position.set(-0.90, -0.14, 0.08);
     this.carBodyPivot.add(sideSkirtL);
     this.partsSystem.registerPart('sideSkirtL', sideSkirtL, this.carBodyPivot, { plane: 'left', form: 'all' });
 
-    const sideSkirtR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 2.15), trimMat);
+    const sideSkirtR = new THREE.Mesh(smoothBox(0.12, 0.14, 2.15), trimMat);
     sideSkirtR.position.set(0.90, -0.14, 0.08);
     this.carBodyPivot.add(sideSkirtR);
     this.partsSystem.registerPart('sideSkirtR', sideSkirtR, this.carBodyPivot, { plane: 'right', form: 'all' });
 
     // Bottom Plane: Underbody Skid Plates & Side Steps!
-    const underSkidFront = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.06, 1.65), chromeMat);
+    const underSkidFront = new THREE.Mesh(smoothBox(1.48, 0.06, 1.65), chromeMat);
     underSkidFront.position.set(0, -0.19, -0.95);
     this.carBodyPivot.add(underSkidFront);
     this.partsSystem.registerPart('underSkidFront', underSkidFront, this.carBodyPivot, { plane: 'bottom', form: 'all' });
 
-    const underSkidRear = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.06, 1.65), chromeMat);
+    const underSkidRear = new THREE.Mesh(smoothBox(1.48, 0.06, 1.65), chromeMat);
     underSkidRear.position.set(0, -0.19, 1.05);
     this.carBodyPivot.add(underSkidRear);
     this.partsSystem.registerPart('underSkidRear', underSkidRear, this.carBodyPivot, { plane: 'bottom', form: 'all' });
 
     for (const sx of [-1, 1]) {
       const tag = sx < 0 ? 'L' : 'R';
-      const step = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 1.65), trimMat);
+      const step = new THREE.Mesh(smoothBox(0.18, 0.05, 1.65), trimMat);
       step.position.set(sx * 0.96, -0.20, 0.05);
       this.carBodyPivot.add(step);
       this.partsSystem.registerPart(`sideStep${tag}`, step, this.carBodyPivot, { plane: 'bottom', form: 'all' });
@@ -625,17 +626,17 @@ export class DrivingWorld {
 
     for (const sx of [-0.66, 0.66]) {
       const sideTag = sx < 0 ? 'L' : 'R';
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.10), headMat);
+      const hl = new THREE.Mesh(smoothBox(0.32, 0.12, 0.10), headMat);
       hl.position.set(sx, 0.18, -2.11);
       this.carBodyPivot.add(hl);
       this.partsSystem.registerPart(`headlight${sideTag}`, hl, this.carBodyPivot, { plane: 'front', form: 'all' });
 
       const sigMat = sx < 0 ? this.signalLeftMat : this.signalRightMat;
-      const fSig = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.08), sigMat);
+      const fSig = new THREE.Mesh(smoothBox(0.14, 0.08, 0.08), sigMat);
       fSig.position.set(sx * 1.24, 0.18, -2.11);
-      const rSig = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.08), sigMat);
+      const rSig = new THREE.Mesh(smoothBox(0.14, 0.09, 0.08), sigMat);
       rSig.position.set(sx * 1.24, 0.24, 2.21);
-      const revL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.08), this.reverseLightMat);
+      const revL = new THREE.Mesh(smoothBox(0.16, 0.09, 0.08), this.reverseLightMat);
       revL.position.set(sx * 0.48, 0.24, 2.21);
       this.carBodyPivot.add(fSig, rSig, revL);
     }
@@ -655,13 +656,13 @@ export class DrivingWorld {
 
     // Clean Emissive Underglow Neon Strips + Point Light (Zero Smoke Particles!)
     this.underglowMat = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
-    const ugL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.03, 3.2), this.underglowMat);
+    const ugL = new THREE.Mesh(smoothBox(0.06, 0.03, 3.2), this.underglowMat);
     ugL.position.set(-0.84, -0.17, 0.05);
-    const ugR = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.03, 3.2), this.underglowMat);
+    const ugR = new THREE.Mesh(smoothBox(0.06, 0.03, 3.2), this.underglowMat);
     ugR.position.set(0.84, -0.17, 0.05);
-    const ugF = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.03, 0.06), this.underglowMat);
+    const ugF = new THREE.Mesh(smoothBox(1.56, 0.03, 0.06), this.underglowMat);
     ugF.position.set(0, -0.17, -1.96);
-    const ugB = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.03, 0.06), this.underglowMat);
+    const ugB = new THREE.Mesh(smoothBox(1.56, 0.03, 0.06), this.underglowMat);
     ugB.position.set(0, -0.17, 2.08);
     this.underglowLight = new THREE.PointLight('#38bdf8', 2.8, 6.5);
     this.underglowLight.position.set(0, -0.22, 0.05);
@@ -679,21 +680,21 @@ export class DrivingWorld {
       this.nosFlames.push(cone);
     }
 
-    const trunkLid = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.22, 0.95), bodyPaintMat);
+    const trunkLid = new THREE.Mesh(smoothBox(1.66, 0.22, 0.95), bodyPaintMat);
     trunkLid.position.set(0, 0.36, 1.72);
     this.carBodyPivot.add(trunkLid);
     this.partsSystem.registerPart('trunkLid', trunkLid, this.carBodyPivot, { plane: 'rear', form: 'all' });
 
     const spoilerGroup = new THREE.Group();
     spoilerGroup.position.set(0, 0.62, 2.08);
-    const spoilerWing = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.06, 0.26), trimMat);
+    const spoilerWing = new THREE.Mesh(smoothBox(1.76, 0.06, 0.26), trimMat);
     spoilerGroup.add(spoilerWing);
     for (const sx of [-0.6, 0.6]) {
       const sideTag = sx < 0 ? 'L' : 'R';
-      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.2, 0.14), trimMat);
+      const strut = new THREE.Mesh(smoothBox(0.08, 0.2, 0.14), trimMat);
       strut.position.set(sx, -0.10, -0.03);
       spoilerGroup.add(strut);
-      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.09), this.brakeLightMat);
+      const tail = new THREE.Mesh(smoothBox(0.34, 0.12, 0.09), this.brakeLightMat);
       tail.position.set(sx * 1.05, 0.24, 2.21);
       this.carBodyPivot.add(tail);
       this.partsSystem.registerPart(`taillight${sideTag}`, tail, this.carBodyPivot, { plane: 'rear', form: 'all' });
@@ -703,17 +704,17 @@ export class DrivingWorld {
 
     // === INDIVIDUALLY DETACHABLE WINDOWS (Windshield/Canopy, Rear, Left, Right) + ROOF PANEL ===
     this.exteriorRoofGroup = new THREE.Group();
-    const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.62, 0.05), glassMat);
+    const windshield = new THREE.Mesh(smoothBox(1.48, 0.62, 0.05), glassMat);
     windshield.position.set(0, 0.62, -0.66);
     windshield.rotation.x = 0.56;
-    const rearWindow = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.60, 0.05), glassMat);
+    const rearWindow = new THREE.Mesh(smoothBox(1.48, 0.60, 0.05), glassMat);
     rearWindow.position.set(0, 0.62, 1.12);
     rearWindow.rotation.x = -0.52;
-    const leftWindow = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.48, 1.56), glassMat);
+    const leftWindow = new THREE.Mesh(smoothBox(0.05, 0.48, 1.56), glassMat);
     leftWindow.position.set(-0.76, 0.62, 0.22);
-    const rightWindow = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.48, 1.56), glassMat);
+    const rightWindow = new THREE.Mesh(smoothBox(0.05, 0.48, 1.56), glassMat);
     rightWindow.position.set(0.76, 0.62, 0.22);
-    const roofCap = new THREE.Mesh(new THREE.BoxGeometry(1.50, 0.08, 1.46), bodyPaintMat);
+    const roofCap = new THREE.Mesh(smoothBox(1.50, 0.08, 1.46), bodyPaintMat);
     roofCap.position.set(0, 0.91, 0.25);
 
     this.exteriorRoofGroup.add(windshield, rearWindow, leftWindow, rightWindow, roofCap);
@@ -740,9 +741,9 @@ export class DrivingWorld {
       steerPivot.position.set(wPhys.localMount.x, wPhys.hubLocalY, wPhys.localMount.z);
 
       // Non-spinning brake caliper & rotor hub (stays visible on chassis when wheel detaches!)
-      const caliper = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.15, 0.11), caliperMat);
+      const caliper = new THREE.Mesh(smoothBox(0.24, 0.15, 0.11), caliperMat);
       caliper.position.set(wPhys.localMount.x < 0 ? -0.04 : 0.04, 0.02, wPhys.isFront ? 0.11 : -0.11);
-      const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.05, 16), chromeMat);
+      const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.05, 28), chromeMat);
       rotor.rotation.z = Math.PI / 2;
       steerPivot.add(caliper, rotor);
 
@@ -752,15 +753,15 @@ export class DrivingWorld {
       // Complete detachable wheel assembly (tire + rim + spokes + hubcap detach together as 1 physical wheel!)
       const wheelAssembly = new THREE.Group();
       const tire = new THREE.Mesh(
-        new THREE.CylinderGeometry(this.physics.wheelRadius, this.physics.wheelRadius, 0.27, 22),
+        new THREE.CylinderGeometry(this.physics.wheelRadius, this.physics.wheelRadius, 0.27, 28),
         tireMat
       );
       tire.rotation.z = Math.PI / 2;
-      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.28, 16), rimMat);
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.28, 28), rimMat);
       rim.rotation.z = Math.PI / 2;
-      const spoke1 = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.36, 0.05), spokeAccentMat);
-      const spoke2 = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.05, 0.36), chromeMat);
-      const hubcap = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.04, 14), chromeMat);
+      const spoke1 = new THREE.Mesh(smoothBox(0.29, 0.36, 0.05), spokeAccentMat);
+      const spoke2 = new THREE.Mesh(smoothBox(0.29, 0.05, 0.36), chromeMat);
+      const hubcap = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.04, 28), chromeMat);
       hubcap.rotation.z = Math.PI / 2;
       hubcap.position.set(wPhys.localMount.x < 0 ? -0.15 : 0.15, 0, 0);
 
@@ -780,11 +781,11 @@ export class DrivingWorld {
     this.cockpitOnlyGroup = new THREE.Group();
     this.carRig.add(this.cockpitOnlyGroup);
 
-    const dashBody = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.36, 0.62), trimMat);
+    const dashBody = new THREE.Mesh(smoothBox(1.62, 0.36, 0.62), trimMat);
     dashBody.position.set(0, 0.26, -0.72);
     this.cockpitOnlyGroup.add(dashBody);
 
-    const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.17, 0.08), trimMat);
+    const bezel = new THREE.Mesh(smoothBox(0.46, 0.17, 0.08), trimMat);
     bezel.position.set(0, 0.515, -0.63);
     bezel.rotation.x = -0.14;
     this.cockpitOnlyGroup.add(bezel);
@@ -805,20 +806,20 @@ export class DrivingWorld {
     this.cockpitOnlyGroup.add(clusterScreen);
 
     // A-pillars & roof header
-    const pillarGeo = new THREE.BoxGeometry(0.068, 0.78, 0.08);
+    const pillarGeo = smoothBox(0.068, 0.78, 0.08);
     const leftPillar = new THREE.Mesh(pillarGeo, trimMat);
     leftPillar.position.set(-0.76, 0.76, -0.64);
     leftPillar.rotation.set(0.55, 0, -0.18);
     const rightPillar = new THREE.Mesh(pillarGeo, trimMat);
     rightPillar.position.set(0.76, 0.76, -0.64);
     rightPillar.rotation.set(0.55, 0, 0.18);
-    const roofHeader = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.08, 0.14), trimMat);
+    const roofHeader = new THREE.Mesh(smoothBox(1.66, 0.08, 0.14), trimMat);
     roofHeader.position.set(0, 1.10, -0.32);
     this.cockpitOnlyGroup.add(leftPillar, rightPillar, roofHeader);
 
     for (const sx of [-0.90, 0.90]) {
       const sideTag = sx < 0 ? 'L' : 'R';
-      const housing = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.095, 0.08), bodyPaintMat);
+      const housing = new THREE.Mesh(smoothBox(0.16, 0.095, 0.08), bodyPaintMat);
       housing.position.set(sx, 0.52, -0.68);
       this.carBodyPivot.add(housing);
       this.partsSystem.registerPart(`mirror${sideTag}`, housing, this.carBodyPivot, {
@@ -872,19 +873,19 @@ export class DrivingWorld {
       pivot.position.set(sx * 0.85, 0.12, 0.15);
 
       const wingAssembly = new THREE.Group();
-      const wingMain = new THREE.Mesh(new THREE.BoxGeometry(3.45, 0.10, 1.55), paint);
+      const wingMain = new THREE.Mesh(smoothBox(3.45, 0.10, 1.55), paint);
       wingMain.position.set(sx * 1.72, 0, 0.32);
       wingMain.rotation.y = sx * -0.34;
-      const wingStripe = new THREE.Mesh(new THREE.BoxGeometry(3.35, 0.11, 0.14), accentMat);
+      const wingStripe = new THREE.Mesh(smoothBox(3.35, 0.11, 0.14), accentMat);
       wingStripe.position.set(sx * 1.72, 0.01, -0.32);
       wingStripe.rotation.y = sx * -0.34;
 
-      const aileron = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.07, 0.34), trim);
+      const aileron = new THREE.Mesh(smoothBox(1.45, 0.07, 0.34), trim);
       aileron.position.set(sx * 2.25, 0, 1.12);
       aileron.rotation.y = sx * -0.28;
       this.jetAilerons[side] = aileron;
 
-      const wingtip = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.42, 0.92), accentMat);
+      const wingtip = new THREE.Mesh(smoothBox(0.14, 0.42, 0.92), accentMat);
       wingtip.position.set(sx * 3.38, 0.18, 0.86);
 
       wingAssembly.add(wingMain, wingStripe, aileron, wingtip);
@@ -902,10 +903,10 @@ export class DrivingWorld {
     this.jetTailPivot = new THREE.Group();
     this.jetTailPivot.position.set(0, 0.42, 1.85);
     const tailAssembly = new THREE.Group();
-    const vFin = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.65, 1.35), paint);
+    const vFin = new THREE.Mesh(smoothBox(0.12, 1.65, 1.35), paint);
     vFin.position.set(0, 0.82, 0.18);
     vFin.rotation.x = -0.28;
-    const rudder = new THREE.Mesh(new THREE.BoxGeometry(0.10, 1.35, 0.44), trim);
+    const rudder = new THREE.Mesh(smoothBox(0.10, 1.35, 0.44), trim);
     rudder.position.set(0, 0.82, 0.88);
     this.jetRudder = rudder;
     tailAssembly.add(vFin, rudder);
@@ -925,7 +926,7 @@ export class DrivingWorld {
       const tag = sx < 0 ? 'L' : 'R';
       const stabPivot = new THREE.Group();
       stabPivot.position.set(sx * 0.88, 0.22, 2.02);
-      const stab = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.08, 0.68), trim);
+      const stab = new THREE.Mesh(smoothBox(1.45, 0.08, 0.68), trim);
       stab.position.set(sx * 0.72, 0, 0.12);
       stab.rotation.y = sx * -0.22;
       stabPivot.add(stab);
@@ -935,7 +936,7 @@ export class DrivingWorld {
 
       const nozPivot = new THREE.Group();
       nozPivot.position.set(sx * 0.48, 0.04, 2.25);
-      const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.32, 0.72, 16), chrome);
+      const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.32, 0.72, 28), chrome);
       nozzle.rotation.x = Math.PI / 2;
       nozzle.position.set(0, 0, 0.28);
       nozPivot.add(nozzle);
@@ -967,9 +968,9 @@ export class DrivingWorld {
       const gPivot = new THREE.Group();
       gPivot.position.set(gs.pos[0], gs.pos[1], gs.pos[2]);
       const strutGroup = new THREE.Group();
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.66, 10), chrome);
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.66, 28), chrome);
       leg.position.set(0, -0.33, 0);
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.14, 14), gearTireMat);
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.14, 28), gearTireMat);
       wheel.rotation.z = Math.PI / 2;
       wheel.position.set(0, -0.64, 0);
       strutGroup.add(leg, wheel);
@@ -1003,7 +1004,7 @@ export class DrivingWorld {
     // Pelvis & Articulated Upper Torso Group
     this.mechaPelvis = new THREE.Group();
     this.mechaGroup.add(this.mechaPelvis);
-    const pelvisBlock = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.44, 0.92), trim);
+    const pelvisBlock = new THREE.Mesh(smoothBox(1.55, 0.44, 0.92), trim);
     this.mechaPelvis.add(pelvisBlock);
 
     this.mechaTorso = new THREE.Group();
@@ -1011,9 +1012,9 @@ export class DrivingWorld {
     this.mechaPelvis.add(this.mechaTorso);
 
     // Armored Chest Core
-    const chestArmor = new THREE.Mesh(new THREE.BoxGeometry(1.88, 1.38, 1.08), paint);
+    const chestArmor = new THREE.Mesh(smoothBox(1.88, 1.38, 1.08), paint);
     chestArmor.position.set(0, 0.85, -0.04);
-    const reactorCore = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.14, 16), visorMat);
+    const reactorCore = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.14, 28), visorMat);
     reactorCore.rotation.x = Math.PI / 2;
     reactorCore.position.set(0, 0.96, -0.56);
     this.mechaTorso.add(chestArmor, reactorCore);
@@ -1022,10 +1023,10 @@ export class DrivingWorld {
     this.mechaHeadPivot = new THREE.Group();
     this.mechaHeadPivot.position.set(0, 1.65, -0.05);
     const headUnit = new THREE.Group();
-    const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.56, 0.66), paint);
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.18, 0.10), visorMat);
+    const helmet = new THREE.Mesh(smoothBox(0.62, 0.56, 0.66), paint);
+    const visor = new THREE.Mesh(smoothBox(0.54, 0.18, 0.10), visorMat);
     visor.position.set(0, 0.04, -0.32);
-    const crest = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.24, 0.54), chrome);
+    const crest = new THREE.Mesh(smoothBox(0.10, 0.24, 0.54), chrome);
     crest.position.set(0, 0.34, 0.02);
     headUnit.add(helmet, visor, crest);
     this.mechaHeadPivot.add(headUnit);
@@ -1034,11 +1035,11 @@ export class DrivingWorld {
 
     // Dorsal Jump-Jet Pack + Emissive Plasma Thruster Cones (Zero Smoke!)
     this.mechaThrusterCones = [];
-    const jetPack = new THREE.Mesh(new THREE.BoxGeometry(1.22, 1.05, 0.52), trim);
+    const jetPack = new THREE.Mesh(smoothBox(1.22, 1.05, 0.52), trim);
     jetPack.position.set(0, 0.92, 0.68);
     this.mechaTorso.add(jetPack);
     for (const sx of [-0.38, 0.38]) {
-      const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.45, 12), chrome);
+      const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.45, 28), chrome);
       pod.position.set(sx, 0.55, 0.84);
       pod.rotation.x = 0.25;
       const flame = new THREE.Mesh(new THREE.ConeGeometry(0.18, 1.35, 10), thrusterMat);
@@ -1060,12 +1061,12 @@ export class DrivingWorld {
       this.mechaTorso.add(shoulderPivot);
 
       // Destructible Shoulder Pauldron (Left/Right Plane)
-      const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.52, 0.88), paint);
+      const pauldron = new THREE.Mesh(smoothBox(0.64, 0.52, 0.88), paint);
       pauldron.position.set(sx * 0.14, 0.16, 0);
       shoulderPivot.add(pauldron);
       this.partsSystem.registerPart(`mechaShoulder${tag}`, pauldron, shoulderPivot, { plane: side, form: 'mecha' });
 
-      const upperArm = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.95, 0.38), trim);
+      const upperArm = new THREE.Mesh(smoothBox(0.36, 0.95, 0.38), trim);
       upperArm.position.set(sx * 0.12, -0.48, 0);
       shoulderPivot.add(upperArm);
 
@@ -1073,12 +1074,12 @@ export class DrivingWorld {
       elbowPivot.position.set(sx * 0.12, -0.96, 0);
       shoulderPivot.add(elbowPivot);
 
-      const forearmCore = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.88, 0.36), chrome);
+      const forearmCore = new THREE.Mesh(smoothBox(0.34, 0.88, 0.36), chrome);
       forearmCore.position.set(0, -0.44, 0);
       elbowPivot.add(forearmCore);
 
       // Destructible Forearm Armor Plate (Left/Right Plane)
-      const armPlate = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.78, 0.44), paint);
+      const armPlate = new THREE.Mesh(smoothBox(0.14, 0.78, 0.44), paint);
       armPlate.position.set(sx * 0.22, -0.44, 0);
       elbowPivot.add(armPlate);
       this.partsSystem.registerPart(`mechaArmPlate${tag}`, armPlate, elbowPivot, { plane: side, form: 'mecha' });
@@ -1086,15 +1087,15 @@ export class DrivingWorld {
       // Articulated 5-Finger Mecha Hand (Palm + Thumb + 4 articulated fingers!)
       const handGroup = new THREE.Group();
       handGroup.position.set(0, -0.94, 0);
-      const palm = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.16), trim);
+      const palm = new THREE.Mesh(smoothBox(0.28, 0.24, 0.16), trim);
       handGroup.add(palm);
       for (let f = 0; f < 4; f++) {
-        const finger = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.05), chrome);
+        const finger = new THREE.Mesh(smoothBox(0.05, 0.24, 0.05), chrome);
         finger.position.set(-0.09 + f * 0.06, -0.22, -0.02);
         finger.rotation.x = 0.22;
         handGroup.add(finger);
       }
-      const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.19, 0.055), chrome);
+      const thumb = new THREE.Mesh(smoothBox(0.055, 0.19, 0.055), chrome);
       thumb.position.set(-sx * 0.16, -0.08, -0.08);
       thumb.rotation.z = sx * 0.45;
       handGroup.add(thumb);
@@ -1111,9 +1112,9 @@ export class DrivingWorld {
       hipPivot.position.set(sx * this.mecha.footStanceX, 0, 0);
       this.mechaPelvis.add(hipPivot);
 
-      const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.48, this.mecha.thighLen, 0.56), paint);
+      const thigh = new THREE.Mesh(smoothBox(0.48, this.mecha.thighLen, 0.56), paint);
       thigh.position.set(0, -this.mecha.thighLen * 0.5, 0);
-      const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, this.mecha.thighLen * 0.85, 10), chrome);
+      const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, this.mecha.thighLen * 0.85, 28), chrome);
       piston.position.set(0, -this.mecha.thighLen * 0.5, -0.28);
       hipPivot.add(thigh, piston);
 
@@ -1121,9 +1122,9 @@ export class DrivingWorld {
       kneePivot.position.set(0, -this.mecha.thighLen, 0);
       hipPivot.add(kneePivot);
 
-      const kneeCap = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.32, 0.44), trim);
+      const kneeCap = new THREE.Mesh(smoothBox(0.52, 0.32, 0.44), trim);
       kneeCap.position.set(0, 0, -0.18);
-      const shin = new THREE.Mesh(new THREE.BoxGeometry(0.46, this.mecha.shinLen, 0.52), paint);
+      const shin = new THREE.Mesh(smoothBox(0.46, this.mecha.shinLen, 0.52), paint);
       shin.position.set(0, -this.mecha.shinLen * 0.5, 0);
       const calfFlame = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.95, 8), thrusterMat);
       calfFlame.position.set(0, -this.mecha.shinLen * 0.65, 0.34);
@@ -1136,7 +1137,7 @@ export class DrivingWorld {
       anklePivot.position.set(0, -this.mecha.shinLen, 0);
       kneePivot.add(anklePivot);
 
-      const footSole = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.22, 1.05), trim);
+      const footSole = new THREE.Mesh(smoothBox(0.58, 0.22, 1.05), trim);
       footSole.position.set(0, 0.11, -0.16);
       anklePivot.add(footSole);
 
@@ -1155,7 +1156,7 @@ export class DrivingWorld {
     this.consoleGroup.rotation.set(-0.18, -0.32, 0, 'YXZ');
     this.cockpitOnlyGroup.add(this.consoleGroup);
 
-    const backing = new THREE.Mesh(new THREE.BoxGeometry(0.255, 0.235, 0.032), trimMat);
+    const backing = new THREE.Mesh(smoothBox(0.255, 0.235, 0.032), trimMat);
     backing.position.set(0, 0, -0.016);
     this.consoleGroup.add(backing);
 
@@ -1178,7 +1179,7 @@ export class DrivingWorld {
         roughness: 0.35,
         metalness: 0.2,
       });
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(s.w, s.h, 0.022), mat);
+      const mesh = new THREE.Mesh(smoothBox(s.w, s.h, 0.022), mat);
       mesh.position.set(s.x, s.y, 0.011);
       mesh.userData.cockpitBtnId = s.id;
       this.consoleGroup.add(mesh);
@@ -1287,7 +1288,7 @@ export class DrivingWorld {
     this.cockpitOnlyGroup.add(this.wheelMount);
 
     const colMat = new THREE.MeshStandardMaterial({ color: '#1b2230', roughness: 0.5, metalness: 0.6 });
-    const column = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.044, 0.26, 14), colMat);
+    const column = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.044, 0.26, 28), colMat);
     column.rotation.x = Math.PI / 2;
     column.position.set(0, 0, -0.15);
     this.wheelMount.add(column);
@@ -1310,13 +1311,13 @@ export class DrivingWorld {
     topStripe.rotation.z = Math.PI / 2 - 0.08;
     this.wheelGroup.add(topStripe);
 
-    const spokeH = new THREE.Mesh(new THREE.BoxGeometry(WHEEL_RADIUS * 1.84, 0.032, 0.018), spokeMat);
+    const spokeH = new THREE.Mesh(smoothBox(WHEEL_RADIUS * 1.84, 0.032, 0.018), spokeMat);
     spokeH.position.set(0, -0.012, -0.006);
-    const spokeV = new THREE.Mesh(new THREE.BoxGeometry(0.036, WHEEL_RADIUS * 0.92, 0.018), spokeMat);
+    const spokeV = new THREE.Mesh(smoothBox(0.036, WHEEL_RADIUS * 0.92, 0.018), spokeMat);
     spokeV.position.set(0, -WHEEL_RADIUS * 0.46, -0.006);
     this.wheelGroup.add(spokeH, spokeV);
 
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.064, 0.038, 24), hubMat);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.064, 0.038, 28), hubMat);
     hub.rotation.x = Math.PI / 2;
     hub.position.set(0, -0.006, 0.005);
     this.wheelGroup.add(hub);

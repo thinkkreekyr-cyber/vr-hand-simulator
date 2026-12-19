@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { smoothBox } from './smoothGeometry.js';
 
 /**
  * Colossal Multi-Phase Cyber-Mechanical Boss ("OMEGA-TITAN MK-IV" Siege Mech / Gunship):
@@ -69,9 +70,9 @@ export class OmegaTitanBoss {
     this.legsGroup = new THREE.Group();
     this.root.add(this.legsGroup);
     for (const sx of [-3.4, 3.4]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(2.4, 7.2, 2.8), chassisMat);
+      const leg = new THREE.Mesh(smoothBox(2.4, 7.2, 2.8), chassisMat);
       leg.position.set(sx, 3.6, 0);
-      const foot = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.2, 4.4), armorMat);
+      const foot = new THREE.Mesh(smoothBox(3.2, 1.2, 4.4), armorMat);
       foot.position.set(sx, 0.6, 0);
       this.legsGroup.add(leg, foot);
     }
@@ -81,7 +82,7 @@ export class OmegaTitanBoss {
     this.torsoPivot.position.set(0, 8.2, 0);
     this.root.add(this.torsoPivot);
 
-    const coreBody = new THREE.Mesh(new THREE.BoxGeometry(7.2, 6.2, 5.2), chassisMat);
+    const coreBody = new THREE.Mesh(smoothBox(7.2, 6.2, 5.2), chassisMat);
     coreBody.position.set(0, 2.2, 0);
     this.torsoPivot.add(coreBody);
 
@@ -92,16 +93,16 @@ export class OmegaTitanBoss {
     this.weakPoints.push({ id: 'chestCore', mesh: this.chestCoreMesh, radius: 2.5, mult: 2.5, intact: true });
 
     // Glowing Eye Visor Head
-    const head = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.2, 3.0), chassisMat);
+    const head = new THREE.Mesh(smoothBox(3.2, 2.2, 3.0), chassisMat);
     head.position.set(0, 6.4, 0.4);
-    this.eyeVisor = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.65, 0.35), accentRed);
+    this.eyeVisor = new THREE.Mesh(smoothBox(2.6, 0.65, 0.35), accentRed);
     this.eyeVisor.position.set(0, 6.5, 1.95);
     this.torsoPivot.add(head, this.eyeVisor);
 
     // Shoulder Reactor Cores (Weak Points L & R — 2.5x Critical Damage!)
     for (const sx of [-4.6, 4.6]) {
       const tag = sx < 0 ? 'L' : 'R';
-      const reactor = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 2.4, 14), coreMat);
+      const reactor = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 2.4, 28), coreMat);
       reactor.position.set(sx, 5.6, 0);
       this.torsoPivot.add(reactor);
       this.weakPoints.push({ id: `shoulderCore${tag}`, mesh: reactor, radius: 2.4, mult: 2.5, intact: true });
@@ -110,9 +111,9 @@ export class OmegaTitanBoss {
     // Dual Heavy Siege Cannon Arms
     this.armMuzzles = [];
     for (const sx of [-5.6, 5.6]) {
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.4, 6.4), chassisMat);
+      const arm = new THREE.Mesh(smoothBox(2.2, 2.4, 6.4), chassisMat);
       arm.position.set(sx, 2.0, 2.2);
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 3.8, 12), accentRed);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 3.8, 28), accentRed);
       barrel.rotation.x = Math.PI / 2;
       barrel.position.set(sx, 2.0, 6.2);
       const muz = new THREE.Object3D();
@@ -144,7 +145,7 @@ export class OmegaTitanBoss {
       { id: 'legGuard',           pos: [ 0.0, -3.4, 1.80], size: [8.4, 2.2, 0.9], hp: 200 },
     ];
     for (const ps of plateSpecs) {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(ps.size[0], ps.size[1], ps.size[2]), armorMat.clone());
+      const mesh = new THREE.Mesh(smoothBox(ps.size[0], ps.size[1], ps.size[2]), armorMat.clone());
       mesh.position.set(ps.pos[0], ps.pos[1], ps.pos[2]);
       this.torsoPivot.add(mesh);
       this.armorPlates.push({
@@ -165,7 +166,7 @@ export class OmegaTitanBoss {
 
     this.beamTelegraphMat = new THREE.MeshBasicMaterial({ color: '#fbbf24', transparent: true, opacity: 0.45 });
     this.beamActiveMat = new THREE.MeshBasicMaterial({ color: '#ef4444', transparent: true, opacity: 0.92 });
-    const bGeo = new THREE.CylinderGeometry(0.65, 0.65, 115, 10);
+    const bGeo = new THREE.CylinderGeometry(0.65, 0.65, 115, 28);
     bGeo.rotateX(Math.PI / 2);
     bGeo.translate(0, 0, 57.5);
     this.beamMesh = new THREE.Mesh(bGeo, this.beamTelegraphMat);
@@ -183,13 +184,13 @@ export class OmegaTitanBoss {
 
     // Clean Cyan-Gold Core Overload Victory Ring (zero smoke!)
     this.overloadSphere = new THREE.Mesh(
-      new THREE.SphereGeometry(2.5, 20, 16),
+      new THREE.SphereGeometry(2.5, 28, 20),
       new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0, wireframe: true })
     );
     this.overloadSphere.visible = false;
     this.scene.add(this.overloadSphere);
 
-    this._bossBoltGeo = new THREE.SphereGeometry(0.65, 10, 8);
+    this._bossBoltGeo = new THREE.SphereGeometry(0.65, 28, 20);
     this._bossBoltMat = new THREE.MeshBasicMaterial({ color: '#f97316' });
   }
 

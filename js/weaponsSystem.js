@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { smoothBox } from './smoothGeometry.js';
 
 const DEPLOY_DURATION_SEC = 0.45; // Exact 0.45s smooth mechanical servo deployment sequence!
 
@@ -56,7 +57,7 @@ export class WeaponsSystem {
     this.slashHitDealt = false;
     this.activeSlashType = 0;
 
-    this._boltGeo = new THREE.CylinderGeometry(0.11, 0.11, 3.6, 8);
+    this._boltGeo = new THREE.CylinderGeometry(0.11, 0.11, 3.6, 28);
     this._boltGeo.rotateX(Math.PI / 2);
     this._boltMat = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
     this._boltCoreMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
@@ -144,7 +145,7 @@ export class WeaponsSystem {
       bay.position.set(sx, 0.36, -1.18);
       carBodyPivot.add(bay);
 
-      const hatch = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.05, 0.56), bodyPaintMat);
+      const hatch = new THREE.Mesh(smoothBox(0.32, 0.05, 0.56), bodyPaintMat);
       hatch.position.set(0, 0.05, 0);
       bay.add(hatch);
 
@@ -155,12 +156,12 @@ export class WeaponsSystem {
       const gimbal = new THREE.Group();
       elevator.add(gimbal);
 
-      const pod = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.42), gunMetal);
-      const b1 = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 0.72, 8), chromeMat);
+      const pod = new THREE.Mesh(smoothBox(0.24, 0.16, 0.42), gunMetal);
+      const b1 = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 0.72, 28), chromeMat);
       b1.rotation.x = Math.PI / 2; b1.position.set(-0.055, 0.02, -0.42);
-      const b2 = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 0.72, 8), chromeMat);
+      const b2 = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 0.72, 28), chromeMat);
       b2.rotation.x = Math.PI / 2; b2.position.set(0.055, 0.02, -0.42);
-      const tip = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.06, 0.08), glowCyan);
+      const tip = new THREE.Mesh(smoothBox(0.18, 0.06, 0.08), glowCyan);
       tip.position.set(0, 0.02, -0.76);
       gimbal.add(pod, b1, b2, tip);
 
@@ -178,7 +179,7 @@ export class WeaponsSystem {
       bay.position.set(sx, -0.06, -0.45);
       jetGroup.add(bay);
 
-      const door = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.05, 1.35), bodyPaintMat);
+      const door = new THREE.Mesh(smoothBox(0.38, 0.05, 1.35), bodyPaintMat);
       door.position.set(0, -0.04, 0);
       bay.add(door);
 
@@ -186,10 +187,10 @@ export class WeaponsSystem {
       cannon.position.set(0, 0.08, 0.4);
       bay.add(cannon);
 
-      const shroud = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.20, 1.45), gunMetal);
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.068, 1.85, 10), chromeMat);
+      const shroud = new THREE.Mesh(smoothBox(0.26, 0.20, 1.45), gunMetal);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.068, 1.85, 28), chromeMat);
       barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0, -1.15);
-      const coil = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.25, 10), glowCyan);
+      const coil = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.25, 28), glowCyan);
       coil.rotation.x = Math.PI / 2; coil.position.set(0, 0, -1.85);
       cannon.add(shroud, barrel, coil);
 
@@ -211,19 +212,19 @@ export class WeaponsSystem {
 
       const dorsalFlapPivot = new THREE.Group();
       dorsalFlapPivot.position.set(sx * 0.08, 0.28, 0);
-      const dorsalFlap = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.64, 0.26), bodyPaintMat);
+      const dorsalFlap = new THREE.Mesh(smoothBox(0.10, 0.64, 0.26), bodyPaintMat);
       dorsalFlap.position.set(0, -0.32, 0);
       dorsalFlapPivot.add(dorsalFlap);
       blasterBay.add(dorsalFlapPivot);
 
       const blasterBarrelGroup = new THREE.Group();
       blasterBarrelGroup.position.set(0, 0.16, 0);
-      const housing = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.42, 0.22), gunMetal);
-      const mb1 = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.035, 0.56, 8), chromeMat);
+      const housing = new THREE.Mesh(smoothBox(0.18, 0.42, 0.22), gunMetal);
+      const mb1 = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.035, 0.56, 28), chromeMat);
       mb1.position.set(0, -0.44, -0.05);
-      const mb2 = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.035, 0.56, 8), chromeMat);
+      const mb2 = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.035, 0.56, 28), chromeMat);
       mb2.position.set(0, -0.44, 0.05);
-      const tipGlow = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.09, 0.18), glowCyan);
+      const tipGlow = new THREE.Mesh(smoothBox(0.12, 0.09, 0.18), glowCyan);
       tipGlow.position.set(0, -0.74, 0);
       const muzzle = new THREE.Object3D();
       muzzle.position.set(0, -0.82, 0);
@@ -239,20 +240,20 @@ export class WeaponsSystem {
       foldHinge.rotation.x = Math.PI;
       swordMount.add(foldHinge);
 
-      const housingPanel = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.52, 0.12), trimMat);
+      const housingPanel = new THREE.Mesh(smoothBox(0.18, 0.52, 0.12), trimMat);
       housingPanel.position.set(0, -0.22, 0.04);
-      const hilt = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.46, 0.16), chromeMat);
+      const hilt = new THREE.Mesh(smoothBox(0.14, 0.46, 0.16), chromeMat);
       hilt.position.set(0, -0.26, -0.04);
-      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.10, 0.22), gunMetal);
+      const guard = new THREE.Mesh(smoothBox(0.42, 0.10, 0.22), gunMetal);
       guard.position.set(0, -0.48, -0.04);
-      const emitter = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.16), glowCrimson);
+      const emitter = new THREE.Mesh(smoothBox(0.18, 0.08, 0.16), glowCrimson);
       emitter.position.set(0, -0.54, -0.04);
 
       const bladePivot = new THREE.Group();
       bladePivot.position.set(0, -0.56, -0.04);
-      const coreBlade = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.20, 0.16), glowCyan);
+      const coreBlade = new THREE.Mesh(smoothBox(0.06, 2.20, 0.16), glowCyan);
       coreBlade.position.set(0, -1.10, 0);
-      const edgeBlade = new THREE.Mesh(new THREE.BoxGeometry(0.11, 2.24, 0.06), glowCrimson);
+      const edgeBlade = new THREE.Mesh(smoothBox(0.11, 2.24, 0.06), glowCrimson);
       edgeBlade.position.set(0, -1.10, -0.06);
       const bladeTip = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.34, 4), glowCyan);
       bladeTip.rotation.x = Math.PI;

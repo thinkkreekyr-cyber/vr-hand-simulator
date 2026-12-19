@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SceneWorld } from './sceneWorld.js';
 import { DrivingWorld } from './drivingWorld.js';
 import { SandwichShopWorld } from './sandwichShopWorld.js';
@@ -38,6 +39,21 @@ export class EnvironmentManager {
       sandwich: { left: new HandRig('left'), right: new HandRig('right') },
       hero: { left: new HandRig('left'), right: new HandRig('right') },
     };
+
+    // Soft studio reflections on every scene so metal/paint/clearcoat surfaces read as
+    // smooth and glossy instead of flat. Generated once and shared by all four worlds.
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      pmrem.dispose();
+      for (const w of [this.workbench, this.driving, this.sandwich, this.hero]) {
+        if (!w?.scene) continue;
+        w.scene.environment = envTex;
+        w.scene.environmentIntensity = 0.3;
+      }
+    } catch (err) {
+      console.warn('[EnvManager] Environment reflections unavailable:', err);
+    }
 
     this.workbench.registerHand('left', this.hands.workbench.left);
     this.workbench.registerHand('right', this.hands.workbench.right);

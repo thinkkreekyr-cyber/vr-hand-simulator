@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { smoothBox } from './smoothGeometry.js';
 import { loadModelGLB } from './glbLoader.js';
 
 export const HERO_ROSTER = [
@@ -102,7 +103,7 @@ export const BEN10_ALIENS = [
 ];
 
 // Shared GPU resources: reused by every projectile/burst instead of allocating per shot.
-const SHARED_SPHERE_GEO = new THREE.SphereGeometry(1, 12, 10);
+const SHARED_SPHERE_GEO = new THREE.SphereGeometry(1, 28, 20);
 const _basicMatCache = new Map();
 function sharedBasicMat(color) {
   let m = _basicMatCache.get(color);
@@ -268,7 +269,7 @@ export class HeroSimWorld {
 
     // Traditional Wooden Martial Dojo Courtyard (West Zone: x = -34, z = -18)
     const dojoFloor = new THREE.Mesh(
-      new THREE.BoxGeometry(32, 0.35, 28),
+      smoothBox(32, 0.35, 28),
       new THREE.MeshStandardMaterial({ color: '#7c2d12', roughness: 0.65 })
     );
     dojoFloor.position.set(-34, 0.175, -18);
@@ -276,12 +277,12 @@ export class HeroSimWorld {
     this.scene.add(dojoFloor);
 
     const roofMat = new THREE.MeshStandardMaterial({ color: '#991b1b', roughness: 0.45, metalness: 0.2 });
-    const dojoGate = new THREE.Mesh(new THREE.BoxGeometry(10, 0.9, 2.2), roofMat);
+    const dojoGate = new THREE.Mesh(smoothBox(10, 0.9, 2.2), roofMat);
     dojoGate.position.set(-34, 6.4, -4);
     this.scene.add(dojoGate);
     for (const px of [-38, -30]) {
       const pillar = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.38, 0.44, 6.4, 14),
+        new THREE.CylinderGeometry(0.38, 0.44, 6.4, 28),
         new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.4 })
       );
       pillar.position.set(px, 3.2, -4);
@@ -311,7 +312,7 @@ export class HeroSimWorld {
 
     for (const b of towerSpecs) {
       const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(b.w, b.h, b.d),
+        smoothBox(b.w, b.h, b.d),
         new THREE.MeshStandardMaterial({ color: b.color, roughness: 0.32, metalness: 0.55 })
       );
       mesh.position.set(b.x, b.h * 0.5, b.z);
@@ -319,7 +320,7 @@ export class HeroSimWorld {
       mesh.receiveShadow = true;
       this.scene.add(mesh);
 
-      const roofBeacon = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.3, 0.45, b.d + 0.3), winTrimMat);
+      const roofBeacon = new THREE.Mesh(smoothBox(b.w + 0.3, 0.45, b.d + 0.3), winTrimMat);
       roofBeacon.position.set(b.x, b.h + 0.22, b.z);
       this.scene.add(roofBeacon);
 
@@ -352,7 +353,7 @@ export class HeroSimWorld {
 
     // Morph / Aura Sphere (smooth 0.55s energy flash on every Hero, Form & Omnitrix Alien change!)
     this.morphSphere = new THREE.Mesh(
-      new THREE.SphereGeometry(1.15, 20, 16),
+      new THREE.SphereGeometry(1.15, 28, 20),
       new THREE.MeshBasicMaterial({ color: '#22c55e', transparent: true, opacity: 0, wireframe: false })
     );
     this.morphSphere.position.y = 1.05;
@@ -367,11 +368,26 @@ export class HeroSimWorld {
     this.playerRoot.add(this.auraRing);
 
     // Superman Flowing Physics Cape (visible when Superman is active!)
+    // Curved cape hung from the shoulders (pivot at the top edge), tapered at the neck,
+    // wrapped around the back and rippled per-vertex each frame.
+    const capeGeo = new THREE.PlaneGeometry(0.9, 1.35, 12, 18);
+    capeGeo.translate(0, -1.35 / 2, 0);
+    const cp = capeGeo.attributes.position;
+    for (let i = 0; i < cp.count; i++) {
+      const t = -cp.getY(i) / 1.35;           // 0 at shoulders -> 1 at hem
+      const x = cp.getX(i) * (0.5 + 0.5 * t);  // taper toward the neck
+      const u = x / 0.45;
+      cp.setX(i, x);
+      cp.setZ(i, -0.16 * u * u * (1 - 0.45 * t)); // wrap around the back
+    }
+    this._capeBase = Float32Array.from(cp.array);
+    capeGeo.computeVertexNormals();
     this.capeMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.92, 1.48, 6, 10),
-      new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.45, side: THREE.DoubleSide })
+      capeGeo,
+      new THREE.MeshStandardMaterial({ color: '#c81e1e', roughness: 0.72, metalness: 0.0, side: THREE.DoubleSide })
     );
-    this.capeMesh.position.set(0, 1.38, 0.24);
+    this.capeMesh.castShadow = true;
+    this.capeMesh.position.set(0, 1.5, 0.2);
     this.capeMesh.visible = false;
     this.playerRoot.add(this.capeMesh);
 
@@ -394,7 +410,7 @@ export class HeroSimWorld {
 
     // Continuous Beam Mesh (Superman Heat-Vision / Iron Man Unibeam / Upgrade / Way Big Cross-Beam)
     this.beamMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.16, 0.22, 1, 12),
+      new THREE.CylinderGeometry(0.16, 0.22, 1, 28),
       new THREE.MeshBasicMaterial({ color: '#ef4444', transparent: true, opacity: 0.88 })
     );
     this.beamMesh.visible = false;
@@ -441,7 +457,26 @@ export class HeroSimWorld {
           }
         });
       }
+      // Superman gets the animated cloth cape instead of the model's stiff cape slab.
       this.modelSlot.add(sceneClone);
+      if (this.heroId === 'superman') {
+        // Anchor the cloth cape exactly where the model's cape slab was, then hide the slab.
+        this.playerRoot.updateMatrixWorld(true);
+        const inv = new THREE.Matrix4().copy(this.playerRoot.matrixWorld).invert();
+        const capeBox = new THREE.Box3();
+        sceneClone.traverse((n) => {
+          if (n.isMesh && /cape/i.test(n.name)) {
+            n.geometry.computeBoundingBox();
+            capeBox.union(n.geometry.boundingBox.clone().applyMatrix4(n.matrixWorld).applyMatrix4(inv));
+            n.visible = false;
+          }
+        });
+        if (!capeBox.isEmpty()) {
+          const back = Math.sign((capeBox.min.z + capeBox.max.z) * 0.5) || 1;
+          this.capeMesh.position.set((capeBox.min.x + capeBox.max.x) * 0.5, capeBox.max.y, back > 0 ? capeBox.max.z : capeBox.min.z);
+          this.capeMesh.rotation.y = back > 0 ? 0 : Math.PI;
+        }
+      }
     }).catch((err) => console.warn(`[HeroSim] Failed to load ${glbFile}:`, err));
   }
 
@@ -590,7 +625,7 @@ export class HeroSimWorld {
       this.scene.add(pivot);
 
       const fallback = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.42, 0.36, 1.75, 14),
+        new THREE.CylinderGeometry(0.42, 0.36, 1.75, 28),
         new THREE.MeshStandardMaterial({ color: '#d97706', roughness: 0.85 })
       );
       fallback.position.y = 0.95;
@@ -598,7 +633,7 @@ export class HeroSimWorld {
 
       // Status overlays (FROZEN ice block, BURNING ring, WEBBED cocoon)
       const iceMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(1.15, 2.0, 1.15),
+        smoothBox(1.15, 2.0, 1.15),
         new THREE.MeshStandardMaterial({ color: '#38bdf8', transparent: true, opacity: 0.48, roughness: 0.1 })
       );
       iceMesh.position.y = 1.0;
@@ -606,7 +641,7 @@ export class HeroSimWorld {
       pivot.add(iceMesh);
 
       const webMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(0.75, 12, 10),
+        new THREE.SphereGeometry(0.75, 28, 20),
         new THREE.MeshBasicMaterial({ color: '#f8fafc', wireframe: true, transparent: true, opacity: 0.75 })
       );
       webMesh.position.y = 1.05;
@@ -718,7 +753,7 @@ export class HeroSimWorld {
       this.scene.add(this.bossRoot);
 
       const fallback = new THREE.Mesh(
-        new THREE.CylinderGeometry(2.2, 2.8, 7.5, 16),
+        new THREE.CylinderGeometry(2.2, 2.8, 7.5, 28),
         new THREE.MeshStandardMaterial({ color: '#7e22ce', roughness: 0.25, metalness: 0.8 })
       );
       fallback.position.y = 3.75;
@@ -1413,7 +1448,19 @@ export class HeroSimWorld {
 
     if (this.capeMesh.visible) {
       const spd = this.playerVel.length();
-      this.capeMesh.rotation.x = 0.22 + Math.min(1.05, spd * 0.032) + Math.sin(performance.now() * 0.01) * 0.08;
+      const now = performance.now() * 0.001;
+      this.capeMesh.rotation.x = -(0.12 + Math.min(1.15, spd * 0.034) + Math.sin(now * 2.2) * 0.04); // negative = hem swings out behind
+      // Cloth ripple: stronger toward the hem and when moving fast.
+      const pos = this.capeMesh.geometry.attributes.position;
+      const base = this._capeBase;
+      const amp = 0.035 + Math.min(0.09, spd * 0.004);
+      for (let i = 0; i < pos.count; i++) {
+        const bx = base[i * 3], by = base[i * 3 + 1], bz = base[i * 3 + 2];
+        const t = -by / 1.35;
+        pos.setZ(i, bz + Math.sin(now * 7.5 + t * 5.5 + bx * 4.0) * amp * t * t);
+      }
+      pos.needsUpdate = true;
+      this.capeMesh.geometry.computeVertexNormals();
     }
 
     if (this.kickAnimTimer > 0) {

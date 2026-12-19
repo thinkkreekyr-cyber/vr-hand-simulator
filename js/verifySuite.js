@@ -17,6 +17,9 @@ export async function runThreePassVerification(app) {
 
   const report = { pass1: {}, pass2: {}, pass3: {}, allPassed: false };
 
+  // Vehicle-form checks only work in Proving Grounds, so always start there.
+  setEnvironment('driving');
+
   // ==================== PASS 1: WORLD, DARK HILL, UNRESTRICTED TRAVEL & JET +65° TURN PITCH ====================
   const audit = facility.runPhysicalTraversalAudit();
   report.pass1.traversalAudit = audit.allPassed && audit.totalBlocked === 0;
