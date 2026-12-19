@@ -252,7 +252,9 @@ export class DrivingWorld {
     this.exteriorRoofGroup.scale.set(1, 1, 1);
     this.exteriorRoofGroup.position.z = 0;
     const g = new THREE.Group();
-    const shell = new THREE.Mesh(loft.shell, this.bodyPaintMat);
+    // Dark metal chassis under the panels: what you see when the body gets torn up.
+    this._chassisMat ||= new THREE.MeshStandardMaterial({ color: '#1f242c', roughness: 0.55, metalness: 0.75 });
+    const shell = new THREE.Mesh(loft.shell, this._chassisMat);
     const canopy = new THREE.Mesh(loft.canopy, this.glassMat);
     shell.castShadow = true;
     g.add(shell, canopy);

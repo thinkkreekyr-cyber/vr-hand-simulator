@@ -97,7 +97,7 @@ function patch(pointFn, style, u0, u1, a0, a1, nu, na, offset = 0) {
       if (offset) {
         pointFn(style, Math.min(1, u + 0.002), a, q).sub(p);
         pointFn(style, u, a + 0.01, r).sub(p);
-        const nrm = q.cross(r).normalize();
+        const nrm = r.cross(q).normalize(); // outward: panels sit proud, the chassis sits inside
         p.addScaledVector(nrm, offset);
       }
       pos.push(p.x, p.y, p.z);
@@ -129,7 +129,8 @@ export function buildCarBody(styleId) {
   const st = BODY_STYLES[styleId];
   if (!st) return null;
   const P = Math.PI;
-  const shell = patch(bodyPoint, st, 0, 1, -P, P, 64, 56);
+  // The shell is now the dark chassis underneath: sunk 3 cm so the paint panels cover it.
+  const shell = patch(bodyPoint, st, 0, 1, -P, P, 64, 56, -0.03);
   // end caps (closing the nose and tail) are implicit: width/height pinch at u = 0 / 1.
   const canopy = patch(canopyPoint, st, 0, 1, 0.02, P - 0.02, 28, 26);
   const p = st.panels;
@@ -145,13 +146,24 @@ export function buildCarBody(styleId) {
     rearWindow: patch(canopyPoint, st, czToU(st, st.canopy.z1 - 0.62), 0.98, 0.35, P - 0.35, 10, 16, 0.006),
     roofCap: patch(canopyPoint, st, czToU(st, -0.28), czToU(st, st.canopy.z1 - 0.65), 0.75, P - 0.75, 12, 10, 0.008),
     leftWindow: patch(canopyPoint, st, czToU(st, -0.3), czToU(st, st.canopy.z1 - 0.6), P - 0.72, P - 0.08, 12, 6, 0.006),
+    // Every other area of the body is its own detachable panel too (like the original car).
+    frontFenderR: patch(bodyPoint, st, zToU(st, p.bumperF[1]), zToU(st, p.door[0]), -0.62, 0.5, 14, 10, OFF),
+    frontFenderL: patch(bodyPoint, st, zToU(st, p.bumperF[1]), zToU(st, p.door[0]), P - 0.5, P + 0.62, 14, 10, OFF),
+    rearFenderR: patch(bodyPoint, st, zToU(st, p.door[1]), zToU(st, p.bumperR[0]), -0.62, 0.55, 14, 10, OFF),
+    rearFenderL: patch(bodyPoint, st, zToU(st, p.door[1]), zToU(st, p.bumperR[0]), P - 0.55, P + 0.62, 14, 10, OFF),
+    sideSkirtR: patch(bodyPoint, st, zToU(st, p.door[0]), zToU(st, p.door[1]), -1.05, -0.62, 14, 4, OFF),
+    sideSkirtL: patch(bodyPoint, st, zToU(st, p.door[0]), zToU(st, p.door[1]), P + 0.62, P + 1.05, 14, 4, OFF),
+    sideStepR: patch(bodyPoint, st, zToU(st, p.door[0] + 0.1), zToU(st, p.door[1] - 0.1), -1.3, -1.05, 10, 3, OFF),
+    sideStepL: patch(bodyPoint, st, zToU(st, p.door[0] + 0.1), zToU(st, p.door[1] - 0.1), P + 1.05, P + 1.3, 10, 3, OFF),
+    underSkidFront: patch(bodyPoint, st, zToU(st, p.bumperF[1]), zToU(st, -0.05), -P + 1.3, -1.3, 12, 6, OFF),
+    underSkidRear: patch(bodyPoint, st, zToU(st, 0.05), zToU(st, p.bumperR[0]), -P + 1.3, -1.3, 12, 6, OFF),
+    grille: patch(bodyPoint, st, 0.004, zToU(st, p.hood[0]), 0.1, P - 0.1, 4, 16, OFF),
+    frontSplitter: patch(bodyPoint, st, 0.004, zToU(st, p.bumperF[1]), -0.7, 0.1, 6, 6, OFF),
+    rearDiffuser: patch(bodyPoint, st, zToU(st, p.trunk[1]), 0.996, 0.1, P - 0.1, 4, 16, OFF),
     rightWindow: patch(canopyPoint, st, czToU(st, -0.3), czToU(st, st.canopy.z1 - 0.6), 0.08, 0.72, 12, 6, 0.006),
   };
   return { shell, canopy, panels, style: st };
 }
 
 // Parts that a real car doesn't shed as separate blocks: hidden while a lofted body is active.
-export const LOFT_HIDDEN_PARTS = [
-  'frontSplitter', 'grille', 'rearDiffuser', 'frontFenderL', 'rearFenderL', 'frontFenderR', 'rearFenderR',
-  'sideSkirtL', 'sideSkirtR', 'underSkidFront', 'underSkidRear', 'sideStepL', 'sideStepR',
-];
+export const LOFT_HIDDEN_PARTS = [];

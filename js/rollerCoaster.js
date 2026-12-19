@@ -154,6 +154,7 @@ export class RollerCoaster {
     ph.quaternion.setFromRotationMatrix(basis);
     ph.velocity.copy(g.T).multiplyScalar(this.v);
     if (ph.angularVelocity) ph.angularVelocity.set(0, 0, 0);
+    ph.isFlipped = false; // upside down in the loop is the whole point: no "FLIPPED" warning on the ride
     this.lastSpeed = this.v;
     if (this.travelled > this.length - 2) this.finish(world);
   }
