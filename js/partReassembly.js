@@ -1,14 +1,21 @@
 import * as THREE from 'three';
 
 const ALL_PLANES = ['front', 'rear', 'left', 'right', 'top', 'bottom'];
-export const FIXED_RETURN_SPEED_MPS = 18.0; // Strict fixed constant linear speed v_return = 18.0 m/s!
+export const RETURN_SPEED_MPH = 60;
+export const FIXED_RETURN_SPEED_MPS = RETURN_SPEED_MPH * 0.44704; // 60 mph = 26.82 m/s
+
+const _tmpTarget = new THREE.Vector3();
+const _tmpDir = new THREE.Vector3();
+const _tmpQuat = new THREE.Quaternion();
+const _tmpDq = new THREE.Quaternion();
+const _tmpEuler = new THREE.Euler();
 
 /**
- * Omni-Planar 6-Plane Destructible Crash Physics & Sequential 1-by-1 Fixed-Speed Reassembly:
+ * Omni-Planar 6-Plane Destructible Crash Physics & Simultaneous 60 mph Reassembly:
  *   - Subdivides all exterior panels across Car, Jet & Mecha into 6 planes (FRONT, REAR, LEFT, RIGHT, TOP, BOTTOM).
  *   - Detached parts tumble as independent 6-DOF rigid bodies with zero smoke clouds.
- *   - Auto-delay or pressing H recalls detached parts strictly ONE AT A TIME in an ordered queue at a
- *     fixed constant linear speed (v_return = 18.0 m/s), rotating smoothly to snap back onto the moving vehicle!
+ *   - Auto-delay or pressing H recalls ALL detached parts at once, each flying straight at a constant
+ *     60 mph (26.82 m/s) and rotating smoothly to snap back onto the moving vehicle.
  */
 export class DetachablePartsSystem {
   constructor(scene, facility, { onWheelDetachedChange } = {}) {
@@ -20,8 +27,6 @@ export class DetachablePartsSystem {
     this.returnSpeedMps = FIXED_RETURN_SPEED_MPS;
     this.fragilityMult = 1.15;
     this.lastStruckPlane = null;
-    this.recallQueue = [];       // Ordered FIFO queue of parts waiting to return ONE AT A TIME
-    this.activeReturnPart = null; // Strictly 1 single part actively flying back at 18.0 m/s!
   }
 
   setTuning({ fragilityMult, settleDelaySec } = {}) {
@@ -103,7 +108,7 @@ export class DetachablePartsSystem {
       else if (p.state === 'reassembling') homing += 1;
     }
     if (homing > 0 || queued > 0) {
-      return `RECALL 1-BY-1 @ 18m/s (${homing} FLYING · ${queued} QUEUED)`;
+      return `RECALL ALL @ 60 MPH (${homing + queued} FLYING)`;
     }
     if (detached > 0) {
       const tag = this.lastStruckPlane ? `${this.lastStruckPlane.toUpperCase()} · ` : '';
@@ -222,44 +227,22 @@ export class DetachablePartsSystem {
     });
   }
 
-  _enqueueForSequentialReturn(p) {
-    if (p.state !== 'detached') return;
-    p.state = 'queued';
-    this.recallQueue.push(p);
-    this._promoteNextInQueue();
+  _beginReturn(p) {
+    if (p.state !== 'detached' && p.state !== 'queued') return false;
+    p.state = 'reassembling';
+    p.socketParent.updateWorldMatrix(true, false);
+    _tmpTarget.copy(p.socketPos).applyMatrix4(p.socketParent.matrixWorld);
+    p.initialDist = Math.max(0.25, p.worldPos.distanceTo(_tmpTarget));
+    return true;
   }
 
-  _promoteNextInQueue() {
-    if (this.activeReturnPart && this.activeReturnPart.state === 'reassembling') return;
-    while (this.recallQueue.length > 0) {
-      const next = this.recallQueue.shift();
-      if (next && next.state === 'queued') {
-        next.state = 'reassembling';
-        next.socketParent.updateWorldMatrix(true, false);
-        const targetPos = next.socketPos.clone().applyMatrix4(next.socketParent.matrixWorld);
-        next.initialDist = Math.max(0.25, next.worldPos.distanceTo(targetPos));
-        this.activeReturnPart = next;
-        return;
-      }
-    }
-    this.activeReturnPart = null;
-  }
-
+  // Recall EVERY detached part at once — all fly back together at 60 mph.
   triggerReassemblyNow() {
-    let queuedNow = 0;
-    for (const p of this.parts) {
-      if (p.state === 'detached') {
-        this._enqueueForSequentialReturn(p);
-        queuedNow += 1;
-      }
-    }
-    this._promoteNextInQueue();
-    return queuedNow + (this.activeReturnPart ? 1 : 0);
+    for (const p of this.parts) this._beginReturn(p);
+    return this.getActiveReassemblingCount();
   }
 
   resetAllAttached() {
-    this.recallQueue.length = 0;
-    this.activeReturnPart = null;
     for (const p of this.parts) {
       p.socketParent.add(p.mesh);
       p.mesh.position.copy(p.socketPos);
@@ -273,6 +256,7 @@ export class DetachablePartsSystem {
   }
 
   update(dt) {
+    let settled = false;
     // 1. Physics tumble & ground friction for waiting ('detached' & 'queued') rigid-body parts
     for (const p of this.parts) {
       if (p.state === 'detached' || p.state === 'queued') {
@@ -280,10 +264,8 @@ export class DetachablePartsSystem {
         p.vel.y -= 9.81 * dt;
         p.worldPos.addScaledVector(p.vel, dt);
 
-        const dq = new THREE.Quaternion().setFromEuler(
-          new THREE.Euler(p.angVel.x * dt, p.angVel.y * dt, p.angVel.z * dt)
-        );
-        p.worldQuat.premultiply(dq).normalize();
+        _tmpEuler.set(p.angVel.x * dt, p.angVel.y * dt, p.angVel.z * dt);
+        p.worldQuat.premultiply(_tmpDq.setFromEuler(_tmpEuler)).normalize();
 
         const surf = this.facility.sampleSupportSurface(p.worldPos.x, p.worldPos.y + 0.6, p.worldPos.z);
         const groundY = surf.height + (p.wheelIndex >= 0 ? 0.34 : 0.14);
@@ -299,40 +281,36 @@ export class DetachablePartsSystem {
         p.mesh.position.copy(p.worldPos);
         p.mesh.quaternion.copy(p.worldQuat);
 
-        if (p.state === 'detached' && p.detachTimer >= this.settleDelaySec) {
-          this._enqueueForSequentialReturn(p);
-        }
+        if (p.state === 'detached' && p.detachTimer >= this.settleDelaySec) settled = true;
       }
     }
 
-    // 2. Strict ONE-AT-A-TIME Fixed Constant Linear Speed Return (v_return = 18.0 m/s!)
-    this._promoteNextInQueue();
-    const p = this.activeReturnPart;
-    if (p && p.state === 'reassembling') {
-      p.socketParent.updateWorldMatrix(true, false);
-      const targetPos = p.socketPos.clone().applyMatrix4(p.socketParent.matrixWorld);
-      const parentQuat = new THREE.Quaternion();
-      p.socketParent.getWorldQuaternion(parentQuat);
-      const targetQuat = parentQuat.multiply(p.socketQuat);
+    // Once any part has settled, recall ALL detached parts together.
+    if (settled) this.triggerReassemblyNow();
 
-      const toTarget = targetPos.clone().sub(p.worldPos);
-      const dist = toTarget.length();
-      const stepDist = this.returnSpeedMps * dt; // Exact 18.0 m/s linear displacement!
+    // 2. All returning parts fly simultaneously at a constant 60 mph (26.82 m/s).
+    const stepDist = this.returnSpeedMps * dt;
+    for (const p of this.parts) {
+      if (p.state !== 'reassembling') continue;
+      p.socketParent.updateWorldMatrix(true, false);
+      _tmpTarget.copy(p.socketPos).applyMatrix4(p.socketParent.matrixWorld);
+      p.socketParent.getWorldQuaternion(_tmpQuat);
+      _tmpQuat.multiply(p.socketQuat);
+
+      _tmpDir.copy(_tmpTarget).sub(p.worldPos);
+      const dist = _tmpDir.length();
+      p.lastStepSpeedMps = this.returnSpeedMps;
 
       if (dist <= stepDist || dist < 0.05) {
         p.socketParent.add(p.mesh);
         p.mesh.position.copy(p.socketPos);
         p.mesh.quaternion.copy(p.socketQuat);
         p.state = 'attached';
-        p.lastStepSpeedMps = this.returnSpeedMps;
         this._notifyDetach(p, false);
-        this.activeReturnPart = null;
-        this._promoteNextInQueue();
       } else {
-        p.worldPos.addScaledVector(toTarget.divideScalar(dist), stepDist);
-        p.lastStepSpeedMps = this.returnSpeedMps;
+        p.worldPos.addScaledVector(_tmpDir.divideScalar(dist), stepDist);
         const rotFrac = THREE.MathUtils.clamp(stepDist / Math.max(0.25, dist), 0.12, 1.0);
-        p.worldQuat.slerp(targetQuat, rotFrac);
+        p.worldQuat.slerp(_tmpQuat, rotFrac);
         p.mesh.position.copy(p.worldPos);
         p.mesh.quaternion.copy(p.worldQuat);
       }

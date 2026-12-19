@@ -269,6 +269,7 @@ const switchMapDriving = document.getElementById('switch-map-driving');
 const btnKeyRecenter = document.getElementById('btn-key-recenter');
 const keyMapWorkbench = document.getElementById('key-map-workbench');
 const keyMapDriving = document.getElementById('key-map-driving');
+const keyMapHero = document.getElementById('key-map-hero');
 const keycapNodes = Array.from(document.querySelectorAll('[data-key]'));
 
 // Bottom HUD
@@ -1023,7 +1024,7 @@ function updateContextControlPill() {
       ctxPillKeys.textContent = 'WASD Move · Shift Sprint · Space Jump/Hover · Q/E L/R Blasters · Shift+Q/E L/R Swords · LMB Fire · RMB Slash';
     } else {
       ctxPillMode.textContent = 'TAB 1 · 4WD CAR';
-      ctxPillKeys.textContent = 'WASD Drive · Space Drift · [/] Gear · Q/E L/R Blasters (Strict 0.45s Lock) · H 1-by-1 18m/s Repair · T Customs · V Jet';
+      ctxPillKeys.textContent = 'WASD Drive · Space Drift · [/] Gear · Q/E L/R Blasters (Strict 0.45s Lock) · H Repair All (60 mph) · T Customs · V Jet';
     }
   } else if (envId === 'workbench') {
     ctxPillMode.textContent = 'TAB 2 · HAND SANDBOX';
@@ -1067,6 +1068,14 @@ function setControlMode(mode) {
   }
 }
 
+function updateHeroPanelOffset() {
+  const card = document.querySelector('.hero-status-card');
+  if (!card || envManager.activeEnvId !== 'hero') return;
+  const bottom = Math.round(card.getBoundingClientRect().bottom);
+  if (bottom > 0) document.body.style.setProperty('--hero-hud-offset', `${bottom + 10}px`);
+}
+window.addEventListener('resize', updateHeroPanelOffset);
+
 function setEnvironment(envId) {
   envManager.setEnvironment(envId);
   cameraTracker.resetFilters();
@@ -1098,9 +1107,12 @@ function setEnvironment(envId) {
   if (shopRecipeSheet && !isSandwich) shopRecipeSheet.classList.add('hidden');
   if (heroSimHud) heroSimHud.classList.toggle('hidden', !isHero);
   switchMapWorkbench.classList.toggle('hidden', isDriving || isHero);
-  switchMapDriving.classList.toggle('hidden', !(isDriving || isHero));
+  switchMapDriving.classList.toggle('hidden', !isDriving);
   keyMapWorkbench.classList.toggle('hidden', isDriving || isHero);
-  keyMapDriving.classList.toggle('hidden', !(isDriving || isHero));
+  keyMapDriving.classList.toggle('hidden', !isDriving);
+  if (keyMapHero) keyMapHero.classList.toggle('hidden', !isHero);
+  document.body.dataset.env = envId;
+  if (isHero) requestAnimationFrame(updateHeroPanelOffset);
 
   hudViewHint.textContent = isDriving
     ? 'Tab 1: Unrestricted World · V: Transform · Q/E: L/R Blasters · Shift+Q/E: Swords · F11: Fullscreen'

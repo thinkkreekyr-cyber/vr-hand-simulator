@@ -101,6 +101,21 @@ export const BEN10_ALIENS = [
   { idx: 19, bank: 2, id: 'humungousaur',  name: 'Humungousaur',  glb: 'alien_20_humungousaur.glb',  move: 'Armored Dino Tectonic Stomp', color: '#b45309', scale: 1.88, aoe: 16,          dmg: 56 },
 ];
 
+// Shared GPU resources: reused by every projectile/burst instead of allocating per shot.
+const SHARED_SPHERE_GEO = new THREE.SphereGeometry(1, 12, 10);
+const _basicMatCache = new Map();
+function sharedBasicMat(color) {
+  let m = _basicMatCache.get(color);
+  if (!m) { m = new THREE.MeshBasicMaterial({ color }); _basicMatCache.set(color, m); }
+  return m;
+}
+function makeSharedSphere(radius, color) {
+  const mesh = new THREE.Mesh(SHARED_SPHERE_GEO, sharedBasicMat(color));
+  mesh.scale.setScalar(radius);
+  return mesh;
+}
+const _tv1 = new THREE.Vector3();
+
 function makeDamageSprite(text, color = '#fbbf24') {
   const c = document.createElement('canvas');
   c.width = 192; c.height = 72;
@@ -399,7 +414,10 @@ export class HeroSimWorld {
     loadModelGLB(glbFile).then((sceneClone) => {
       if (reqToken !== this._loadToken) return;
       while (this.modelSlot.children.length) {
-        this.modelSlot.remove(this.modelSlot.children[0]);
+        const old = this.modelSlot.children[0];
+        this.modelSlot.remove(old);
+        // Free per-form cloned materials so switching forms doesn't leak GPU memory.
+        old.traverse((n) => { if (n.isMesh && n.material?.userData?.formClone) n.material.dispose(); });
       }
       // Normalize model bottom onto y = 0 and scale cleanly
       const box = new THREE.Box3().setFromObject(sceneClone);
@@ -413,6 +431,7 @@ export class HeroSimWorld {
         sceneClone.traverse((n) => {
           if (n.isMesh && n.material) {
             n.material = n.material.clone();
+            n.material.userData.formClone = true;
             if (tintHex) n.material.emissive = new THREE.Color(tintHex);
             if (tintHex) n.material.emissiveIntensity = 0.28;
             if (opacity < 1.0) {
@@ -423,7 +442,7 @@ export class HeroSimWorld {
         });
       }
       this.modelSlot.add(sceneClone);
-    }).catch(() => {});
+    }).catch((err) => console.warn(`[HeroSim] Failed to load ${glbFile}:`, err));
   }
 
   selectHero(heroId, initial = false) {
@@ -870,8 +889,9 @@ export class HeroSimWorld {
   }
 
   _spawnBurstVFX(pos, hexColor, radius = 2.2) {
+    // Geometry is shared; the material is per-burst (it fades) and is disposed on removal.
     const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.45, 14, 12),
+      SHARED_SPHERE_GEO,
       new THREE.MeshBasicMaterial({ color: hexColor, transparent: true, opacity: 0.82 })
     );
     mesh.position.copy(pos);
@@ -880,10 +900,7 @@ export class HeroSimWorld {
   }
 
   _spawnProjectile({ pos, dir, speed = 42, dmg = 32, color = '#22c55e', radius = 0.32, effect = null, homing = false, ricochet = 0 }) {
-    const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(radius, 12, 10),
-      new THREE.MeshBasicMaterial({ color })
-    );
+    const mesh = makeSharedSphere(radius, color);
     mesh.position.copy(pos);
     this.scene.add(mesh);
     this.projectiles.push({
@@ -1290,7 +1307,7 @@ export class HeroSimWorld {
         }
       }
       this.webLine.geometry.setFromPoints([
-        this.playerPos.clone().add(new THREE.Vector3(0, 1.45, 0)),
+        this.playerPos.clone().add(_tv1.set(0, 1.45, 0)),
         this.swingAnchor,
       ]);
       this.webLine.visible = true;
@@ -1462,9 +1479,9 @@ export class HeroSimWorld {
       o.fireCooldown -= worldDt;
       if (o.fireCooldown <= 0 && dist < 30) {
         o.fireCooldown = 2.4;
-        const pOrigin = o.pos.clone().add(new THREE.Vector3(0, o.isDrone ? 0 : 1.1, 0));
-        const pDir = this.playerPos.clone().add(new THREE.Vector3(0, 1.0, 0)).sub(pOrigin).normalize();
-        const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), new THREE.MeshBasicMaterial({ color: '#f43f5e' }));
+        const pOrigin = o.pos.clone().add(_tv1.set(0, o.isDrone ? 0 : 1.1, 0));
+        const pDir = this.playerPos.clone().add(_tv1.set(0, 1.0, 0)).sub(pOrigin).normalize();
+        const mesh = makeSharedSphere(0.24, '#f43f5e');
         mesh.position.copy(pOrigin);
         this.scene.add(mesh);
         this.projectiles.push({ fromPlayer: false, mesh, pos: mesh.position, vel: pDir.multiplyScalar(18), dmg: 6, life: 2.5 });
@@ -1480,12 +1497,12 @@ export class HeroSimWorld {
         this.boss.attackTimer -= worldDt * (0.85 + this.boss.phase * 0.25);
         if (this.boss.attackTimer <= 0 && this.playerPos.distanceTo(this.boss.pos) < 55) {
           this.boss.attackTimer = 2.5;
-          const bOrigin = this.boss.pos.clone().add(new THREE.Vector3(0, 4.2, 0));
+          const bOrigin = this.boss.pos.clone().add(_tv1.set(0, 4.2, 0));
           const count = this.boss.phase + 1;
           for (let i = 0; i < count; i++) {
-            const pDir = this.playerPos.clone().add(new THREE.Vector3(0, 1.0, 0)).sub(bOrigin).normalize();
+            const pDir = this.playerPos.clone().add(_tv1.set(0, 1.0, 0)).sub(bOrigin).normalize();
             pDir.applyAxisAngle(new THREE.Vector3(0, 1, 0), (i - (count - 1) * 0.5) * 0.18);
-            const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 10), new THREE.MeshBasicMaterial({ color: '#c084fc' }));
+            const mesh = makeSharedSphere(0.42, '#c084fc');
             mesh.position.copy(bOrigin);
             this.scene.add(mesh);
             this.projectiles.push({ fromPlayer: false, mesh, pos: mesh.position, vel: pDir.multiplyScalar(22), dmg: 10, life: 2.8 });
@@ -1520,7 +1537,7 @@ export class HeroSimWorld {
           }
         }
       } else if (!p.fromPlayer && !remove) {
-        if (!intangible && p.pos.distanceTo(this.playerPos.clone().add(new THREE.Vector3(0, 1.0, 0))) < 1.15) {
+        if (!intangible && p.pos.distanceTo(this.playerPos.clone().add(_tv1.set(0, 1.0, 0))) < 1.15) {
           this.playerHp = Math.max(15, this.playerHp - p.dmg);
           remove = true;
         }
@@ -1536,10 +1553,11 @@ export class HeroSimWorld {
       const v = this.vfxList[i];
       v.life -= clampedDt;
       const prog = 1 - Math.max(0, v.life / v.maxLife);
-      v.mesh.scale.setScalar(0.5 + prog * v.targetScale);
+      v.mesh.scale.setScalar(0.45 * (0.5 + prog * v.targetScale));
       v.mesh.material.opacity = (1 - prog) * 0.75;
       if (v.life <= 0) {
         this.scene.remove(v.mesh);
+        v.mesh.material.dispose();
         this.vfxList.splice(i, 1);
       }
     }
@@ -1551,6 +1569,8 @@ export class HeroSimWorld {
       f.sprite.material.opacity = Math.max(0, f.life / 0.95);
       if (f.life <= 0) {
         this.scene.remove(f.sprite);
+        f.sprite.material.map?.dispose();
+        f.sprite.material.dispose();
         this.floatingNums.splice(i, 1);
       }
     }
@@ -1565,7 +1585,7 @@ export class HeroSimWorld {
     const scaleMult = this.heroId === 'ben10' && this.alienIndex === 16 ? 2.3 : 1.0; // Way Big camera pull-back
     const camDist = (this.isAiming ? 3.8 : 7.8) * scaleMult;
     const shoulderRight = this.isAiming ? 0.95 : 0.35;
-    const focus = this.playerPos.clone().add(new THREE.Vector3(0, 1.55 * scaleMult, 0));
+    const focus = this.playerPos.clone().add(_tv1.set(0, 1.55 * scaleMult, 0));
     const camOffset = new THREE.Vector3(
       Math.sin(this.camYaw) * Math.cos(this.camPitch) * camDist + rightX * shoulderRight,
       Math.sin(this.camPitch) * camDist + 0.65,
@@ -1596,13 +1616,13 @@ export class HeroSimWorld {
 
   _findProjectileHit(pos) {
     for (const d of this.dummies) {
-      if (pos.distanceTo(d.pos.clone().add(new THREE.Vector3(0, 1.05, 0))) < 1.35) return d;
+      if (pos.distanceTo(d.pos.clone().add(_tv1.set(0, 1.05, 0))) < 1.35) return d;
     }
     for (const o of this.opponents) {
-      if (o.hp > 0 && pos.distanceTo(o.pos.clone().add(new THREE.Vector3(0, o.isDrone ? 0 : 1.0, 0))) < 1.45) return o;
+      if (o.hp > 0 && pos.distanceTo(o.pos.clone().add(_tv1.set(0, o.isDrone ? 0 : 1.0, 0))) < 1.45) return o;
     }
     if (this.boss && !this.boss.defeated) {
-      if (pos.distanceTo(this.boss.pos.clone().add(new THREE.Vector3(0, 3.6, 0))) < 4.2) return this.boss;
+      if (pos.distanceTo(this.boss.pos.clone().add(_tv1.set(0, 3.6, 0))) < 4.2) return this.boss;
     }
     return null;
   }

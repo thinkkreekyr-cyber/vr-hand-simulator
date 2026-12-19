@@ -109,15 +109,16 @@ export async function runThreePassVerification(app) {
     slashedWhenDeployed &&
     dualSwordsActive;
 
-  // Sequential 1-by-1 Fixed-Rate 18.0 m/s Part Reassembly
+  // All-at-once 60 mph Part Reassembly
   const ps = driving.partsSystem;
   ps.resetAllAttached();
   ps.triggerCrashDetachment(32, driving.physics.position, new THREE.Vector3(0, 2, -8), true);
-  const totalQueued = ps.triggerReassemblyNow();
+  const detachedNow = ps.getDetachedCount();
+  const flyingNow = ps.triggerReassemblyNow();
   ps.update(0.04);
-  const strictlyOneActive = ps.activeReturnPart !== null && ps.recallQueue.length >= 2;
+  const allFlying = flyingNow >= 3 && flyingNow === detachedNow;
   ps.resetAllAttached();
-  report.pass2.sequential18mpsReassembly = FIXED_RETURN_SPEED_MPS === 18.0 && totalQueued >= 3 && strictlyOneActive;
+  report.pass2.allAtOnce60mphReassembly = Math.abs(FIXED_RETURN_SPEED_MPS - 26.8224) < 0.001 && allFlying;
 
   // Multi-Form Surface Friction (Mecha on μ=1.00 Hub vs μ=0.01 Cryo Black Ice at x=-259, z=0)
   setVehicleForm('mecha');
@@ -281,7 +282,7 @@ export async function runThreePassVerification(app) {
     report.pass1.unrestrictedTravel &&
     report.pass1.jetPitch65Ok &&
     report.pass2.strictWeaponLockout &&
-    report.pass2.sequential18mpsReassembly &&
+    report.pass2.allAtOnce60mphReassembly &&
     report.pass2.multiFormFrictionOk &&
     report.pass2.heroSim8Heroes20Aliens &&
     report.pass3.sandboxStrictPinchAndFist &&
