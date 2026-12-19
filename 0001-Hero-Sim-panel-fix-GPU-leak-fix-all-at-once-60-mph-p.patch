@@ -1,0 +1,518 @@
+From cd21a41bb44685aefb81e1df56e04b8558699cfb Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 19 Dec 2026 01:18:51 +0000
+Subject: [PATCH] Hero Sim panel fix, GPU leak fix, all-at-once 60 mph part
+ reassembly
+
+---
+ index.html           |  22 ++++++++-
+ js/heroSimWorld.js   |  60 ++++++++++++++++---------
+ js/main.js           |  18 ++++++--
+ js/partReassembly.js | 104 +++++++++++++++++--------------------------
+ js/verifySuite.js    |  11 ++---
+ styles.css           |   6 +++
+ 6 files changed, 128 insertions(+), 93 deletions(-)
+
+diff --git a/index.html b/index.html
+index 4dbc6b3..176b51e 100644
+--- a/index.html
++++ b/index.html
+@@ -41,7 +41,7 @@
+           <p>Unrestricted Car / 6-DOF Jet / Bipedal Mecha simulator with E/Q Dual Blasters, Shift+E/Q Forearm Swords, Dark Hill Pass, and OMEGA-TITAN MK-IV Boss.</p>
+           <ul class="env-card-specs">
+             <li>μ=1.00 default friction across Car, Jet &amp; Mecha + 0.01–10.00 strips</li>
+-            <li>Sequential 1-by-1 18 m/s reassembly + strict deployed-only weapons</li>
++            <li>All-at-once 60 mph reassembly + strict deployed-only weapons</li>
+             <li>Joy-Con IMU, Zero-Drop Keyboard, Mobile Touch &amp; Wireless Phone Pad</li>
+           </ul>
+           <span class="env-card-cta">Launch Proving Grounds →</span>
+@@ -545,6 +545,24 @@
+           </div>
+           <p class="tip">Press F to deploy Car Hood Turrets, Jet Wing Cannons, or Mecha Forearm-Folding Blasters &amp; 2.2m Sword. Left-Click / Enter fires lasers; Right-Click / E executes 3-hit Mecha Sword combos!</p>
+         </div>
++
++        <div id="key-map-hero" class="mode-section hidden">
++          <div class="key-group">
++            <div class="key-group-title left-accent">Hero Controls</div>
++            <div class="key-grid">
++              <kbd data-key="KeyW">W Fwd</kbd><kbd data-key="KeyA">A Left</kbd><kbd data-key="KeyS">S Back</kbd>
++              <kbd data-key="KeyD">D Right</kbd><kbd data-key="Space">Space Jump</kbd><kbd data-key="ShiftLeft">Shift Dash</kbd>
++            </div>
++            <div class="key-meta">
++              <span>L-Click Attack</span>
++              <span><kbd data-key="KeyE">E</kbd> Skill</span>
++              <span><kbd data-key="KeyR">R</kbd> Ultimate</span>
++              <span>R-Click Aim / Lock-On</span>
++              <span><kbd data-key="KeyV">V</kbd> Change Form / Alien</span>
++              <span>Double-tap Space: Fly</span>
++            </div>
++          </div>
++        </div>
+       </section>
+     </div>
+   </aside>
+@@ -1070,7 +1088,7 @@
+   <!-- Context-Sensitive Bottom-Left On-Screen Control Hint Pill -->
+   <div id="context-control-pill" class="context-control-pill" aria-live="polite">
+     <strong id="ctx-pill-mode">TAB 1 · CAR MODE</strong>
+-    <span id="ctx-pill-keys">WASD Drive · V Transform · Q/E L/R Blasters · H 1-by-1 Repair · F11 Fullscreen</span>
++    <span id="ctx-pill-keys">WASD Drive · V Transform · Q/E L/R Blasters · H Repair (60 mph) · F11 Fullscreen</span>
+   </div>
+ 
+   <!-- Bottom Telemetry HUD -->
+diff --git a/js/heroSimWorld.js b/js/heroSimWorld.js
+index 8243ef7..f12c970 100644
+--- a/js/heroSimWorld.js
++++ b/js/heroSimWorld.js
+@@ -101,6 +101,21 @@ export const BEN10_ALIENS = [
+   { idx: 19, bank: 2, id: 'humungousaur',  name: 'Humungousaur',  glb: 'alien_20_humungousaur.glb',  move: 'Armored Dino Tectonic Stomp', color: '#b45309', scale: 1.88, aoe: 16,          dmg: 56 },
+ ];
+ 
++// Shared GPU resources: reused by every projectile/burst instead of allocating per shot.
++const SHARED_SPHERE_GEO = new THREE.SphereGeometry(1, 12, 10);
++const _basicMatCache = new Map();
++function sharedBasicMat(color) {
++  let m = _basicMatCache.get(color);
++  if (!m) { m = new THREE.MeshBasicMaterial({ color }); _basicMatCache.set(color, m); }
++  return m;
++}
++function makeSharedSphere(radius, color) {
++  const mesh = new THREE.Mesh(SHARED_SPHERE_GEO, sharedBasicMat(color));
++  mesh.scale.setScalar(radius);
++  return mesh;
++}
++const _tv1 = new THREE.Vector3();
++
+ function makeDamageSprite(text, color = '#fbbf24') {
+   const c = document.createElement('canvas');
+   c.width = 192; c.height = 72;
+@@ -399,7 +414,10 @@ export class HeroSimWorld {
+     loadModelGLB(glbFile).then((sceneClone) => {
+       if (reqToken !== this._loadToken) return;
+       while (this.modelSlot.children.length) {
+-        this.modelSlot.remove(this.modelSlot.children[0]);
++        const old = this.modelSlot.children[0];
++        this.modelSlot.remove(old);
++        // Free per-form cloned materials so switching forms doesn't leak GPU memory.
++        old.traverse((n) => { if (n.isMesh && n.material?.userData?.formClone) n.material.dispose(); });
+       }
+       // Normalize model bottom onto y = 0 and scale cleanly
+       const box = new THREE.Box3().setFromObject(sceneClone);
+@@ -413,6 +431,7 @@ export class HeroSimWorld {
+         sceneClone.traverse((n) => {
+           if (n.isMesh && n.material) {
+             n.material = n.material.clone();
++            n.material.userData.formClone = true;
+             if (tintHex) n.material.emissive = new THREE.Color(tintHex);
+             if (tintHex) n.material.emissiveIntensity = 0.28;
+             if (opacity < 1.0) {
+@@ -423,7 +442,7 @@ export class HeroSimWorld {
+         });
+       }
+       this.modelSlot.add(sceneClone);
+-    }).catch(() => {});
++    }).catch((err) => console.warn(`[HeroSim] Failed to load ${glbFile}:`, err));
+   }
+ 
+   selectHero(heroId, initial = false) {
+@@ -870,8 +889,9 @@ export class HeroSimWorld {
+   }
+ 
+   _spawnBurstVFX(pos, hexColor, radius = 2.2) {
++    // Geometry is shared; the material is per-burst (it fades) and is disposed on removal.
+     const mesh = new THREE.Mesh(
+-      new THREE.SphereGeometry(0.45, 14, 12),
++      SHARED_SPHERE_GEO,
+       new THREE.MeshBasicMaterial({ color: hexColor, transparent: true, opacity: 0.82 })
+     );
+     mesh.position.copy(pos);
+@@ -880,10 +900,7 @@ export class HeroSimWorld {
+   }
+ 
+   _spawnProjectile({ pos, dir, speed = 42, dmg = 32, color = '#22c55e', radius = 0.32, effect = null, homing = false, ricochet = 0 }) {
+-    const mesh = new THREE.Mesh(
+-      new THREE.SphereGeometry(radius, 12, 10),
+-      new THREE.MeshBasicMaterial({ color })
+-    );
++    const mesh = makeSharedSphere(radius, color);
+     mesh.position.copy(pos);
+     this.scene.add(mesh);
+     this.projectiles.push({
+@@ -1290,7 +1307,7 @@ export class HeroSimWorld {
+         }
+       }
+       this.webLine.geometry.setFromPoints([
+-        this.playerPos.clone().add(new THREE.Vector3(0, 1.45, 0)),
++        this.playerPos.clone().add(_tv1.set(0, 1.45, 0)),
+         this.swingAnchor,
+       ]);
+       this.webLine.visible = true;
+@@ -1462,9 +1479,9 @@ export class HeroSimWorld {
+       o.fireCooldown -= worldDt;
+       if (o.fireCooldown <= 0 && dist < 30) {
+         o.fireCooldown = 2.4;
+-        const pOrigin = o.pos.clone().add(new THREE.Vector3(0, o.isDrone ? 0 : 1.1, 0));
+-        const pDir = this.playerPos.clone().add(new THREE.Vector3(0, 1.0, 0)).sub(pOrigin).normalize();
+-        const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), new THREE.MeshBasicMaterial({ color: '#f43f5e' }));
++        const pOrigin = o.pos.clone().add(_tv1.set(0, o.isDrone ? 0 : 1.1, 0));
++        const pDir = this.playerPos.clone().add(_tv1.set(0, 1.0, 0)).sub(pOrigin).normalize();
++        const mesh = makeSharedSphere(0.24, '#f43f5e');
+         mesh.position.copy(pOrigin);
+         this.scene.add(mesh);
+         this.projectiles.push({ fromPlayer: false, mesh, pos: mesh.position, vel: pDir.multiplyScalar(18), dmg: 6, life: 2.5 });
+@@ -1480,12 +1497,12 @@ export class HeroSimWorld {
+         this.boss.attackTimer -= worldDt * (0.85 + this.boss.phase * 0.25);
+         if (this.boss.attackTimer <= 0 && this.playerPos.distanceTo(this.boss.pos) < 55) {
+           this.boss.attackTimer = 2.5;
+-          const bOrigin = this.boss.pos.clone().add(new THREE.Vector3(0, 4.2, 0));
++          const bOrigin = this.boss.pos.clone().add(_tv1.set(0, 4.2, 0));
+           const count = this.boss.phase + 1;
+           for (let i = 0; i < count; i++) {
+-            const pDir = this.playerPos.clone().add(new THREE.Vector3(0, 1.0, 0)).sub(bOrigin).normalize();
++            const pDir = this.playerPos.clone().add(_tv1.set(0, 1.0, 0)).sub(bOrigin).normalize();
+             pDir.applyAxisAngle(new THREE.Vector3(0, 1, 0), (i - (count - 1) * 0.5) * 0.18);
+-            const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 10), new THREE.MeshBasicMaterial({ color: '#c084fc' }));
++            const mesh = makeSharedSphere(0.42, '#c084fc');
+             mesh.position.copy(bOrigin);
+             this.scene.add(mesh);
+             this.projectiles.push({ fromPlayer: false, mesh, pos: mesh.position, vel: pDir.multiplyScalar(22), dmg: 10, life: 2.8 });
+@@ -1520,7 +1537,7 @@ export class HeroSimWorld {
+           }
+         }
+       } else if (!p.fromPlayer && !remove) {
+-        if (!intangible && p.pos.distanceTo(this.playerPos.clone().add(new THREE.Vector3(0, 1.0, 0))) < 1.15) {
++        if (!intangible && p.pos.distanceTo(this.playerPos.clone().add(_tv1.set(0, 1.0, 0))) < 1.15) {
+           this.playerHp = Math.max(15, this.playerHp - p.dmg);
+           remove = true;
+         }
+@@ -1536,10 +1553,11 @@ export class HeroSimWorld {
+       const v = this.vfxList[i];
+       v.life -= clampedDt;
+       const prog = 1 - Math.max(0, v.life / v.maxLife);
+-      v.mesh.scale.setScalar(0.5 + prog * v.targetScale);
++      v.mesh.scale.setScalar(0.45 * (0.5 + prog * v.targetScale));
+       v.mesh.material.opacity = (1 - prog) * 0.75;
+       if (v.life <= 0) {
+         this.scene.remove(v.mesh);
++        v.mesh.material.dispose();
+         this.vfxList.splice(i, 1);
+       }
+     }
+@@ -1551,6 +1569,8 @@ export class HeroSimWorld {
+       f.sprite.material.opacity = Math.max(0, f.life / 0.95);
+       if (f.life <= 0) {
+         this.scene.remove(f.sprite);
++        f.sprite.material.map?.dispose();
++        f.sprite.material.dispose();
+         this.floatingNums.splice(i, 1);
+       }
+     }
+@@ -1565,7 +1585,7 @@ export class HeroSimWorld {
+     const scaleMult = this.heroId === 'ben10' && this.alienIndex === 16 ? 2.3 : 1.0; // Way Big camera pull-back
+     const camDist = (this.isAiming ? 3.8 : 7.8) * scaleMult;
+     const shoulderRight = this.isAiming ? 0.95 : 0.35;
+-    const focus = this.playerPos.clone().add(new THREE.Vector3(0, 1.55 * scaleMult, 0));
++    const focus = this.playerPos.clone().add(_tv1.set(0, 1.55 * scaleMult, 0));
+     const camOffset = new THREE.Vector3(
+       Math.sin(this.camYaw) * Math.cos(this.camPitch) * camDist + rightX * shoulderRight,
+       Math.sin(this.camPitch) * camDist + 0.65,
+@@ -1596,13 +1616,13 @@ export class HeroSimWorld {
+ 
+   _findProjectileHit(pos) {
+     for (const d of this.dummies) {
+-      if (pos.distanceTo(d.pos.clone().add(new THREE.Vector3(0, 1.05, 0))) < 1.35) return d;
++      if (pos.distanceTo(d.pos.clone().add(_tv1.set(0, 1.05, 0))) < 1.35) return d;
+     }
+     for (const o of this.opponents) {
+-      if (o.hp > 0 && pos.distanceTo(o.pos.clone().add(new THREE.Vector3(0, o.isDrone ? 0 : 1.0, 0))) < 1.45) return o;
++      if (o.hp > 0 && pos.distanceTo(o.pos.clone().add(_tv1.set(0, o.isDrone ? 0 : 1.0, 0))) < 1.45) return o;
+     }
+     if (this.boss && !this.boss.defeated) {
+-      if (pos.distanceTo(this.boss.pos.clone().add(new THREE.Vector3(0, 3.6, 0))) < 4.2) return this.boss;
++      if (pos.distanceTo(this.boss.pos.clone().add(_tv1.set(0, 3.6, 0))) < 4.2) return this.boss;
+     }
+     return null;
+   }
+diff --git a/js/main.js b/js/main.js
+index 4371bc8..7dd085d 100644
+--- a/js/main.js
++++ b/js/main.js
+@@ -269,6 +269,7 @@ const switchMapDriving = document.getElementById('switch-map-driving');
+ const btnKeyRecenter = document.getElementById('btn-key-recenter');
+ const keyMapWorkbench = document.getElementById('key-map-workbench');
+ const keyMapDriving = document.getElementById('key-map-driving');
++const keyMapHero = document.getElementById('key-map-hero');
+ const keycapNodes = Array.from(document.querySelectorAll('[data-key]'));
+ 
+ // Bottom HUD
+@@ -1023,7 +1024,7 @@ function updateContextControlPill() {
+       ctxPillKeys.textContent = 'WASD Move · Shift Sprint · Space Jump/Hover · Q/E L/R Blasters · Shift+Q/E L/R Swords · LMB Fire · RMB Slash';
+     } else {
+       ctxPillMode.textContent = 'TAB 1 · 4WD CAR';
+-      ctxPillKeys.textContent = 'WASD Drive · Space Drift · [/] Gear · Q/E L/R Blasters (Strict 0.45s Lock) · H 1-by-1 18m/s Repair · T Customs · V Jet';
++      ctxPillKeys.textContent = 'WASD Drive · Space Drift · [/] Gear · Q/E L/R Blasters (Strict 0.45s Lock) · H Repair All (60 mph) · T Customs · V Jet';
+     }
+   } else if (envId === 'workbench') {
+     ctxPillMode.textContent = 'TAB 2 · HAND SANDBOX';
+@@ -1067,6 +1068,14 @@ function setControlMode(mode) {
+   }
+ }
+ 
++function updateHeroPanelOffset() {
++  const card = document.querySelector('.hero-status-card');
++  if (!card || envManager.activeEnvId !== 'hero') return;
++  const bottom = Math.round(card.getBoundingClientRect().bottom);
++  if (bottom > 0) document.body.style.setProperty('--hero-hud-offset', `${bottom + 10}px`);
++}
++window.addEventListener('resize', updateHeroPanelOffset);
++
+ function setEnvironment(envId) {
+   envManager.setEnvironment(envId);
+   cameraTracker.resetFilters();
+@@ -1098,9 +1107,12 @@ function setEnvironment(envId) {
+   if (shopRecipeSheet && !isSandwich) shopRecipeSheet.classList.add('hidden');
+   if (heroSimHud) heroSimHud.classList.toggle('hidden', !isHero);
+   switchMapWorkbench.classList.toggle('hidden', isDriving || isHero);
+-  switchMapDriving.classList.toggle('hidden', !(isDriving || isHero));
++  switchMapDriving.classList.toggle('hidden', !isDriving);
+   keyMapWorkbench.classList.toggle('hidden', isDriving || isHero);
+-  keyMapDriving.classList.toggle('hidden', !(isDriving || isHero));
++  keyMapDriving.classList.toggle('hidden', !isDriving);
++  if (keyMapHero) keyMapHero.classList.toggle('hidden', !isHero);
++  document.body.dataset.env = envId;
++  if (isHero) requestAnimationFrame(updateHeroPanelOffset);
+ 
+   hudViewHint.textContent = isDriving
+     ? 'Tab 1: Unrestricted World · V: Transform · Q/E: L/R Blasters · Shift+Q/E: Swords · F11: Fullscreen'
+diff --git a/js/partReassembly.js b/js/partReassembly.js
+index 39a860e..7b1dba6 100644
+--- a/js/partReassembly.js
++++ b/js/partReassembly.js
+@@ -1,14 +1,21 @@
+ import * as THREE from 'three';
+ 
+ const ALL_PLANES = ['front', 'rear', 'left', 'right', 'top', 'bottom'];
+-export const FIXED_RETURN_SPEED_MPS = 18.0; // Strict fixed constant linear speed v_return = 18.0 m/s!
++export const RETURN_SPEED_MPH = 60;
++export const FIXED_RETURN_SPEED_MPS = RETURN_SPEED_MPH * 0.44704; // 60 mph = 26.82 m/s
++
++const _tmpTarget = new THREE.Vector3();
++const _tmpDir = new THREE.Vector3();
++const _tmpQuat = new THREE.Quaternion();
++const _tmpDq = new THREE.Quaternion();
++const _tmpEuler = new THREE.Euler();
+ 
+ /**
+- * Omni-Planar 6-Plane Destructible Crash Physics & Sequential 1-by-1 Fixed-Speed Reassembly:
++ * Omni-Planar 6-Plane Destructible Crash Physics & Simultaneous 60 mph Reassembly:
+  *   - Subdivides all exterior panels across Car, Jet & Mecha into 6 planes (FRONT, REAR, LEFT, RIGHT, TOP, BOTTOM).
+  *   - Detached parts tumble as independent 6-DOF rigid bodies with zero smoke clouds.
+- *   - Auto-delay or pressing H recalls detached parts strictly ONE AT A TIME in an ordered queue at a
+- *     fixed constant linear speed (v_return = 18.0 m/s), rotating smoothly to snap back onto the moving vehicle!
++ *   - Auto-delay or pressing H recalls ALL detached parts at once, each flying straight at a constant
++ *     60 mph (26.82 m/s) and rotating smoothly to snap back onto the moving vehicle.
+  */
+ export class DetachablePartsSystem {
+   constructor(scene, facility, { onWheelDetachedChange } = {}) {
+@@ -20,8 +27,6 @@ export class DetachablePartsSystem {
+     this.returnSpeedMps = FIXED_RETURN_SPEED_MPS;
+     this.fragilityMult = 1.15;
+     this.lastStruckPlane = null;
+-    this.recallQueue = [];       // Ordered FIFO queue of parts waiting to return ONE AT A TIME
+-    this.activeReturnPart = null; // Strictly 1 single part actively flying back at 18.0 m/s!
+   }
+ 
+   setTuning({ fragilityMult, settleDelaySec } = {}) {
+@@ -103,7 +108,7 @@ export class DetachablePartsSystem {
+       else if (p.state === 'reassembling') homing += 1;
+     }
+     if (homing > 0 || queued > 0) {
+-      return `RECALL 1-BY-1 @ 18m/s (${homing} FLYING · ${queued} QUEUED)`;
++      return `RECALL ALL @ 60 MPH (${homing + queued} FLYING)`;
+     }
+     if (detached > 0) {
+       const tag = this.lastStruckPlane ? `${this.lastStruckPlane.toUpperCase()} · ` : '';
+@@ -222,44 +227,22 @@ export class DetachablePartsSystem {
+     });
+   }
+ 
+-  _enqueueForSequentialReturn(p) {
+-    if (p.state !== 'detached') return;
+-    p.state = 'queued';
+-    this.recallQueue.push(p);
+-    this._promoteNextInQueue();
+-  }
+-
+-  _promoteNextInQueue() {
+-    if (this.activeReturnPart && this.activeReturnPart.state === 'reassembling') return;
+-    while (this.recallQueue.length > 0) {
+-      const next = this.recallQueue.shift();
+-      if (next && next.state === 'queued') {
+-        next.state = 'reassembling';
+-        next.socketParent.updateWorldMatrix(true, false);
+-        const targetPos = next.socketPos.clone().applyMatrix4(next.socketParent.matrixWorld);
+-        next.initialDist = Math.max(0.25, next.worldPos.distanceTo(targetPos));
+-        this.activeReturnPart = next;
+-        return;
+-      }
+-    }
+-    this.activeReturnPart = null;
++  _beginReturn(p) {
++    if (p.state !== 'detached' && p.state !== 'queued') return false;
++    p.state = 'reassembling';
++    p.socketParent.updateWorldMatrix(true, false);
++    _tmpTarget.copy(p.socketPos).applyMatrix4(p.socketParent.matrixWorld);
++    p.initialDist = Math.max(0.25, p.worldPos.distanceTo(_tmpTarget));
++    return true;
+   }
+ 
++  // Recall EVERY detached part at once — all fly back together at 60 mph.
+   triggerReassemblyNow() {
+-    let queuedNow = 0;
+-    for (const p of this.parts) {
+-      if (p.state === 'detached') {
+-        this._enqueueForSequentialReturn(p);
+-        queuedNow += 1;
+-      }
+-    }
+-    this._promoteNextInQueue();
+-    return queuedNow + (this.activeReturnPart ? 1 : 0);
++    for (const p of this.parts) this._beginReturn(p);
++    return this.getActiveReassemblingCount();
+   }
+ 
+   resetAllAttached() {
+-    this.recallQueue.length = 0;
+-    this.activeReturnPart = null;
+     for (const p of this.parts) {
+       p.socketParent.add(p.mesh);
+       p.mesh.position.copy(p.socketPos);
+@@ -273,6 +256,7 @@ export class DetachablePartsSystem {
+   }
+ 
+   update(dt) {
++    let settled = false;
+     // 1. Physics tumble & ground friction for waiting ('detached' & 'queued') rigid-body parts
+     for (const p of this.parts) {
+       if (p.state === 'detached' || p.state === 'queued') {
+@@ -280,10 +264,8 @@ export class DetachablePartsSystem {
+         p.vel.y -= 9.81 * dt;
+         p.worldPos.addScaledVector(p.vel, dt);
+ 
+-        const dq = new THREE.Quaternion().setFromEuler(
+-          new THREE.Euler(p.angVel.x * dt, p.angVel.y * dt, p.angVel.z * dt)
+-        );
+-        p.worldQuat.premultiply(dq).normalize();
++        _tmpEuler.set(p.angVel.x * dt, p.angVel.y * dt, p.angVel.z * dt);
++        p.worldQuat.premultiply(_tmpDq.setFromEuler(_tmpEuler)).normalize();
+ 
+         const surf = this.facility.sampleSupportSurface(p.worldPos.x, p.worldPos.y + 0.6, p.worldPos.z);
+         const groundY = surf.height + (p.wheelIndex >= 0 ? 0.34 : 0.14);
+@@ -299,40 +281,36 @@ export class DetachablePartsSystem {
+         p.mesh.position.copy(p.worldPos);
+         p.mesh.quaternion.copy(p.worldQuat);
+ 
+-        if (p.state === 'detached' && p.detachTimer >= this.settleDelaySec) {
+-          this._enqueueForSequentialReturn(p);
+-        }
++        if (p.state === 'detached' && p.detachTimer >= this.settleDelaySec) settled = true;
+       }
+     }
+ 
+-    // 2. Strict ONE-AT-A-TIME Fixed Constant Linear Speed Return (v_return = 18.0 m/s!)
+-    this._promoteNextInQueue();
+-    const p = this.activeReturnPart;
+-    if (p && p.state === 'reassembling') {
++    // Once any part has settled, recall ALL detached parts together.
++    if (settled) this.triggerReassemblyNow();
++
++    // 2. All returning parts fly simultaneously at a constant 60 mph (26.82 m/s).
++    const stepDist = this.returnSpeedMps * dt;
++    for (const p of this.parts) {
++      if (p.state !== 'reassembling') continue;
+       p.socketParent.updateWorldMatrix(true, false);
+-      const targetPos = p.socketPos.clone().applyMatrix4(p.socketParent.matrixWorld);
+-      const parentQuat = new THREE.Quaternion();
+-      p.socketParent.getWorldQuaternion(parentQuat);
+-      const targetQuat = parentQuat.multiply(p.socketQuat);
++      _tmpTarget.copy(p.socketPos).applyMatrix4(p.socketParent.matrixWorld);
++      p.socketParent.getWorldQuaternion(_tmpQuat);
++      _tmpQuat.multiply(p.socketQuat);
+ 
+-      const toTarget = targetPos.clone().sub(p.worldPos);
+-      const dist = toTarget.length();
+-      const stepDist = this.returnSpeedMps * dt; // Exact 18.0 m/s linear displacement!
++      _tmpDir.copy(_tmpTarget).sub(p.worldPos);
++      const dist = _tmpDir.length();
++      p.lastStepSpeedMps = this.returnSpeedMps;
+ 
+       if (dist <= stepDist || dist < 0.05) {
+         p.socketParent.add(p.mesh);
+         p.mesh.position.copy(p.socketPos);
+         p.mesh.quaternion.copy(p.socketQuat);
+         p.state = 'attached';
+-        p.lastStepSpeedMps = this.returnSpeedMps;
+         this._notifyDetach(p, false);
+-        this.activeReturnPart = null;
+-        this._promoteNextInQueue();
+       } else {
+-        p.worldPos.addScaledVector(toTarget.divideScalar(dist), stepDist);
+-        p.lastStepSpeedMps = this.returnSpeedMps;
++        p.worldPos.addScaledVector(_tmpDir.divideScalar(dist), stepDist);
+         const rotFrac = THREE.MathUtils.clamp(stepDist / Math.max(0.25, dist), 0.12, 1.0);
+-        p.worldQuat.slerp(targetQuat, rotFrac);
++        p.worldQuat.slerp(_tmpQuat, rotFrac);
+         p.mesh.position.copy(p.worldPos);
+         p.mesh.quaternion.copy(p.worldQuat);
+       }
+diff --git a/js/verifySuite.js b/js/verifySuite.js
+index d74e185..ab1eb77 100644
+--- a/js/verifySuite.js
++++ b/js/verifySuite.js
+@@ -109,15 +109,16 @@ export async function runThreePassVerification(app) {
+     slashedWhenDeployed &&
+     dualSwordsActive;
+ 
+-  // Sequential 1-by-1 Fixed-Rate 18.0 m/s Part Reassembly
++  // All-at-once 60 mph Part Reassembly
+   const ps = driving.partsSystem;
+   ps.resetAllAttached();
+   ps.triggerCrashDetachment(32, driving.physics.position, new THREE.Vector3(0, 2, -8), true);
+-  const totalQueued = ps.triggerReassemblyNow();
++  const detachedNow = ps.getDetachedCount();
++  const flyingNow = ps.triggerReassemblyNow();
+   ps.update(0.04);
+-  const strictlyOneActive = ps.activeReturnPart !== null && ps.recallQueue.length >= 2;
++  const allFlying = flyingNow >= 3 && flyingNow === detachedNow;
+   ps.resetAllAttached();
+-  report.pass2.sequential18mpsReassembly = FIXED_RETURN_SPEED_MPS === 18.0 && totalQueued >= 3 && strictlyOneActive;
++  report.pass2.allAtOnce60mphReassembly = Math.abs(FIXED_RETURN_SPEED_MPS - 26.8224) < 0.001 && allFlying;
+ 
+   // Multi-Form Surface Friction (Mecha on μ=1.00 Hub vs μ=0.01 Cryo Black Ice at x=-259, z=0)
+   setVehicleForm('mecha');
+@@ -281,7 +282,7 @@ export async function runThreePassVerification(app) {
+     report.pass1.unrestrictedTravel &&
+     report.pass1.jetPitch65Ok &&
+     report.pass2.strictWeaponLockout &&
+-    report.pass2.sequential18mpsReassembly &&
++    report.pass2.allAtOnce60mphReassembly &&
+     report.pass2.multiFormFrictionOk &&
+     report.pass2.heroSim8Heroes20Aliens &&
+     report.pass3.sandboxStrictPinchAndFist &&
+diff --git a/styles.css b/styles.css
+index fef0f72..e0a0958 100644
+--- a/styles.css
++++ b/styles.css
+@@ -2316,3 +2316,9 @@ kbd.pressed {
+ }
+ .mob-pedal.brake { background: rgba(185, 28, 28, 0.82); border: 1.5px solid #ef4444; }
+ .mob-pedal.gas { background: rgba(21, 128, 61, 0.85); border: 1.5px solid #22c55e; }
++
++/* Hero Sim: keep the control panel clear of the hero roster + status card */
++body[data-env="hero"] .control-panel {
++  top: var(--hero-hud-offset, 250px);
++  max-height: calc(100vh - var(--hero-hud-offset, 250px) - 90px);
++}
+-- 
+2.43.0
+
