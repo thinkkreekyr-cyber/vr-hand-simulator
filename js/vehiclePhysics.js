@@ -440,7 +440,11 @@ export class VehiclePhysics {
       const avgOmega =
         Math.abs((this.wheels[0].omega + this.wheels[1].omega + this.wheels[2].omega + this.wheels[3].omega) * 0.25);
       const ratio = this.gearRatios[this.gearIndex] * this.finalDrive;
-      const estRpm = (avgOmega * ratio * 60) / (2 * Math.PI);
+      // Shift on real road speed, not spinning wheels: wheelspin on a steep ramp used to upshift
+      // all the way to 7th at 0 mph, leaving the car stuck on the redline with no torque.
+      const roadOmega = Math.abs(fwd) / Math.max(0.2, this.wheelRadius);
+      const shiftOmega = Math.min(avgOmega, roadOmega * 1.15 + 3);
+      const estRpm = (shiftOmega * ratio * 60) / (2 * Math.PI);
       if (estRpm > 6450 && this.gearIndex < 7) this.gearIndex += 1;
       else if (estRpm < 2150 && this.gearIndex > 2) this.gearIndex -= 1;
     }
@@ -792,9 +796,14 @@ export class VehiclePhysics {
       }
     }
 
+    this._loopSmooth = !!loopRes.loopBottomZone || this._loopExitGrace > 0.3;
     const bodyRes = this._resolveChassisBodyGroundContact(dt);
-    if (bodyRes.dv >= crashThresh) {
-      this._recordCrashImpact(bodyRes.dv, bodyRes.normal, bodyRes.plane);
+    this._loopSmooth = false;
+    if (loopRes.loopBottomZone) this._loopExitGrace = 0.6;
+    else if (this._loopExitGrace > 0) this._loopExitGrace -= dt;
+    const bodyDv = bodyRes.dv;
+    if (bodyDv >= crashThresh && !(this._loopExitGrace > 0)) {
+      this._recordCrashImpact(bodyDv, bodyRes.normal, bodyRes.plane);
     }
 
     const barrierRes = this._resolveRigidBarriers();
@@ -888,11 +897,12 @@ export class VehiclePhysics {
 
           const impulseN = n.clone().multiplyScalar(jn);
           this.velocity.addScaledVector(impulseN, this.invMass);
-          this.angularVelocity.add(new THREE.Vector3().crossVectors(rWorld, impulseN).applyMatrix3(this._invIWorld));
+          // At a loop mouth the belly brushing the deck must not kick the nose up (smooth, torque-free).
+          if (!this._loopSmooth) this.angularVelocity.add(new THREE.Vector3().crossVectors(rWorld, impulseN).applyMatrix3(this._invIWorld));
 
           const vTan = vPt.clone().addScaledVector(n, -vn);
           const vTanMag = vTan.length();
-          if (vTanMag > 1e-4) {
+          if (vTanMag > 1e-4 && !this._loopSmooth) {
             const tDir = vTan.divideScalar(vTanMag);
             const rCrossT = new THREE.Vector3().crossVectors(rWorld, tDir);
             const angTermT = new THREE.Vector3()
@@ -910,7 +920,7 @@ export class VehiclePhysics {
       }
     }
 
-    if (contactCount > 0) {
+    if (contactCount > 0 && !this._loopSmooth) {
       const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
       const surfHere = this.facility.sampleSupportSurface(this.position.x, this.position.y + 0.6, this.position.z);
       const decel = 7.8 * Math.max(0.15, Math.min(2.5, surfHere.mu / 1.50)) * ((this._beachedT || 0) > 0.9 ? 0.1 : 1);

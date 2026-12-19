@@ -349,9 +349,9 @@ export class TestFacility {
       summitR: 54.0,
       escapeRamps: [
         // Branch #1: connects flush at z = -740 (where Touge centerX = 0 on mid-valley straightaway, heading South downhill)
-        { name: 'RUNAWAY ESCAPE RAMP #1', cx: 20.0,  zStart: -740, zEnd: -660, halfW: 9, height: 6.5, mu: 0.45, crr: 0.16, side: 1 },
+        { name: 'RUNAWAY ESCAPE RAMP #1', cx: 20.0,  zStart: -740, zEnd: -660, halfW: 9, height: 6.5, mu: 0.45, crr: 0.5, side: 1 },
         // Branch #2: connects flush at z = -1413 (where upper Touge sweeps through x = 0 heading South downhill)
-        { name: 'RUNAWAY ESCAPE RAMP #2', cx: -20.0, zStart: -1413, zEnd: -1333, halfW: 9, height: 7.5, mu: 0.45, crr: 0.16, side: -1 },
+        { name: 'RUNAWAY ESCAPE RAMP #2', cx: -20.0, zStart: -1413, zEnd: -1333, halfW: 9, height: 7.5, mu: 0.45, crr: 0.5, side: -1 },
       ],
     };
 
@@ -459,23 +459,27 @@ export class TestFacility {
 
   _evalWedgeRamp(x, z, cx, halfW, zStart, zPeak, height, dir) {
     if (Math.abs(x - cx) > halfW) return 0.0;
+    // Curved transition at the ground end (zero slope where it meets the flat), straight face to the lip:
+    // the old profile started at ~20° straight off the flat, which slammed the car's belly into the ramp.
+    const f = 0.32, k = 1 / (1 - f / 2);
+    const prof = (t) => (t < f ? (k * t * t) / (2 * f) : k * (t - f / 2));
     if (dir === -1) {
       if (z > zStart || z < zPeak) return 0.0;
-      const t = (zStart - z) / (zStart - zPeak);
-      // Smooth flush bottom entry (-0.04m blend into ramp slope)
-      return height * (0.78 * t + 0.22 * t * t);
+      return height * prof((zStart - z) / (zStart - zPeak));
     } else {
       if (z < zStart || z > zPeak) return 0.0;
-      const t = (z - zStart) / (zPeak - zStart);
-      return height * (0.78 * t + 0.22 * t * t);
+      return height * prof((z - zStart) / (zPeak - zStart));
     }
   }
 
   _evalTabletop(x, z, r) {
     if (Math.abs(x - r.cx) > r.halfW) return 0.0;
-    if (z <= r.zStart && z >= r.zTopStart) return r.height * ((r.zStart - z) / (r.zStart - r.zTopStart));
+    // Rounded base and crest on both slopes (no hard kinks that stop the car dead).
+    const f = 0.22, k = 1 / (1 - f);
+    const ease = (t) => (t < f ? (k * t * t) / (2 * f) : t > 1 - f ? 1 - (k * (1 - t) * (1 - t)) / (2 * f) : k * (t - f / 2));
+    if (z <= r.zStart && z >= r.zTopStart) return r.height * ease((r.zStart - z) / (r.zStart - r.zTopStart));
     if (z < r.zTopStart && z >= r.zTopEnd) return r.height;
-    if (z < r.zTopEnd && z >= r.zEnd) return r.height * ((z - r.zEnd) / (r.zTopEnd - r.zEnd));
+    if (z < r.zTopEnd && z >= r.zEnd) return r.height * ease((z - r.zEnd) / (r.zTopEnd - r.zEnd));
     return 0.0;
   }
 
@@ -638,7 +642,8 @@ export class TestFacility {
           const ang = Math.atan2((z - lcz) * sz, (x - lcx) * sx); // -π..π
           const norm = THREE.MathUtils.clamp((ang + Math.PI) / (Math.PI * 1.65), 0, 1);
           const radFade = Math.abs(r - ov.loopR) <= 6.5 ? 1.0 : Math.max(0, 1 - (Math.abs(r - ov.loopR) - 6.5) / 2.5);
-          return ov.deckY * norm * radFade;
+          const eased = norm * norm * (3 - 2 * norm); // flat where it meets the highway and the bridge
+          return ov.deckY * eased * radFade;
         }
       }
     }
@@ -839,7 +844,9 @@ export class TestFacility {
 
     let bestMatch = null;
     for (const th of candidates) {
-      if (th < -0.25 || th > Math.PI * 2 + 0.25) continue;
+      // Only the real ring (0..2π). Past either mouth the track is flat apron: the circle used to carry on
+      // as a ~1 m kicker there, launching cars nose-up as they left the loop.
+      if (th < 0 || th > Math.PI * 2) continue;
       const frac = THREE.MathUtils.clamp(th / (Math.PI * 2), 0, 1);
       const trackX = lp.entryX + lp.shiftX * frac;
       const dx = px - trackX;
@@ -1071,6 +1078,7 @@ export class TestFacility {
     const chassisUp = new THREE.Vector3(0, 1, 0).applyQuaternion(quaternion).normalize();
     let hitWall = false;
     let maxImpactDv = 0;
+    let loopBottomZone = false;
     let impactNormal = null;
 
     // 1. Bidirectional Loop-de-Loop Interior Deck, Helical Guardrails & Exterior Shell
@@ -1081,7 +1089,8 @@ export class TestFacility {
       // Car at ground level UNDER the loop deck (drove in from the side, not up the mouth):
       // low deck = solid kerb wall, high deck = open space to drive under. Never trap the car inside.
       const deckYHere = m.cy - Math.cos(m.th) * lp.radius;
-      if (m.th > 0.05 && m.th < Math.PI * 2 - 0.05 && position.y < deckYHere - 0.4) {
+      // (outside the ring, low section only: inside the ring is the normal loop ride, even upside down)
+      if (m.th > 0.05 && m.th < Math.PI * 2 - 0.05 && m.radial > lp.radius + 0.2 && deckYHere < 3.5 && position.y < deckYHere - 0.4) {
         if (deckYHere < position.y + 1.6) {
           const sign = Math.sign(m.dx) || 1;
           position.x = m.trackX + sign * (lp.halfW + 0.4);
@@ -1097,6 +1106,10 @@ export class TestFacility {
         }
         continue;
       }
+
+      // Bottom quarter of a loop (entry / exit transition onto flat ground): the car is still pitched
+      // from the ride, so its belly brushing the apron is not a crash.
+      if ((m.th < 0.75 || m.th > Math.PI * 2 - 0.75) && m.radial > lp.radius - 4 && Math.abs(m.dx) < lp.halfW + 0.35) loopBottomZone = true;
 
       const invR = 1 / Math.max(m.radial, 0.01);
       const inwardN = new THREE.Vector3(0, -m.dy * invR, -m.dz * invR).normalize();
@@ -1117,8 +1130,15 @@ export class TestFacility {
           // Bidirectional tangent pitch alignment: works identically entering North OR South!
           const absV = Math.abs(vTheta);
           if (absV > 14) {
-            const targetPitchRate = vTheta / lp.radius;
-            angularVelocity.x = THREE.MathUtils.lerp(angularVelocity.x, targetPitchRate, 0.24);
+            // Ease the forced pitch rate out over the last ~15° at either mouth, so the car leaves the
+            // curve level instead of kicking its nose up off the flat apron.
+            const toBottom = Math.min(m.th, Math.PI * 2 - m.th);
+            const ease = Math.min(1, toBottom / 0.26);
+            const targetPitchRate = (vTheta / lp.radius) * ease * ease;
+            // Rate match plus an attitude term: the car's up vector is steered onto the track normal so
+            // it reaches the bottom level instead of nose-down (which dug the bumper into the apron).
+            const misX = chassisUp.y * inwardN.z - chassisUp.z * inwardN.y; // (up × n).x
+            angularVelocity.x = THREE.MathUtils.lerp(angularVelocity.x, targetPitchRate + misX * 8.0, 0.24);
             angularVelocity.z *= 0.86;
           }
         }
@@ -1163,6 +1183,25 @@ export class TestFacility {
           }
           velocity.addScaledVector(outwardN, -1.24 * vn);
           angularVelocity.multiplyScalar(0.75);
+          hitWall = true;
+        }
+      }
+    }
+
+    // 1A. Low touge entry deck (0.7–3.2 m high near the ground): its side face is a solid kerb from the
+    // field, instead of popping a car straight up onto the road (that launched cars leaving Loop #2).
+    if (position.z <= this.touge.zStart && position.z >= -650 && position.y < 4.5) {
+      const cxT = this._tougeCenterX(position.z);
+      const halfT = 12.2 * Math.hypot(1, this._tougeSlopeX(position.z));
+      const deckH = this._tougeBaseY(position.z);
+      const dist = Math.abs(position.x - cxT);
+      if (deckH > 0.7 && deckH < 4.2 && dist > halfT - 1.2 && dist < halfT + 2.4 && position.y < deckH + 0.15) {
+        const sign = Math.sign(position.x - cxT) || 1;
+        position.x = cxT + sign * (halfT + 2.4);
+        const vIn = -velocity.x * sign;
+        if (vIn > 0) {
+          if (vIn > maxImpactDv) { maxImpactDv = vIn; impactNormal = new THREE.Vector3(sign, 0, 0); }
+          velocity.x = sign * vIn * 0.3;
           hitWall = true;
         }
       }
@@ -1333,7 +1372,7 @@ export class TestFacility {
       }
     }
 
-    return { hitWall, impactDv: maxImpactDv, impactNormal };
+    return { hitWall, impactDv: maxImpactDv, impactNormal, loopBottomZone };
   }
 
   // === INTERACTIVE LANDMARKS: SPEED-TRAP RADARS, LAP TIMER & ANIMATED FLAGS ===
@@ -2196,8 +2235,8 @@ export class TestFacility {
 
     // 2. Graduated 15° / 25° / 35° Mega-Jumps + Matched Landing Aprons + Guardrails + Support Columns to y = 0!
     for (const j of this.megaJumps) {
-      this._buildHeightPatch(j.cx - j.halfW, j.cx + j.halfW, j.zLaunchPeak, j.zLaunchStart, 10, 28, '#2d3a4f', j.accent);
-      this._buildHeightPatch(j.cx - (j.halfW + 3), j.cx + (j.halfW + 3), j.zLandEnd, j.zLandPeak, 12, 32, '#243447', '#34d399');
+      this._buildHeightPatch(j.cx - j.halfW, j.cx + j.halfW, j.zLaunchPeak, j.zLaunchStart, 10, 48, '#2d3a4f', j.accent);
+      this._buildHeightPatch(j.cx - (j.halfW + 3), j.cx + (j.halfW + 3), j.zLandEnd, j.zLandPeak, 12, 56, '#243447', '#34d399');
       // Solid visual + physical side guardrails on BOTH Launch Ramps AND Landing Aprons!
       this._addRampGuardrails(j.cx, j.halfW, j.zLaunchPeak, j.zLaunchStart, j.accent, null, true);
       this._addRampGuardrails(j.cx, j.halfW + 3, j.zLandEnd, j.zLandPeak, '#34d399', null, true);
@@ -2230,7 +2269,7 @@ export class TestFacility {
     this._buildHeightPatch(this.moguls.cx - this.moguls.halfW, this.moguls.cx + this.moguls.halfW, this.moguls.zMin, this.moguls.zMax, 14, 90, '#334155', '#a855f7');
     this._buildHeightPatch(this.washboard.cx - this.washboard.halfW, this.washboard.cx + this.washboard.halfW, this.washboard.zMin, this.washboard.zMax, 12, 90, '#3b4252', '#f97316');
     for (const hc of this.hillClimbs) {
-      this._buildHeightPatch(hc.cx - hc.halfW, hc.cx + hc.halfW, hc.zEnd, hc.zStart, 10, 42, '#1e3a5f', '#38bdf8');
+      this._buildHeightPatch(hc.cx - hc.halfW, hc.cx + hc.halfW, hc.zEnd, hc.zStart, 10, 90, '#1e3a5f', '#38bdf8');
       this._addRampGuardrails(hc.cx, hc.halfW, hc.zEnd, hc.zStart, '#38bdf8', null, true);
       for (let z = hc.zEnd + 8; z <= hc.zStart - 8; z += 18) {
         const hy = this._heightOnly(hc.cx, z);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { smoothBox, sculptBox } from './smoothGeometry.js';
 import { CAR_MODELS, JET_MODELS, CAR_LAYOUT, buildModelKits, buildBoatKit } from './vehicleModels.js';
+import { TransformSwarm } from './transformSwarm.js';
 import { buildCarBody, LOFT_HIDDEN_PARTS } from './carBody.js';
 import { TestFacility, FACILITY_HALF_SIZE, DISTRICT_SPAWNS } from './testFacility.js';
 import { VehiclePhysics, DEFAULT_CUSTOMS, CUSTOMS_PRESETS } from './vehiclePhysics.js';
@@ -224,7 +225,7 @@ export class DrivingWorld {
     fx.sparks.material.opacity = 1 - k;
     // Panels "unfold": every attached body panel lifts out from the body and settles back in,
     // with a little twist, while the frame underneath reconfigures.
-    if (fx.kind === 'boat' || fx.kind === 'boatOff') return; // boat swap animates the hull itself, panels stay put
+    if (fx.kind === 'boat' || fx.kind === 'boatOff' || this.swarm) return; // the plate swarm / boat hull animate the change; panels stay put
     const lift = Math.sin(Math.PI * Math.min(1, k)) * 0.32;
     for (const pt of this.partsSystem.parts) {
       if (pt.state !== 'attached' || pt.id.startsWith('wheel_')) continue;
@@ -285,10 +286,31 @@ export class DrivingWorld {
   toggleBoatMode(force) {
     if (this.form !== 'car') return false;
     const next = force ?? !this.boatMode;
-    if (next === this.boatMode) return this.boatMode;
+    if (next === this.boatMode || this._boatProbe) return this.boatMode;
+    const tp = this.physics.position, ter = this.facility.terrain;
+    if (!next && force === undefined && ter?.inLake(tp.x, tp.z)) return this.boatMode; // can't turn back into a car mid-lake
+    // Same plate-swarm as the form changes: car pieces peel off and mold into the hull (and back).
+    this.swarm ||= new TransformSwarm(this.scene);
+    const keep = [this.camera, this.cockpitOnlyGroup].filter(Boolean);
+    let src = [];
+    try { this.swarm._restore(); if (this.boatKit) src = this.swarm.sample(this.carRig, keep); } catch (e) { src = []; }
     this.boatMode = next;
     if (!next) this.boatWheels = false;
     this._startTransformFx(next ? 'boat' : 'boatOff');
+    if (this.boatKit && src.length) {
+      try {
+        const b0 = this.boatBlend, wb0 = this.boatWheelBlend || 0;
+        this.boatBlend = next ? 1 : 0; this.boatWheelBlend = 0;
+        this._boatProbe = true;
+        this._updateBoat(0);
+        this.carRig.updateMatrixWorld(true);
+        const dst = this.swarm.sample(this.carRig, keep), holo = this.swarm.sample(this.carRig, keep, 700);
+        this.boatBlend = b0; this.boatWheelBlend = wb0;
+        this._updateBoat(0);
+        this._boatProbe = false;
+        this.swarm.start(src, dst, next ? '#38bdf8' : '#a3e635', holo);
+      } catch (e) { this._boatProbe = false; console.warn('boat swarm skipped', e); }
+    }
     if (this._tfx) { const c = next ? '#38bdf8' : '#a3e635'; this._tfx.ring.material.color.set(c); this._tfx.shock.material.color.set(c); }
     return this.boatMode;
   }
@@ -387,7 +409,7 @@ export class DrivingWorld {
 
     // Water drag: boats top out around 20 m/s (45 mph). On land: wheels down = slow buggy, wheels up = beached hull.
     if (this.boatMode && onWater && spd > 20) { const k2 = Math.max(0.97, 1 - (spd - 20) * 0.004); ph.velocity.x *= k2; ph.velocity.z *= k2; }
-    if (this.boatMode && !onWater && k > 0.9 && ph.position.y < this.facility._heightOnly(ph.position.x, ph.position.z) + 1.5) {
+    if (this.boatMode && !onWater && k > 0.9 && (ph.wheels.some((w) => w.grounded) || ph.position.y < this.facility._heightOnly(ph.position.x, ph.position.z) + 1.5)) {
       const cap = wb > 0.9 ? 18 : 2.5;
       if (spd > cap) { const k3 = Math.exp(-3.0 * dt); ph.velocity.x *= k3; ph.velocity.z *= k3; }
     }
@@ -517,10 +539,28 @@ export class DrivingWorld {
    */
   setForm(nextForm) {
     if (!VEHICLE_FORMS.includes(nextForm) || nextForm === this.form) return this.form;
+    // Pieces of the current shape are sampled before anything changes...
+    this.swarm ||= new TransformSwarm(this.scene);
+    const swarmKeep = [this.camera, this.cockpitOnlyGroup].filter(Boolean);
+    let srcPieces = [];
+    try { this.swarm._restore(); srcPieces = this.swarm.sample(this.carRig, swarmKeep); } catch (e) { srcPieces = []; }
     this.prevForm = this.form;
     this.form = nextForm;
     this.transformT = 0.0;
     this._startTransformFx(nextForm);
+    // ...and matched to the finished pose of the new form, which is posed for one instant to measure it.
+    try {
+      const jb = this.jetBlend, mb = this.mechaBlend;
+      this.jetBlend = nextForm === 'jet' ? 1 : 0;
+      this.mechaBlend = nextForm === 'mecha' ? 1 : 0;
+      this._syncVisualsFromPhysics();
+      const dstPieces = this.swarm.sample(this.carRig, swarmKeep);
+      const holoPts = this.swarm.sample(this.carRig, swarmKeep, 700);
+      this.jetBlend = jb; this.mechaBlend = mb;
+      this._syncVisualsFromPhysics();
+      const col = nextForm === 'jet' ? '#38bdf8' : nextForm === 'mecha' ? '#f59e0b' : '#a3e635';
+      this.swarm.start(srcPieces, dstPieces, col, holoPts);
+    } catch (e) { console.warn('transform swarm skipped', e); }
 
     if (nextForm === 'jet') {
       this.flight.enterFromVehicle();
@@ -740,7 +780,13 @@ export class DrivingWorld {
     const d = DISTRICT_SPAWNS[districtId] || DISTRICT_SPAWNS.hub;
     this.partsSystem.resetAllAttached();
     this.flight.resetDamage();
+    // Teleporting always lands you as a plain car (a boat left over from the lake would be beached).
+    if (this.boatMode || this.boatWheels) {
+      this.boatMode = false; this.boatWheels = false; this.boatBlend = 0; this.boatWheelBlend = 0;
+      if (this._boatRestBase != null) { this.physics.restLen = this._boatRestBase; this._boatRestBase = null; }
+    }
     this.physics.reset(d.x, d.z, d.yaw);
+    this.physics._beachedT = 0; this.physics._loopExitGrace = 0;
     if (this.form === 'jet') this.flight.enterFromVehicle();
     else if (this.form === 'mecha') this.mecha.enterFromVehicle();
     this.steering.reset();
@@ -2090,6 +2136,7 @@ export class DrivingWorld {
 
     this.partsSystem.update(clampedDt);
     this._updateTransformFx(clampedDt);
+    this.swarm?.update(clampedDt, this.carRig, [this.camera, this.cockpitOnlyGroup].filter(Boolean));
     this._updateCockpitButtons(clampedDt, leftHand, rightHand, false, false);
     this.facility.updateCones(clampedDt, this.physics.position, this.physics.velocity);
     const landmarkEv = this.facility.updateLandmarks(clampedDt, this.physics.position, this.physics.velocity, this.physics.forwardSpeedMps);

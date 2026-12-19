@@ -118,9 +118,9 @@ export class TerrainWorld {
     const dx = x - m.x, dz = z - m.z;
     const u = dx * m.dir.x + dz * m.dir.y, v = Math.abs(dx * m.side.x + dz * m.side.y);
     if (v > m.halfW) return 0;
-    if (u >= 0 && u <= m.runLen) { const t = u / m.runLen; return m.H * (t * t * 0.55 + t * 0.45); }
+    if (u >= 0 && u <= m.runLen) { const t = u / m.runLen; return m.H * (1.45 * t * t - 0.45 * t * t * t); }
     const l0 = m.runLen + m.gap, l1 = l0 + m.landLen;
-    if (u >= l0 && u <= l1) { const t = (u - l0) / m.landLen; return m.landH * (1 - t) * (1 - t * 0.3); }
+    if (u >= l0 && u <= l1) { const t = (u - l0) / m.landLen; return m.landH * (1 - t) * (1 - t) * (1 + 0.6 * t); }
     return 0;
   }
 
@@ -250,9 +250,9 @@ export class TerrainWorld {
     const ms = findSpot(200, avoid);
     if (ms) {
       const dir = new THREE.Vector2(ms.x, ms.z).normalize();
-      const total = 110 + 55 + 90;
+      const total = 110 + 55 + 130;
       const start = new THREE.Vector2(ms.x, ms.z).addScaledVector(dir, -total / 2);
-      this.megaRamp = { x: start.x, z: start.y, dir, side: new THREE.Vector2(-dir.y, dir.x), halfW: 11, runLen: 110, gap: 55, landLen: 90, H: 24, landH: 16 };
+      this.megaRamp = { x: start.x, z: start.y, dir, side: new THREE.Vector2(-dir.y, dir.x), halfW: 11, runLen: 110, gap: 55, landLen: 130, H: 24, landH: 18 };
       blocked.push({ minX: ms.x - 200, maxX: ms.x + 200, minZ: ms.z - 200, maxZ: ms.z + 200 });
     }
 
