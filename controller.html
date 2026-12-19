@@ -8,229 +8,161 @@
   <style>
     :root {
       color-scheme: dark;
-      --bg: #070d19;
-      --panel: rgba(15, 23, 42, 0.92);
-      --border: rgba(56, 189, 248, 0.32);
+      --bg: #070b14;
+      --panel: rgba(17, 24, 39, 0.9);
+      --line: rgba(148, 163, 184, 0.16);
+      --text: #e6edf6;
+      --muted: #8b9bb2;
       --cyan: #38bdf8;
       --green: #22c55e;
-      --amber: #f59e0b;
       --red: #ef4444;
-      --purple: #a855f7;
+      --amber: #f59e0b;
+      --violet: #8b5cf6;
     }
-    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: none; }
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: none; -webkit-tap-highlight-color: transparent; }
+    html, body { height: 100%; }
     body {
       margin: 0;
-      min-height: 100vh;
-      background: radial-gradient(circle at 50% 0%, #0f172a, #050811 75%);
-      color: #f8fafc;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      display: flex;
-      flex-direction: column;
-      padding: 10px 14px;
-      gap: 10px;
+      background: radial-gradient(120% 80% at 50% 0%, #111a2e, var(--bg) 70%);
+      color: var(--text);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex; flex-direction: column; gap: 8px;
+      padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+      overflow: hidden;
     }
-    .top-strip {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 8px 12px;
-    }
+    /* ---- Pairing strip ---- */
+    .top-strip { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
     .room-box { display: flex; align-items: center; gap: 6px; }
-    .room-input {
-      width: 78px;
-      background: #020617;
-      color: #38bdf8;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 6px 8px;
-      font: 800 17px "SF Mono", Menlo, monospace;
-      text-align: center;
-      letter-spacing: 2px;
-      touch-action: auto;
-      user-select: text;
-    }
-    .pill-btn {
-      background: #1e293b;
-      color: #f8fafc;
-      border: 1px solid rgba(148, 163, 184, 0.35);
-      border-radius: 9px;
-      padding: 7px 11px;
-      font-weight: 700;
-      font-size: 13px;
-      cursor: pointer;
-    }
-    .pill-btn.primary { background: linear-gradient(135deg, #0284c7, #2563eb); border-color: #38bdf8; }
-    .pill-btn.active { background: linear-gradient(135deg, #16a34a, #059669); border-color: #4ade80; }
-    .status-badge {
-      font: 700 12px "SF Mono", Menlo, monospace;
-      padding: 5px 10px;
-      border-radius: 999px;
-      background: rgba(148, 163, 184, 0.16);
-      color: #cbd5e1;
-    }
-    .status-badge.online { background: rgba(34, 197, 94, 0.22); color: #4ade80; border: 1px solid #22c55e; }
+    .room-box strong { font-size: 10px; letter-spacing: 0.12em; color: var(--muted); padding-left: 4px; }
+    .room-input { width: 74px; height: 34px; background: #050912; color: var(--cyan); border: 1px solid var(--line); border-radius: 8px; font: 800 17px "SF Mono", Menlo, monospace; text-align: center; letter-spacing: 3px; touch-action: auto; user-select: text; }
+    .pill-btn { height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06); color: var(--text); font-weight: 600; font-size: 13px; cursor: pointer; white-space: nowrap; }
+    .pill-btn.primary { background: var(--cyan); border-color: var(--cyan); color: #04121f; }
+    .pill-btn.active { background: rgba(34, 197, 94, 0.2); border-color: rgba(34, 197, 94, 0.6); color: #86efac; }
+    .status-badge { margin-left: auto; font: 700 11px "SF Mono", Menlo, monospace; padding: 6px 10px; border-radius: 8px; background: rgba(148, 163, 184, 0.12); color: var(--muted); }
+    .status-badge::before { content: '●'; margin-right: 6px; color: #64748b; }
+    .status-badge.online { background: rgba(34, 197, 94, 0.15); color: #86efac; }
+    .status-badge.online::before { color: var(--green); }
 
-    .pad-grid {
-      flex: 1;
-      display: grid;
-      grid-template-columns: 1.05fr 1fr 1.1fr;
-      gap: 12px;
-      align-items: stretch;
-      min-height: 250px;
-    }
-    .zone-card {
-      background: var(--panel);
-      border: 1px solid rgba(148, 163, 184, 0.2);
-      border-radius: 18px;
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-    }
-    .stick-base {
-      width: 146px;
-      height: 146px;
-      border-radius: 50%;
-      background: radial-gradient(circle, #1e293b 0%, #090e1a 80%);
-      border: 2px solid rgba(56, 189, 248, 0.4);
-      position: relative;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .stick-knob {
-      width: 58px;
-      height: 58px;
-      border-radius: 50%;
-      background: radial-gradient(circle at 32% 32%, #38bdf8, #0369a1);
-      box-shadow: 0 0 16px rgba(56, 189, 248, 0.55);
-      pointer-events: none;
-      transition: transform 0.03s linear;
-    }
-    .wheel-svg { width: 118px; height: 118px; transition: transform 0.04s linear; }
-    .action-grid {
-      width: 100%;
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 8px;
-    }
-    .act-btn {
-      padding: 11px 6px;
-      border-radius: 11px;
-      border: 1px solid rgba(148, 163, 184, 0.3);
-      background: #1e293b;
-      color: #f8fafc;
-      font-weight: 800;
-      font-size: 12px;
-      text-align: center;
-    }
-    .act-btn:active, .act-btn.held { transform: scale(0.96); filter: brightness(1.25); }
-    .act-btn.form { background: linear-gradient(135deg, #7e22ce, #4f46e5); border-color: #c084fc; }
-    .act-btn.fire { background: linear-gradient(135deg, #dc2626, #ea580c); border-color: #f87171; }
-    .act-btn.weapon { background: linear-gradient(135deg, #0369a1, #0f766e); border-color: #38bdf8; }
-    .act-btn.hero { background: linear-gradient(135deg, #15803d, #047857); border-color: #4ade80; }
+    /* ---- Pad: landscape = stick | actions | pedals ---- */
+    .pad-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr); gap: 8px; }
+    .zone-card { min-width: 0; min-height: 0; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); padding: 10px; display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; }
+    .stick-base { position: relative; width: min(170px, 38vh, 100%); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, rgba(56, 189, 248, 0.08), rgba(2, 6, 23, 0.9) 70%); border: 2px solid rgba(56, 189, 248, 0.25); }
+    .stick-knob { position: absolute; left: 50%; top: 50%; width: 38%; aspect-ratio: 1; margin: -19% 0 0 -19%; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #7dd3fc, #0284c7); box-shadow: 0 6px 18px rgba(2, 132, 199, 0.5); }
+    .steer-row { display: flex; align-items: center; gap: 10px; }
+    .wheel-svg { width: 54px; height: 54px; transition: transform 0.05s linear; }
+    .steer-meta { font: 600 11px "SF Mono", Menlo, monospace; color: var(--muted); line-height: 1.6; }
+    .steer-meta b { color: var(--text); }
+    .steer-meta #lbl-gyro { color: var(--cyan); }
 
-    .pedals-row {
-      width: 100%;
-      flex: 1;
-      display: grid;
-      grid-template-columns: 1fr 1.15fr;
-      gap: 10px;
-    }
-    .pedal {
-      border-radius: 16px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      font-weight: 900;
-      font-size: 18px;
-      letter-spacing: 1px;
-      border: 2px solid rgba(255, 255, 255, 0.2);
-    }
-    .pedal.brake { background: linear-gradient(180deg, #991b1b, #450a0a); border-color: #ef4444; }
-    .pedal.gas { background: linear-gradient(180deg, #15803d, #052e16); border-color: #22c55e; }
-    .pedal.held { filter: brightness(1.35); transform: scale(0.97); }
+    .action-grid { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .act-btn { position: relative; min-height: 40px; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.05); color: var(--text); font: 700 12.5px "Inter", -apple-system, sans-serif; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; line-height: 1.15; }
+    .act-btn small { font: 600 10px "SF Mono", Menlo, monospace; color: var(--muted); }
+    .act-btn.form { background: rgba(139, 92, 246, 0.18); border-color: rgba(139, 92, 246, 0.45); }
+    .act-btn.fire { background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.45); }
+    .act-btn.weapon { background: rgba(56, 189, 248, 0.12); border-color: rgba(56, 189, 248, 0.35); }
+    .act-btn.hero { background: rgba(34, 197, 94, 0.13); border-color: rgba(34, 197, 94, 0.4); }
+    .act-btn:active, .act-btn.held { transform: scale(0.96); filter: brightness(1.35); }
+    .group-label { width: 100%; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin: 2px 0 -4px; }
+
     .sub-btns { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-    @media (max-width: 680px) {
-      .pad-grid { grid-template-columns: 1fr 1fr; }
-      .center-card { grid-column: span 2; order: 3; }
+    .sub-btns .act-btn { min-height: 38px; font-size: 11.5px; }
+    .pedals-row { width: 100%; flex: 1; min-height: 120px; display: grid; grid-template-columns: 1fr 1.25fr; gap: 8px; }
+    .pedal { border-radius: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font: 800 18px "Inter", -apple-system, sans-serif; letter-spacing: 0.06em; cursor: pointer; transition: transform 0.06s, filter 0.06s; }
+    .pedal span { font: 600 10px "SF Mono", Menlo, monospace; letter-spacing: 0.1em; opacity: 0.75; }
+    .pedal.brake { background: linear-gradient(180deg, rgba(239, 68, 68, 0.35), rgba(127, 29, 29, 0.55)); border: 1px solid rgba(239, 68, 68, 0.6); }
+    .pedal.gas { background: linear-gradient(180deg, rgba(34, 197, 94, 0.35), rgba(20, 83, 45, 0.6)); border: 1px solid rgba(34, 197, 94, 0.6); }
+    .pedal.held { transform: scale(0.97); filter: brightness(1.4); }
+
+    /* ---- Portrait phones: stick + pedals side by side, actions underneath ---- */
+    @media (orientation: portrait) {
+      .pad-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+      .pad-grid > .zone-card:nth-child(1) { grid-column: 1; grid-row: 1; }
+      .pad-grid > .zone-card:nth-child(3) { grid-column: 2; grid-row: 1; }
+      .pad-grid > .center-card { grid-column: 1 / span 2; grid-row: 2; justify-content: flex-start; overflow-y: auto; touch-action: pan-y; }
+      .pedals-row { min-height: 150px; grid-template-columns: 1fr 1fr; }
+      .stick-base { width: min(150px, 100%); }
+      .sub-btns { grid-template-columns: 1fr 1fr 1fr; }
+      .sub-btns .act-btn { font-size: 10.5px; padding: 4px; }
+      .action-grid .act-btn { min-height: 46px; }
+      .rotate-tip { display: block; }
     }
+    .rotate-tip { display: none; font-size: 11px; color: var(--muted); text-align: center; }
   </style>
 </head>
 <body>
   <header class="top-strip">
     <div class="room-box">
       <strong>ROOM</strong>
-      <input id="room-input" class="room-input" maxlength="4" placeholder="0000" />
+      <input id="room-input" class="room-input" maxlength="4" placeholder="0000" inputmode="numeric" />
       <button id="btn-connect" class="pill-btn primary">Pair</button>
     </div>
-
     <div class="room-box">
-      <button id="btn-gyro" class="pill-btn">Enable Gyro Tilt</button>
-      <button id="btn-zero" class="pill-btn">Zero Tilt</button>
-      <button id="btn-fs" class="pill-btn">⛶</button>
+      <button id="btn-gyro" class="pill-btn">Tilt steer</button>
+      <button id="btn-zero" class="pill-btn">Center</button>
+      <button id="btn-fs" class="pill-btn" title="Fullscreen">⛶</button>
     </div>
-
     <span id="conn-status" class="status-badge">DISCONNECTED</span>
   </header>
 
   <main class="pad-grid">
-    <!-- Left: Virtual 2D Stick + Steering Wheel Readout -->
+    <!-- Steering: stick (or phone tilt) -->
     <section class="zone-card">
       <div id="stick-base" class="stick-base">
         <div id="stick-knob" class="stick-knob"></div>
       </div>
-      <div style="display:flex;align-items:center;gap:10px;">
+      <div class="steer-row">
         <svg id="wheel-svg" class="wheel-svg" viewBox="-60 -60 120 120">
           <circle cx="0" cy="0" r="50" fill="none" stroke="#38bdf8" stroke-width="9" />
           <line x1="-46" y1="0" x2="46" y2="0" stroke="#94a3b8" stroke-width="7" />
           <line x1="0" y1="0" x2="0" y2="46" stroke="#94a3b8" stroke-width="7" />
           <circle cx="0" cy="-50" r="5" fill="#fbbf24" />
         </svg>
-        <div style="font:700 12px monospace;color:#94a3b8;">
-          <div>STEER: <b id="lbl-steer" style="color:#f8fafc;">0°</b></div>
-          <div>MODE: <b id="lbl-gyro" style="color:#38bdf8;">STICK</b></div>
+        <div class="steer-meta">
+          <div>STEER <b id="lbl-steer">0°</b></div>
+          <div>INPUT <b id="lbl-gyro">STICK</b></div>
         </div>
       </div>
     </section>
 
-    <!-- Center: Transform, Dual Weapons (Q/E/Swords) & Hero / Omnitrix Controls -->
+    <!-- Actions -->
     <section class="zone-card center-card">
+      <div class="group-label">Vehicle</div>
       <div class="action-grid">
-        <button class="act-btn form" data-act="cycleForm">TRANSFORM / FORM (V)</button>
-        <button class="act-btn fire" id="btn-fire-hold">FIRE / ATTACK</button>
-        <button class="act-btn weapon" data-act="toggleBlasterL">L-BLASTER (Q)</button>
-        <button class="act-btn weapon" data-act="toggleBlasterR">R-BLASTER (E)</button>
-        <button class="act-btn weapon" data-act="toggleSwordL">L-SWORD (⇧Q)</button>
-        <button class="act-btn weapon" data-act="toggleSwordR">R-SWORD (⇧E)</button>
-        <button class="act-btn fire" data-act="swordOrSkillE">SLASH / SKILL (E)</button>
-        <button class="act-btn form" data-act="ultOrReassemble">ULT / REPAIR (R/H)</button>
-        <button class="act-btn hero" data-act="nextHero">NEXT HERO</button>
-        <button class="act-btn hero" data-act="nextAlien">OMNITRIX ALIEN</button>
+        <button class="act-btn form" data-act="cycleForm">Transform<small>V</small></button>
+        <button class="act-btn form" data-act="ultOrReassemble">Repair / Ult<small>H · R</small></button>
+        <button class="act-btn form" data-act="toggleBoat">Boat<small>N</small></button>
+        <button class="act-btn form" data-act="toggleLandingGear">Wheels / gear<small>G</small></button>
+      </div>
+      <div class="group-label">Weapons</div>
+      <div class="action-grid">
+        <button class="act-btn weapon" data-act="toggleBlasterL">◀ Blaster<small>Q</small></button>
+        <button class="act-btn weapon" data-act="toggleBlasterR">Blaster ▶<small>E</small></button>
+        <button class="act-btn weapon" data-act="toggleSwordL">◀ Blade<small>⇧Q</small></button>
+        <button class="act-btn weapon" data-act="toggleSwordR">Blade ▶<small>⇧E</small></button>
+        <button class="act-btn fire" id="btn-fire-hold">Fire<small>hold</small></button>
+        <button class="act-btn fire" data-act="swordOrSkillE">Slash / Skill<small>E</small></button>
+      </div>
+      <div class="group-label">Hero Sim</div>
+      <div class="action-grid">
+        <button class="act-btn hero" data-act="nextHero">Next hero</button>
+        <button class="act-btn hero" data-act="nextAlien">Omnitrix</button>
       </div>
     </section>
 
-    <!-- Right: Multi-Touch Pedals + Boost / Jump -->
+    <!-- Pedals -->
     <section class="zone-card">
       <div class="sub-btns">
-        <button class="act-btn" id="btn-boost-hold">BOOST / ⇧</button>
-        <button class="act-btn" id="btn-jump-hold">JUMP / FLY</button>
-        <button class="act-btn" data-act="flipCar">FLIP UP</button>
+        <button class="act-btn" id="btn-boost-hold">Boost<small>⇧</small></button>
+        <button class="act-btn" id="btn-jump-hold">Jump<small>space</small></button>
+        <button class="act-btn" data-act="flipCar">Flip<small>R</small></button>
       </div>
       <div class="pedals-row">
-        <div id="pedal-brake" class="pedal brake">BRAKE<span>REV</span></div>
+        <div id="pedal-brake" class="pedal brake">BRAKE<span>REVERSE</span></div>
         <div id="pedal-gas" class="pedal gas">GAS<span>THRUST</span></div>
       </div>
     </section>
   </main>
+  <p class="rotate-tip">Tip: turn your phone sideways for a wheel-style layout.</p>
 
   <script>
     const params = new URLSearchParams(window.location.search);
@@ -372,7 +304,7 @@
       zeroTiltOffset = rawTiltDeg;
       zeroPitchOffset = rawPitchDeg;
       btnGyro.classList.add('active');
-      lblGyro.textContent = 'GYRO IMU';
+      lblGyro.textContent = 'TILT';
       vibrate(35);
     });
 

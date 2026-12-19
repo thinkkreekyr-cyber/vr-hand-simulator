@@ -105,7 +105,7 @@
       <span class="brand-dot"></span>
       <div>
         <h1>VR Hand Sim</h1>
-        <p class="subtitle">5-Finger · Pinhole Depth · 120Hz Physics</p>
+        
       </div>
       <button id="btn-open-menu" class="menu-chip-btn" title="Open Environment Selector (ESC)">Menu</button>
     </div>
@@ -177,17 +177,16 @@
 
     <!-- Always-Accessible Global Utility Bar: Wireless Phone Pad, Mobile Touch HUD & One-Click Fullscreen -->
     <div class="global-top-utils">
-      <button id="btn-phone-ctrl" class="action-btn phone-chip" title="Connect Smartphone as Wireless Gyro Steering Wheel & Gamepad">📱 Phone</button>
-      <button id="btn-mobile-hud-toggle" class="action-btn" title="Toggle On-Screen Mobile Touch Controls">🕹️</button>
-      <button id="btn-fullscreen" class="action-btn fullscreen-chip" title="Toggle Fullscreen Mode (F11 / Alt+Enter)">⛶ Fullscreen</button>
+      <button id="btn-phone-ctrl" class="action-btn phone-chip" title="Use your phone as a controller">📱 Phone</button>
+      <button id="btn-mobile-hud-toggle" class="action-btn" title="On-screen touch controls">🕹️</button>
+      <button id="btn-fullscreen" class="action-btn fullscreen-chip" title="Fullscreen (F11)">⛶</button>
     </div>
   </header>
 
   <!-- Left Collapsible Control Panel -->
   <aside class="control-panel">
     <div class="panel-header">
-      <span class="panel-title">Control Settings</span>
-      <span class="kbd-hint">Tab: Mode</span>
+      <span class="panel-title">Controls</span>
       <button id="btn-collapse" class="icon-btn" title="Collapse/Expand panel">–</button>
     </div>
 
@@ -195,31 +194,32 @@
       <!-- Driving Sim Quick District Navigator & Vehicle Utilities (shown only in Mode 2) -->
       <div id="driving-district-box" class="telemetry-card hidden" style="margin-bottom:9px;">
         <label class="field">
-          <span>World District / Facility Teleport</span>
+          <span class="sec-label">Teleport</span>
           <select id="select-district">
-            <option value="hub" selected>Central Hub &amp; Bidirectional Loops (25m / 40m)</option>
-            <option value="highlands">NEW · Highlands Hill Run (Jump Hills, Crest Rings &amp; Boosts)</option>
-            <option value="bowl">NEW · Stunt Bowl (Drive the Walls, Air Rings)</option>
-            <option value="megaramp">NEW · Mega Ramp (24 m Launch, 55 m Gap)</option>
-            <option value="city">NEW · Neon Heights City (Towers, Streets, Rooftop Rings)</option>
-            <option value="ranch">NEW · Ranch Paddock (Smashable Fences, Hay Bales)</option>
-            <option value="lake">NEW · Crystal Lake (Boat Mode, Buoys, Water Rings)</option>
-            <option value="coaster">NEW · Skyloop Coaster (Drive Into the Station)</option>
-            <option value="arena">SE · Boss Battle Arena (OMEGA-TITAN MK-IV Colosseum)</option>
-            <option value="speedway">East · 4.0 km Banked Elliptical Superspeedway</option>
-            <option value="touge">North · Mountain Touge, Canyon Bridge &amp; Escape Ramps</option>
-            <option value="darkhill">North · Dark Hill Winding Pass &amp; Rim Beacons</option>
-            <option value="summit">North · Mountain Summit Turnaround Plaza (+56m)</option>
-            <option value="friction">West · 8 Parallel Multi-Friction Lanes (0.01–10.00)</option>
-            <option value="supergrip">West · μ = 10.00 SUPER-GRIP Carbon-Hex Arena</option>
-            <option value="jumps">West · 15°/25°/35° Mega-Jumps, Moguls &amp; 40° Climbs</option>
-            <option value="saltflat">West · 4.8 km Top-Speed Salt Flat (250+ MPH)</option>
-            <option value="gymkhana">South · Gymkhana Skidpads, Slalom &amp; Cloverleaf Overpass</option>
+            <option value="hub" selected>Central Hub · Loops</option>
+            <option value="highlands">Highlands Hill Run</option>
+            <option value="bowl">Stunt Bowl</option>
+            <option value="megaramp">Mega Ramp</option>
+            <option value="city">Neon Heights City</option>
+            <option value="ranch">Ranch Paddock</option>
+            <option value="lake">Crystal Lake</option>
+            <option value="coaster">Skyloop Coaster</option>
+            <option value="arena">Boss Arena</option>
+            <option value="speedway">Superspeedway</option>
+            <option value="touge">Mountain Touge</option>
+            <option value="darkhill">Dark Hill Pass</option>
+            <option value="summit">Mountain Summit</option>
+            <option value="friction">Friction Lanes</option>
+            <option value="supergrip">Super-Grip Arena</option>
+            <option value="jumps">Jumps &amp; Moguls</option>
+            <option value="saltflat">Salt Flat</option>
+            <option value="gymkhana">Gymkhana</option>
           </select>
         </label>
-        <div class="btn-row">
+        <div class="sec-label">Vehicle <kbd>V</kbd></div>
+        <div class="btn-row seg-row">
           <button id="btn-form-car" class="mini-chip active" data-form="car">Car</button>
-          <button id="btn-form-jet" class="mini-chip" data-form="jet">Jet (V)</button>
+          <button id="btn-form-jet" class="mini-chip" data-form="jet">Jet</button>
           <button id="btn-form-mecha" class="mini-chip" data-form="mecha">Mecha</button>
         </div>
         <div class="vehicle-model-row" style="display:flex;gap:6px;margin:6px 0 2px;">
@@ -234,30 +234,32 @@
             <option value="airliner">Sky Cruiser Airliner</option>
           </select>
         </div>
-        <div class="btn-row">
-          <button id="btn-blaster-l" class="mini-chip" title="Deploy/Stow Left Blaster (Q)">L-Gun (Q)</button>
-          <button id="btn-blaster-r" class="mini-chip" title="Deploy/Stow Right Blaster (E)">R-Gun (E)</button>
-          <button id="btn-sword-l" class="mini-chip" title="Deploy/Stow Left Mecha Sword (Shift+Q)">L-Swd (⇧Q)</button>
-          <button id="btn-sword-r" class="mini-chip" title="Deploy/Stow Right Mecha Sword (Shift+E)">R-Swd (⇧E)</button>
+        <div class="sec-label">Weapons</div>
+        <div class="btn-row grid-2">
+          <button id="btn-blaster-l" class="mini-chip" title="Deploy/Stow Left Blaster (Q)">◀ Gun <kbd>Q</kbd></button>
+          <button id="btn-blaster-r" class="mini-chip" title="Deploy/Stow Right Blaster (E)">Gun ▶ <kbd>E</kbd></button>
+          <button id="btn-sword-l" class="mini-chip" title="Deploy/Stow Left Mecha Sword (Shift+Q)">◀ Blade <kbd>⇧Q</kbd></button>
+          <button id="btn-sword-r" class="mini-chip" title="Deploy/Stow Right Mecha Sword (Shift+E)">Blade ▶ <kbd>⇧E</kbd></button>
         </div>
         <div class="btn-row">
-          <button id="btn-panel-weapons" class="secondary-btn" title="Stow every weapon (F). Deploy with E / Q and Shift+E / Shift+Q.">Stow All (F)</button>
-          <button id="btn-panel-slash" class="secondary-btn" title="Mecha Forearm-Folding Sword Combo (Right-Click)">Slash (RMB)</button>
+          <button id="btn-panel-weapons" class="secondary-btn" title="Stow every weapon (F). Deploy with E / Q and Shift+E / Shift+Q.">Stow all <kbd>F</kbd></button>
+          <button id="btn-panel-slash" class="secondary-btn" title="Mecha Forearm-Folding Sword Combo (Right-Click)">Slash <kbd>RMB</kbd></button>
         </div>
+        <div class="sec-label">Car</div>
         <div class="btn-row">
-          <button id="btn-reassemble" class="secondary-btn" title="Trigger mystical cyan-gold part reassembly (H)">Reassemble (H)</button>
+          <button id="btn-reassemble" class="secondary-btn" title="Trigger mystical cyan-gold part reassembly (H)">Repair <kbd>H</kbd></button>
           <button id="btn-headlights" class="secondary-btn" title="Cycle Headlights Low / High / Off (L)">Lights: LOW</button>
         </div>
         <div class="btn-row">
           <button id="btn-cruise" class="secondary-btn" title="Toggle Auto-Cruise in Car Mode (C)">Cruise</button>
-          <button id="btn-audit-world" class="secondary-btn" title="Run Physical Accessibility Traversal Audit">Run Audit</button>
+          <button id="btn-audit-world" class="secondary-btn" title="Run Physical Accessibility Traversal Audit">World audit</button>
         </div>
         <div class="telemetry-row">
-          <span>Weapons / Heat</span>
+          <span>Weapons</span>
           <code id="weapons-status-badge">STOWED · 0%</code>
         </div>
         <div class="telemetry-row">
-          <span>Chassis Body Parts</span>
+          <span>Body</span>
           <code id="parts-status-badge">INTACT</code>
         </div>
       </div>
@@ -508,7 +510,7 @@
 
       <!-- KEYBOARD PANEL -->
       <section id="panel-keyboard" class="mode-section hidden">
-        <div class="status-pill" data-state="active">Keyboard Direct Control Active</div>
+        <div class="status-pill" data-state="active">Keyboard active</div>
 
         <!-- Workbench Keyboard Map -->
         <div id="key-map-workbench" class="mode-section">
@@ -544,10 +546,10 @@
 
         <!-- Driving Simulator Keyboard Map -->
         <div id="key-map-driving" class="mode-section hidden">
-          <div class="key-group">
-            <div class="key-group-title left-accent">Multi-Key Driving Controls (Zero-Drop)</div>
+          <details class="key-group keys-details">
+            <summary class="key-group-title left-accent">Keyboard controls</summary>
             <div class="key-grid">
-              <kbd data-key="KeyQ">Q Gear-</kbd><kbd data-key="KeyW">W Gas</kbd><kbd data-key="KeyE">E Gear+</kbd>
+              <kbd data-key="BracketLeft">[ Gear−</kbd><kbd data-key="KeyW">W Gas</kbd><kbd data-key="BracketRight">] Gear+</kbd>
               <kbd data-key="KeyA">A Left</kbd><kbd data-key="KeyS">S Brake</kbd><kbd data-key="KeyD">D Right</kbd>
             </div>
             <div class="key-meta">
@@ -559,14 +561,17 @@
               <span><kbd data-key="KeyM">M</kbd> Model</span>
               <span><kbd data-key="KeyN">N</kbd> Boat</span>
               <span>R-Click Blade Slash</span>
-              <span><kbd data-key="KeyG">G</kbd> Jet Gear</span>
+              <span><kbd data-key="KeyG">G</kbd> Jet gear · boat wheels</span>
               <span><kbd data-key="ShiftLeft">Shift</kbd> NOS/AB/Sprint</span>
               <span><kbd data-key="Space">Space</kbd> Drift/Jump/Hover</span>
               <span><kbd data-key="KeyT">T</kbd> Customs</span>
-              <span><kbd data-key="KeyH">H</kbd> Reassemble</span>
+              <span><kbd data-key="KeyH">H</kbd> Repair</span>
+              <span><kbd data-key="KeyR">R</kbd> Flip</span>
+              <span><kbd data-key="KeyC">C</kbd> Cruise</span>
+              <span><kbd data-key="KeyL">L</kbd> Lights</span>
             </div>
-          </div>
           <p class="tip">Press E (right) / Q (left) to deploy blasters, Shift+E / Shift+Q for the energy blades; F stows everything. Left-Click / Enter fires deployed blasters; Right-Click swings a 3-hit blade combo in mecha form.</p>
+          </details>
         </div>
 
         <div id="key-map-hero" class="mode-section hidden">
@@ -971,7 +976,7 @@
 
         <div class="boost-box">
           <div class="boost-head">
-            <span>NOS (SHIFT)</span>
+            <span>NOS ⇧</span>
             <code id="hud-nos-val">100% · 0 PTS</code>
           </div>
           <div class="boost-track"><div id="hud-nos-fill" class="nos-fill"></div></div>
