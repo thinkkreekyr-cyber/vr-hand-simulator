@@ -6,10 +6,12 @@ import { DEFAULT_CUSTOMS, CUSTOMS_PRESETS } from './drivingWorld.js';
 import { HERO_ROSTER, BEN10_ALIENS } from './heroSimWorld.js';
 import { PhoneControllerBridge } from './phoneBridge.js';
 import { runThreePassVerification } from './verifySuite.js';
+import { preloadVehicleModels } from './vehicleGlb.js';
 
 const MODES = ['camera', 'switch', 'keyboard'];
 
 const canvas = document.getElementById('viewport');
+await preloadVehicleModels(); // Blender vehicle models; falls back to code-built bodies if missing
 const envManager = new EnvironmentManager(canvas);
 
 // Launch & ESC Environment Selection Overlay

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { glbKit } from './vehicleGlb.js';
 import { sculptBox } from './smoothGeometry.js';
 
 /**
@@ -33,6 +34,7 @@ function wingGeo(span, rootChord, tipChord, sweep, t = 0.12) {
 }
 
 export function buildFighterKit(mats) {
+  const gk = glbKit('air_fighter', mats); if (gk) return gk;
   const K = kit(mats), M = K.M;
   const can = K.add(new THREE.SphereGeometry(0.42, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), M.glass, 0, 0.62, -1.2);
   can.scale.set(0.85, 0.9, 2.3);
@@ -49,6 +51,7 @@ export function buildFighterKit(mats) {
 }
 
 export function buildAirlinerBody(mats) {
+  const gk = glbKit('air_airliner', mats); if (gk) return gk;
   const K = kit(mats), M = K.M;
   K.add(C(0.85, 0.85, 9.0, 28), M.white, 0, 0.4, 0, Math.PI / 2, 0, 0);                      // fuselage
   const nose = K.add(new THREE.SphereGeometry(0.85, 24, 16), M.white, 0, 0.4, -4.5); nose.scale.set(1, 0.95, 1.5);
@@ -75,6 +78,7 @@ export function buildAirlinerBody(mats) {
 }
 
 export function buildHelicopterBody(mats) {
+  const gk = glbKit('air_helicopter', mats); if (gk) return { ...gk, rotor: gk.nodes.rotor, tailRotor: gk.nodes.tailRotor };
   const K = kit(mats), M = K.M;
   const cabin = K.add(new THREE.SphereGeometry(1, 28, 18), M.paint, 0, 0.5, -0.3); cabin.scale.set(1.05, 1.0, 1.75);
   const glaze = K.add(new THREE.SphereGeometry(1.01, 28, 18, -Math.PI * 0.85, Math.PI * 0.7, Math.PI * 0.2, Math.PI * 0.55), M.glass, 0, 0.5, -0.3, 0, Math.PI, 0, false);
@@ -96,3 +100,6 @@ export function buildHelicopterBody(mats) {
   for (let k = 0; k < 2; k++) { const bl = new THREE.Mesh(B(0.04, 1.1, 0.12), M.dark); bl.rotation.x = (k * Math.PI) / 2; tailRotor.add(bl); }
   return { group: K.g, parts: K.parts, rotor, tailRotor };
 }
+
+/** Delta interceptor (Blender model only; null when not loaded). */
+export function buildDeltaBody(mats) { return glbKit('air_delta', mats); }

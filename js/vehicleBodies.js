@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { glbKit } from './vehicleGlb.js';
 import { sculptBox } from './smoothGeometry.js';
 
 /** Profile with every corner rounded (radius r), so extruded panels read as curved bodywork. */
@@ -64,6 +65,7 @@ function kit(mats) {
 
 /** High-riding pickup: bluff grille, heavy bumper, stacked lamps, crew cab, open bed + tailgate, hitch. */
 export function buildPickupBody(mats) {
+  const gk = glbKit('car_pickup', mats); if (gk) return gk;
   const K = kit(mats), M = K.mats;
   const yb = -0.05; // body sill height (high ground clearance)
   // Ladder frame rails
@@ -105,6 +107,7 @@ export function buildPickupBody(mats) {
 
 /** Conventional semi tractor: long sloped hood, tall grille, sleeper + roof fairing, stacks, tanks, tandem drive. */
 export function buildSemiBody(mats) {
+  const gk = glbKit('car_semi', mats); if (gk) return gk;
   const K = kit(mats), M = K.mats;
   for (const sx of [-0.48, 0.48]) K.box(0.16, 0.24, 6.6, M.dark, sx, -0.12, 1.0, 0, 0, 0, false); // chassis rails
   // Long hood sloping down to a tall grille
@@ -140,6 +143,7 @@ export function buildSemiBody(mats) {
 
 /** Single-seat monoposto hypercar (own design): low central fuselage, detached wheel pods, canopy, spine + split wing. */
 export function buildHyperBody(mats) {
+  const gk = glbKit('car_hyper', mats); if (gk) return gk;
   const K = kit(mats), M = K.mats;
   // Central monoposto fuselage: sharp nose sweeping up to the canopy, then the engine cover
   K.prism([[-2.55, -0.3], [-2.55, -0.18], [-1.3, 0.12], [-0.4, 0.3], [0.9, 0.42], [2.2, 0.3], [2.35, -0.05], [2.35, -0.3]], 0.92, M.paint);
@@ -176,3 +180,6 @@ export function buildHyperBody(mats) {
   K.box(1.4, 0.04, 0.55, M.carbon, 0, -0.38, 2.1, 0.28, 0, 0, false);
   return { group: K.g, parts: K.parts };
 }
+
+/** GT coupe body from the Blender model (null when not loaded). */
+export function buildGtBody(mats) { return glbKit('car_gt', mats); }

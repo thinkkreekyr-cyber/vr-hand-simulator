@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { sculptBox } from './smoothGeometry.js';
+import { glbKit } from './vehicleGlb.js';
 
 /**
  * Three boats (own designs) sharing one interface used by the boat mode:
@@ -155,6 +156,20 @@ export function buildBoat(variant, mats) {
   const JN = 180, jg = new THREE.BufferGeometry(); jg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(JN * 3), 3));
   const jets = new THREE.Points(jg, new THREE.PointsMaterial({ color: '#bae6fd', size: 0.26, transparent: true, opacity: 0.85, depthWrite: false }));
   jets.frustumCulled = false;
+  // Blender hull + superstructure replace the code-built shell; monitors, light bar, motors and props stay.
+  const gk = glbKit('boat_' + variant, { chrome, glass });
+  if (gk) {
+    const keep = new Set([motor, ...cannons.map((c) => c.mount)]);
+    for (const c of [...g.children]) {
+      if (keep.has(c) || c === spray || c === jets) continue;
+      if (c.material && (c.material === lightRed || c.material === lightBlue)) continue;
+      g.remove(c);
+    }
+    for (let i = parts.length - 1; i >= 0; i--) if (parts[i].parent !== g) parts.splice(i, 1);
+    for (const c of [...gk.group.children]) g.add(c);
+    parts.push(...gk.parts.filter((p) => p.name !== 'brk_hull'));
+    hull = gk.nodes.brk_hull || hull;
+  }
   return { variant, group: g, hull, motor, prop, spray, sprayVel: new Float32Array(N * 3), sprayAge: new Float32Array(N).fill(9),
     lightRed, lightBlue, cannons, jets, jetVel: new Float32Array(JN * 3), jetAge: new Float32Array(JN).fill(9), parts };
 }

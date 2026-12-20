@@ -3,8 +3,9 @@ import { smoothBox, sculptBox } from './smoothGeometry.js';
 import { CAR_MODELS, JET_MODELS, CAR_LAYOUT, buildModelKits, buildBoatKit } from './vehicleModels.js';
 import { TransformSwarm } from './transformSwarm.js';
 import { buildBoat, BOAT_VARIANTS, BOAT_LABELS } from './boatBodies.js';
-import { buildFighterKit, buildAirlinerBody, buildHelicopterBody } from './aircraftBodies.js';
-import { buildPickupBody, buildSemiBody, buildHyperBody } from './vehicleBodies.js';
+import { buildFighterKit, buildAirlinerBody, buildHelicopterBody, buildDeltaBody } from './aircraftBodies.js';
+import { applyMechaGlb } from './vehicleGlb.js';
+import { buildPickupBody, buildSemiBody, buildHyperBody, buildGtBody } from './vehicleBodies.js';
 import { WorldLife } from './worldLife.js';
 import { buildCarBody, LOFT_HIDDEN_PARTS } from './carBody.js';
 import { TestFacility, FACILITY_HALF_SIZE, DISTRICT_SPAWNS } from './testFacility.js';
@@ -160,6 +161,7 @@ export class DrivingWorld {
     this._buildCarRig();
     this._buildJetSubAssemblies();
     this._buildMechaSubAssemblies();
+    applyMechaGlb(this.mechaGroup, { paint: this.bodyPaintMat, trim: this.trimMat, chrome: this.chromeMat, glass: this.glassMat });
     this.weapons.attachToRig({
       carBodyPivot: this.carBodyPivot,
       jetGroup: this.jetGroup,
@@ -408,7 +410,7 @@ export class DrivingWorld {
     if (!this.boatMode && this._monitorOn) { this._monitorOn.L = false; this._monitorOn.R = false; }
     for (const v in this.boatKits) if (this.boatKits[v] !== bk) this.boatKits[v].group.visible = false;
     // The car's body folds away into the fire boat (deck house replaces the cabin), so it reads as its own vehicle.
-    const fullAir = this.form === 'jet' && (this.jetModel === 'airliner' || this.jetModel === 'helicopter') && this.transformT >= 1;
+    const fullAir = this.form === 'jet' && (this._jetFull ?? (this.jetModel === 'airliner' || this.jetModel === 'helicopter')) && this.transformT >= 1;
     this.carBodyPivot.visible = !(this.form === 'car' && eH > 0.6) && !fullAir;
     if (this.air?.helicopter.group.visible && this.form === 'jet') {
       const spin = 8 + (this.flight?.throttle || 0) * 30;
@@ -519,6 +521,9 @@ export class DrivingWorld {
       this.kits[key] = b.group;
       (this.kitParts ||= {})[key] = b.parts;
     }
+    // GT coupe also gets a dedicated Blender body when the model loaded.
+    const gtb = buildGtBody(bm);
+    if (gtb) { this.kits.gt = gtb.group; this.kitParts.gt = gtb.parts; }
     this.sharedGate = { visible: true };
     for (const p of this.partsSystem.parts) {
       if (p.form === 'all' && !p.id.startsWith('wheel_')) p.gate = this.sharedGate;
@@ -528,6 +533,10 @@ export class DrivingWorld {
     this._registerBreakables(this.kitParts.truck, this.kits.truck, 'kitTruck', 'car');
     this._registerBreakables(this.kitParts.hyper, this.kits.hyper, 'kitHyper', 'car');
     this._registerBreakables(this.kitParts.semi, this.kits.semi, 'kitSemi', 'car');
+    if (this.kits.gt) {
+      this.carBodyPivot.add(this.kits.gt); this.kits.gt.visible = false;
+      this._registerBreakables(this.kitParts.gt, this.kits.gt, 'kitGt', 'car');
+    }
     for (const side of ['left', 'right']) {
       this.jetWingPivots[side].add(this.kits.delta[side], this.kits.airliner[side]);
       this.kits.delta[side].visible = this.kits.airliner[side].visible = false;
@@ -540,6 +549,8 @@ export class DrivingWorld {
     this.kits.airliner.body.visible = false;
     const am = { paint: this.bodyPaintMat, trim: this.trimMat, chrome: this.chromeMat, glass: this.glassMat };
     this.air = { fighter: buildFighterKit(am), airliner: buildAirlinerBody(am), helicopter: buildHelicopterBody(am) };
+    const dl = buildDeltaBody(am);
+    if (dl) this.air.delta = dl;
     for (const [k, b] of Object.entries(this.air)) {
       b.group.visible = false;
       this.jetGroup.add(b.group);
@@ -585,12 +596,13 @@ export class DrivingWorld {
     this.kits.truck.visible = id === 'truck';
     this.kits.hyper.visible = id === 'supercar';
     this.kits.semi.visible = id === 'semi';
-    const dedicated = id === 'truck' || id === 'semi' || id === 'supercar';
+    if (this.kits.gt) this.kits.gt.visible = id === 'gt';
+    const dedicated = id === 'truck' || id === 'semi' || id === 'supercar' || (id === 'gt' && !!this.kits.gt);
     this._applyLoftBody(dedicated ? null : loft);
     this.sharedGate.visible = !dedicated;
     for (const p of this.partsSystem.parts) if (p.gate === this.sharedGate) p.mesh.visible = !dedicated;
     for (const c of this.carBodyPivot.children) {
-      if (c === this.kits.truck || c === this.kits.hyper || c === this.kits.semi) continue;
+      if (c === this.kits.truck || c === this.kits.hyper || c === this.kits.semi || c === this.kits.gt) continue;
       if (c.geometry?.userData?.sculpt?.opts?.key === 'lowerTub' || c === this.exteriorRoofGroup || c === this.spoilerGroup) c.visible = !dedicated;
     }
     if (dedicated) { this.carModelScale.set(1, 1, 1); this.exteriorRoofGroup.visible = false; }
@@ -600,6 +612,18 @@ export class DrivingWorld {
     }
     this.applyCustoms(m.customs);
     return m.label;
+  }
+
+  /** Which airframe pieces show for jet model `id`. A Blender airframe is a complete aircraft, so the car-derived base airframe hides. */
+  _showAirframe(id) {
+    this._ensureKits();
+    this.jetModel ||= id;
+    const full = id === 'airliner' || id === 'helicopter' || !!this.air[id]?.glb;
+    this._jetFull = full;
+    for (const c of this._jetBase) c.visible = !full;
+    this.jetGate.visible = !full;
+    if (full) for (const side of ['left', 'right']) this.kits.delta[side].visible = false;
+    for (const [k, b] of Object.entries(this.air)) b.group.visible = k === id;
   }
 
   /** Switch airframe for the jet form: 'fighter' | 'delta' | 'airliner'. */
@@ -626,12 +650,7 @@ export class DrivingWorld {
     // New full airframes: the old stretched-airliner kit is retired.
     for (const side of ['left', 'right']) this.kits.airliner[side].visible = false;
     this.kits.airliner.body.visible = false;
-    const full = id === 'airliner' || id === 'helicopter';
-    for (const c of this._jetBase) c.visible = !full;
-    this.jetGate.visible = !full;
-    this.air.fighter.group.visible = id === 'fighter';
-    this.air.airliner.group.visible = id === 'airliner';
-    this.air.helicopter.group.visible = id === 'helicopter';
+    this._showAirframe(id);
     if (this.jetNoseCone) this.jetNoseCone.scale.set(...m.noseScale);
     this.applyCustoms(m.customs);
     return m.label;
@@ -672,6 +691,7 @@ export class DrivingWorld {
     const swarmKeep = [this.camera, this.cockpitOnlyGroup].filter(Boolean);
     let srcPieces = [];
     try { this.swarm._restore(); srcPieces = this.swarm.sample(this.carRig, swarmKeep); } catch (e) { srcPieces = []; }
+    if (nextForm === 'jet' && !this.jetModel) this._showAirframe('fighter'); // first flight: a complete airframe, not a car with wings
     this.prevForm = this.form;
     this.form = nextForm;
     this.transformT = 0.0;
