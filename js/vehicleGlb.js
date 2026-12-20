@@ -64,24 +64,35 @@ export function glbKit(name, mats) {
   return { group, parts, nodes, glb: true };
 }
 
-/** Mecha armour: swap each placeholder block (by its sculpt key) for the modelled piece + its detail. */
+/** Mecha armour: swap each placeholder block (by its sculpt key) for the modelled piece + its detail.
+ *  Pieces named '<key>@<look>' are per-car looks; setMechaLook() switches between them. */
+let mechaState = null;
 export function applyMechaGlb(root, mats) {
   const src = cache.mecha_parts;
   if (!src) return 0;
   const byName = {};
   src.traverse((o) => { byName[o.name] = o; });
-  let n = 0;
   const targets = [];
   root.traverse((o) => { const key = o.isMesh && o.geometry?.userData?.sculpt?.opts?.key; if (key && byName[key]?.isMesh) targets.push([o, key]); });
-  for (const [mesh, key] of targets) {
-    const piece = byName[key];
+  mechaState = { byName, targets, mats, look: null };
+  setMechaLook('');
+  return targets.length;
+}
+
+export function setMechaLook(look) {
+  const st = mechaState;
+  if (!st || st.look === look) return;
+  st.look = look;
+  for (const [mesh, key] of st.targets) {
+    const piece = (look && st.byName[`${key}@${look}`]?.isMesh) ? st.byName[`${key}@${look}`] : st.byName[key];
     mesh.geometry = piece.geometry;
+    for (const c of [...mesh.children]) if (c.userData.glbDetail) mesh.remove(c);
     for (const c of piece.children) {
+      if (!c.name.includes('__')) continue;
       const d = c.clone(true);
-      dress(d, { ...mats, paint: mats.paint, trim: mats.trim });
+      d.userData.glbDetail = true;
+      dress(d, st.mats);
       mesh.add(d);
     }
-    n++;
   }
-  return n;
 }

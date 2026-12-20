@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { sculptBox } from './smoothGeometry.js';
-import { glbKit } from './vehicleGlb.js';
+import { glbKit, hasGlb } from './vehicleGlb.js';
 
 /**
  * Three boats (own designs) sharing one interface used by the boat mode:
@@ -67,12 +67,13 @@ export function buildBoat(variant, mats) {
     add(B(1.7, 0.06, 1.45), red, 0, 1.33, 0.65);
     lightRed = M('#ef4444', 0.3, 0, { emissive: '#ef4444', emissiveIntensity: 2 });
     lightBlue = M('#3b82f6', 0.3, 0, { emissive: '#3b82f6', emissiveIntensity: 2 });
-    add(B(0.6, 0.12, 0.22), lightRed, -0.34, 1.42, 0.3); add(B(0.6, 0.12, 0.22), lightBlue, 0.34, 1.42, 0.3);
+    const LY = hasGlb('boat_fire') ? 2.31 : 1.42, LZ = hasGlb('boat_fire') ? 1.25 : 0.3; // on the roll-over arch of the Blender trimaran
+    add(B(0.6, 0.12, 0.22), lightRed, -0.4, LY, LZ); add(B(0.6, 0.12, 0.22), lightBlue, 0.4, LY, LZ);
     add(C(0.02, 0.02, 0.7, 6), chrome, 0.5, 1.7, 0.9, 0, 0, 0, false);             // antenna
     // Twin articulating fire monitors on the foredeck (left = Q, right = E)
     const brass = M('#d4a017', 0.3, 0.9);
     for (const sx of [-1, 1]) {
-      const mount = new THREE.Group(); mount.position.set(sx * 0.55, 0.05, -1.25);
+      const mount = new THREE.Group(); if (hasGlb('boat_fire')) mount.position.set(sx * 1.38, 0.51, -1.55); else mount.position.set(sx * 0.55, 0.05, -1.25);
       const base = new THREE.Mesh(C(0.12, 0.17, 0.26), red); base.position.y = 0.13; mount.add(base);
       const yoke = new THREE.Group(); yoke.position.y = 0.3; mount.add(yoke);
       const barrel = new THREE.Mesh(C(0.05, 0.085, 0.75), brass); barrel.rotation.x = -Math.PI / 2 + 0.4; barrel.position.set(0, 0.12, -0.3); yoke.add(barrel);
@@ -169,6 +170,7 @@ export function buildBoat(variant, mats) {
     for (const c of [...gk.group.children]) g.add(c);
     parts.push(...gk.parts.filter((p) => p.name !== 'brk_hull'));
     hull = gk.nodes.brk_hull || hull;
+    if (variant === 'speed') motor.traverse((c) => { if (c.isMesh) c.visible = false; }); // the model carries twin outboards
   }
   return { variant, group: g, hull, motor, prop, spray, sprayVel: new Float32Array(N * 3), sprayAge: new Float32Array(N).fill(9),
     lightRed, lightBlue, cannons, jets, jetVel: new Float32Array(JN * 3), jetAge: new Float32Array(JN).fill(9), parts };

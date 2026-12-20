@@ -4,7 +4,7 @@ import { CAR_MODELS, JET_MODELS, CAR_LAYOUT, buildModelKits, buildBoatKit } from
 import { TransformSwarm } from './transformSwarm.js';
 import { buildBoat, BOAT_VARIANTS, BOAT_LABELS } from './boatBodies.js';
 import { buildFighterKit, buildAirlinerBody, buildHelicopterBody, buildDeltaBody } from './aircraftBodies.js';
-import { applyMechaGlb } from './vehicleGlb.js';
+import { applyMechaGlb, setMechaLook } from './vehicleGlb.js';
 import { buildPickupBody, buildSemiBody, buildHyperBody, buildGtBody } from './vehicleBodies.js';
 import { WorldLife } from './worldLife.js';
 import { buildCarBody, LOFT_HIDDEN_PARTS } from './carBody.js';
@@ -597,6 +597,7 @@ export class DrivingWorld {
     this.kits.hyper.visible = id === 'supercar';
     this.kits.semi.visible = id === 'semi';
     if (this.kits.gt) this.kits.gt.visible = id === 'gt';
+    setMechaLook({ truck: 'hauler', semi: 'titan', supercar: 'blade' }[id] || ''); // each car becomes its own mecha
     const dedicated = id === 'truck' || id === 'semi' || id === 'supercar' || (id === 'gt' && !!this.kits.gt);
     this._applyLoftBody(dedicated ? null : loft);
     this.sharedGate.visible = !dedicated;
