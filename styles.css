@@ -2501,6 +2501,8 @@ body *:not(.env-menu-overlay) { -webkit-backdrop-filter: none !important; backdr
   background: rgba(10,15,26,0.97); border: 1px solid rgba(148,163,184,0.3); border-bottom: 0; border-radius: 18px 18px 0 0;
   box-shadow: 0 -18px 40px rgba(0,0,0,0.5); display: flex; flex-direction: column; }
 #bottom-sheet.open { transform: translate(-50%, 0); }
+/* Wide screens: centre the sheet in the space left of the speedometer so they never overlap. */
+@media (min-width: 900px) { #bottom-sheet { left: calc((100vw - 330px) / 2); width: min(980px, calc(100vw - 350px)); } }
 .sheet-grip { width: 54px; height: 5px; border-radius: 3px; background: #475569; margin: 8px auto 4px; cursor: grab; touch-action: none; }
 .sheet-tabs { display: flex; gap: 6px; padding: 0 14px 8px; border-bottom: 1px solid rgba(148,163,184,0.2); }
 .sheet-tabs button { padding: 7px 16px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: #94a3b8; font: 800 13px system-ui, sans-serif; cursor: pointer; }
