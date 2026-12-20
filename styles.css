@@ -2483,7 +2483,8 @@ body *:not(.env-menu-overlay) { -webkit-backdrop-filter: none !important; backdr
 #hud-zone-badge { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; line-height: 1.2; }
 .friction-cell { height: auto !important; align-items: flex-start; }
 #hud-boost-val { white-space: nowrap; font-size: 10px; }
-#hud-nos-val { white-space: normal; text-align: right; font-size: 10px; line-height: 1.25; }
+#hud-nos-val { white-space: nowrap; text-align: right; font-size: 9.5px; line-height: 1.25; flex-basis: 100%; }
+.boost-head { flex-wrap: wrap; }
 .boost-head { gap: 4px; align-items: flex-start; }
 .speedo-mph.long { font-size: 25px; }
 .speedo-kmh { white-space: nowrap; overflow: visible; }
