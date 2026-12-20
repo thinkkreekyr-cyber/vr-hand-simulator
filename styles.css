@@ -2468,3 +2468,9 @@ body:has(#customs-drawer:not(.hidden)) #job-hud { display: none !important; }
 .jet-flight-hud code, .jet-flight-hud span, .boss-hud span, .boss-hud code { white-space: nowrap; }
 .boss-hud { width: min(560px, calc(100vw - 600px)); min-width: 380px; }
 .hero-moves-strip, .hero-flags { flex-wrap: wrap; }
+
+/* === Performance: no live background blur over the 3D view ===
+   backdrop-filter re-blurs the moving WebGL canvas under every panel on every frame, which on Macs
+   cost more than the whole 3D render. Panels get a near-solid glass colour instead. */
+:root { --bg-glass: rgba(13, 19, 32, 0.9); --bg-glass-strong: rgba(16, 24, 40, 0.95); }
+body *:not(.env-menu-overlay) { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
