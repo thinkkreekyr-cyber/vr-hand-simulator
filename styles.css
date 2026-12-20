@@ -2456,3 +2456,15 @@ body[data-env="sandwich"] .context-control-pill { bottom: 46px; }
 @media (max-width: 1400px) { .brand h1 { display: none; } }
 
 body:not([data-env="driving"]) #job-hud { display: none !important; }
+
+/* ---- Review fixes: no clipped text, toasts never sit on top of the flight/boss HUDs ---- */
+.world-event-toast { top: auto !important; bottom: 54px; max-width: min(720px, calc(100vw - 40px)); white-space: normal; text-align: center; border-radius: 12px; }
+#job-hud { left: auto !important; right: 10px; transform: none !important; top: 54px !important; min-width: 0 !important; width: 300px; }
+body:has(#customs-drawer:not(.hidden)) #job-hud { display: none !important; }
+.customs-drawer { width: 352px; }
+.customs-drawer * { overflow-wrap: anywhere; }
+.omnitrix-dial-hud { width: 392px; }
+.omni-alien-chip { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.15; min-height: 26px; font-size: 9px; display: flex; align-items: center; justify-content: center; }
+.jet-flight-hud code, .jet-flight-hud span, .boss-hud span, .boss-hud code { white-space: nowrap; }
+.boss-hud { width: min(560px, calc(100vw - 600px)); min-width: 380px; }
+.hero-moves-strip, .hero-flags { flex-wrap: wrap; }
