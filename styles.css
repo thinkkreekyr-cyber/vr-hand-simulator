@@ -2454,3 +2454,5 @@ body[data-env="workbench"] .context-control-pill,
 body[data-env="sandwich"] .context-control-pill { bottom: 46px; }
 .claw-pill { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 1400px) { .brand h1 { display: none; } }
+
+body:not([data-env="driving"]) #job-hud { display: none !important; }
