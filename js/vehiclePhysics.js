@@ -168,6 +168,8 @@ export class VehiclePhysics {
       new THREE.Vector3( 0.82, -0.14,  0.05),
     ];
 
+    this._baseCorners = this.bodyCorners.map((c) => c.clone());
+
     this.position = new THREE.Vector3();
     this.quaternion = new THREE.Quaternion();
     this.velocity = new THREE.Vector3();
@@ -232,6 +234,25 @@ export class VehiclePhysics {
 
     this.applyCustoms(DEFAULT_CUSTOMS);
     this.reset();
+  }
+
+  /**
+   * Chassis geometry for the selected body: axle positions, track, tyre radius and the body's collision
+   * corners. The mount height moves with the tyre radius so every body still rests on its suspension with
+   * the rig origin at the same height above the road.
+   */
+  setLayout({ Lf = 1.3056, Lr = 1.4144, track = 1.64, radius = 0.34, cornerScale = null } = {}) {
+    this.Lf = Lf; this.Lr = Lr; this.wheelbase = Lf + Lr;
+    this.trackWidth = track; this.halfW = track * 0.5;
+    this.wheelRadius = radius;
+    this.mountY = 0.12 + (radius - 0.34);
+    for (const w of this.wheels) {
+      const sx = w.id[1] === 'L' ? -1 : 1;
+      w.localMount.set(sx * this.halfW, this.mountY, w.isFront ? -Lf : Lr);
+      w.hubLocalY = this.mountY - (this.restLen - w.compression);
+    }
+    const [cx, cy, cz] = cornerScale || [1, 1, 1];
+    this.bodyCorners = this._baseCorners.map((c) => new THREE.Vector3(c.x * cx, c.y > 0 ? c.y * cy : c.y, c.z * cz));
   }
 
   /**

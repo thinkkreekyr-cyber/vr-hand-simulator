@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { sculptBox } from './smoothGeometry.js';
-import { glbKit, hasGlb } from './vehicleGlb.js';
+import { glbKit, hasGlb, applyRealSize } from './vehicleGlb.js';
 
 /**
  * Three boats (own designs) sharing one interface used by the boat mode:
@@ -171,6 +171,7 @@ export function buildBoat(variant, mats) {
     parts.push(...gk.parts.filter((p) => p.name !== 'brk_hull'));
     hull = gk.nodes.brk_hull || hull;
     if (variant === 'speed') motor.traverse((c) => { if (c.isMesh) c.visible = false; }); // the model carries twin outboards
+    applyRealSize(g, 'boat_' + variant); // monitors, light bar and motor scale with the hull
   }
   return { variant, group: g, hull, motor, prop, spray, sprayVel: new Float32Array(N * 3), sprayAge: new Float32Array(N).fill(9),
     lightRed, lightBlue, cannons, jets, jetVel: new Float32Array(JN * 3), jetAge: new Float32Array(JN).fill(9), parts };

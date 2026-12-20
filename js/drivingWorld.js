@@ -4,7 +4,7 @@ import { CAR_MODELS, JET_MODELS, CAR_LAYOUT, buildModelKits, buildBoatKit } from
 import { TransformSwarm } from './transformSwarm.js';
 import { buildBoat, BOAT_VARIANTS, BOAT_LABELS } from './boatBodies.js';
 import { buildFighterKit, buildAirlinerBody, buildHelicopterBody, buildDeltaBody } from './aircraftBodies.js';
-import { applyMechaGlb, setMechaLook } from './vehicleGlb.js';
+import { applyMechaGlb, setMechaLook, enhancePaint } from './vehicleGlb.js';
 import { buildPickupBody, buildSemiBody, buildHyperBody, buildGtBody } from './vehicleBodies.js';
 import { WorldLife } from './worldLife.js';
 import { buildCarBody, LOFT_HIDDEN_PARTS } from './carBody.js';
@@ -515,12 +515,33 @@ export class DrivingWorld {
     this.kits = buildModelKits(THREE, sculptBox, { paint: this.bodyPaintMat, trim: this.trimMat, chrome: this.chromeMat, glass: this.glassMat });
     // Pickup, semi cab and hypercar get complete purpose-built bodies (vehicleBodies.js); the shared
     // GT body is hidden while one of them is active.
-    const bm = { paint: this.bodyPaintMat, trim: this.trimMat, chrome: this.chromeMat, glass: this.glassMat };
+    const bm = { paint: this.bodyPaintMat, trim: this.trimMat, chrome: this.chromeMat, glass: this.glassMat, rim: this.rimMat, caliper: this.caliperMat };
     for (const [key, fn] of [['truck', buildPickupBody], ['semi', buildSemiBody], ['hyper', buildHyperBody]]) {
       const b = fn(bm);
+      if (b.nodes?.tpl_wheel) (this._wheelTpl ||= {})[key] = b.nodes; // modelled wheels + brakes for this body
       this.kits[key] = b.group;
       (this.kitParts ||= {})[key] = b.parts;
     }
+    // Turn signals and reverse lamps placed on each dedicated body's own corners (Z / X blink them).
+    const SIG = {
+      gt: { f: [0.86, -0.02, -2.12], r: [0.72, 0.13, 2.26], rev: [0.3, -0.05, 2.3] },
+      truck: { f: [0.93, 0.56, -2.53], r: [0.93, 0.85, 2.98], rev: [0.5, 0.0, 3.08] },
+      semi: { f: [1.18, 0.82, -2.45], r: [0.9, 0.35, 3.4], rev: [0.6, 0.35, 3.4] },
+      hyper: { f: [1.08, 0.06, -1.91], r: [1.02, 0.2, 2.13], rev: [0.3, -0.02, 2.47] },
+    };
+    this._kitSignalsFor = (key) => {
+      const g = this.kits[key], p = SIG[key];
+      if (!g || !p || g.userData.signals) return;
+      for (const sx of [-1, 1]) {
+        const mat = sx < 0 ? this.signalLeftMat : this.signalRightMat;
+        for (const [pos, size, m] of [[p.f, [0.1, 0.05, 0.05], mat], [p.r, [0.1, 0.05, 0.04], mat], [p.rev, [0.09, 0.04, 0.03], this.reverseLightMat]]) {
+          const lamp = new THREE.Mesh(new THREE.BoxGeometry(...size), m);
+          lamp.position.set(sx * pos[0], pos[1], pos[2]);
+          g.add(lamp);
+        }
+      }
+      g.userData.signals = true;
+    };
     // GT coupe also gets a dedicated Blender body when the model loaded.
     const gtb = buildGtBody(bm);
     if (gtb) { this.kits.gt = gtb.group; this.kitParts.gt = gtb.parts; }
@@ -593,12 +614,18 @@ export class DrivingWorld {
     this.exteriorRoofGroup.position.z = L.roofZ;
     this.trunkLid?.scale.setScalar(L.trunk);
     for (const p of this.partsSystem.parts) if (p.id.startsWith('wheel_')) p.mesh.scale.set(...L.wheel);
+    this._applyChassis();
     this.kits.truck.visible = id === 'truck';
     this.kits.hyper.visible = id === 'supercar';
     this.kits.semi.visible = id === 'semi';
     if (this.kits.gt) this.kits.gt.visible = id === 'gt';
+    this._setDetailWheels({ truck: 'truck', semi: 'semi', supercar: 'hyper' }[id] || null);
+    if (this.getViewMode?.() !== 'chase') this._applyCameraMode?.(); // seat height follows the body
+    const kitKey = { gt: 'gt', truck: 'truck', semi: 'semi', supercar: 'hyper' }[id];
+    if (kitKey && this.kits[kitKey]?.children.length && (kitKey !== 'gt' || this.kits.gt)) this._kitSignalsFor?.(kitKey);
     setMechaLook({ truck: 'hauler', semi: 'titan', supercar: 'blade' }[id] || ''); // each car becomes its own mecha
     const dedicated = id === 'truck' || id === 'semi' || id === 'supercar' || (id === 'gt' && !!this.kits.gt);
+    for (const m of this._stockSignals || []) m.visible = !dedicated;
     this._applyLoftBody(dedicated ? null : loft);
     this.sharedGate.visible = !dedicated;
     for (const p of this.partsSystem.parts) if (p.gate === this.sharedGate) p.mesh.visible = !dedicated;
@@ -696,6 +723,8 @@ export class DrivingWorld {
     this.prevForm = this.form;
     this.form = nextForm;
     this.transformT = 0.0;
+    this._applyChassis(); // real chassis for the car body; other forms keep the base layout
+    if (this.getViewMode() !== 'chase') this._applyCameraMode(); // seat height depends on the form
     this._startTransformFx(nextForm);
     // ...and matched to the finished pose of the new form, which is posed for one instant to measure it.
     try {
@@ -799,8 +828,62 @@ export class DrivingWorld {
     this._applyCameraMode();
   }
 
+  /** Car form uses the selected body's real chassis (wheelbase, track, tyre size); other forms the base one. */
+  _applyChassis() {
+    const L = CAR_LAYOUT[this.carModel] || CAR_LAYOUT.gt;
+    this.physics.setLayout(this.form === 'car' ? L.phys : CAR_LAYOUT.gt.phys);
+  }
+
+  /** Paint layers per finish: clear-coat amount, metallic flake strength, pearl colour-shift (iridescence). */
+  _paintLayers(coat, flake, pearl) {
+    const m = this.bodyPaintMat;
+    if (!m.isMeshPhysicalMaterial) return;
+    m.clearcoat = coat; m.iridescence = pearl; m.iridescenceIOR = 1.6;
+    if (m.userData.flake) m.userData.flake.value = flake;
+  }
+
+  /** Vortex Monoposto rolls on its own modelled wheels and brakes; the stock wheel meshes hide while it is active. */
+  _setDetailWheels(key) {
+    if (!this._wheelTpl || !this.wheelVisuals) return;
+    // One clone of each body's wheel/brake template per road wheel, made once; only the active body's show.
+    if (!this._detailWheels) {
+      this._detailWheels = this.wheelVisuals.map((wv, i) => {
+        const left = this.physics.wheels[i].localMount.x < 0;
+        const asm = wv.spinGroup.children[0];
+        const stock = [...asm.children, ...wv.steerPivot.children.filter((c) => c.isMesh)];
+        const sets = {};
+        for (const [k, t] of Object.entries(this._wheelTpl)) {
+          const rear = !this.physics.wheels[i].isFront; // trucks run dual tyres on the drive axle
+          const w = ((rear && t.tpl_wheelRear) || t.tpl_wheel).clone(true), b = ((rear && t.tpl_brakeRear) || t.tpl_brake).clone(true);
+          if (left) { w.rotation.y = Math.PI; b.rotation.y = Math.PI; }
+          asm.add(w); wv.steerPivot.add(b);
+          sets[k] = [w, b];
+        }
+        return { stock, sets };
+      });
+    }
+    for (const d of this._detailWheels) {
+      for (const [k, [w, b]] of Object.entries(d.sets)) w.visible = b.visible = k === key;
+      for (const m of d.stock) m.visible = !d.sets[key];
+    }
+  }
+
+  _syncSeatView(mode = this.getViewMode()) {
+    const chase = mode === 'chase';
+    // Modelled interiors ('int_*') would sit on the seat camera of every body; the Vortex also hides its
+    // tub, canopy and mirror pods, which wrap the seat.
+    for (const g of [...Object.values(this.kits || {}), ...Object.values(this.boatKits || {}).map((b) => b.group)]) {
+      g?.traverse?.((o) => { if (o.name.startsWith('int_')) o.visible = chase; });
+    }
+    this.kits?.hyper?.traverse((o) => { if (/^(body|brk_canopy|canopy|brk_mirror|camLens|brk_hoop|airbox|brk_number)/.test(o.name)) o.visible = chase; });
+  }
+
   _applyCameraMode() {
     const mode = this.getViewMode();
+    // Seat, yoke and dash of a modelled interior would sit on the camera in the cockpit views.
+    // The tub, canopy and mirror pods of the Vortex sit around the seat camera; from the seat the driver sees the
+    // fender pods, nose wings and the game's own dash instead.
+    this._syncSeatView(mode);
     if (mode === 'chase') {
       if (this.camera.parent !== this.scene) this.scene.add(this.camera);
       this.exteriorRoofGroup.visible = true;
@@ -814,11 +897,15 @@ export class DrivingWorld {
       this.exteriorRoofGroup.visible = false;
       this.cockpitOnlyGroup.visible = true;
       this.camera.up.set(0, 1, 0);
+      // Taller bodies seat the driver higher: camera and the cockpit dash move up together.
+      const SEAT = { truck: [0, -0.02, -0.32], semi: [0, 1.12, -0.88] };
+      const [sx, sy, sz] = (this.form === 'car' && SEAT[this.carModel]) || [0, 0, 0];
+      this.cockpitOnlyGroup.position.set(sx, sy, sz);
       if (mode === 'wide') {
-        this.camera.position.set(0, 0.78, 0.34);
+        this.camera.position.set(sx, 0.78 + sy, 0.34 + sz);
         this.camera.rotation.set(-0.14, 0, 0, 'YXZ');
       } else {
-        this.camera.position.set(0, 0.72, 0.16);
+        this.camera.position.set(sx, 0.72 + sy, 0.16 + sz);
         this.camera.rotation.set(-0.10, 0, 0, 'YXZ');
       }
     }
@@ -866,33 +953,38 @@ export class DrivingWorld {
         this.bodyPaintMat.map = null;
         this.bodyPaintMat.roughness = 0.88;
         this.bodyPaintMat.metalness = 0.10;
+        this._paintLayers(0, 0, 0);
         this.bodyPaintMat.emissive.set('#000000');
         this.bodyPaintMat.emissiveIntensity = 0;
       } else if (c.paintFinish === 'pearl') {
         this.bodyPaintMat.map = null;
         this.bodyPaintMat.roughness = 0.14;
         this.bodyPaintMat.metalness = 0.86;
+        this._paintLayers(1, 0.07, 0.8);
         this.bodyPaintMat.emissive.set(c.paintColor);
         this.bodyPaintMat.emissiveIntensity = 0.16;
       } else if (c.paintFinish === 'chrome') {
         this.bodyPaintMat.map = null;
         this.bodyPaintMat.roughness = 0.04;
         this.bodyPaintMat.metalness = 0.98;
+        this._paintLayers(0.4, 0, 0);
         this.bodyPaintMat.emissive.set('#1e293b');
         this.bodyPaintMat.emissiveIntensity = 0.08;
       } else if (c.paintFinish === 'carbon') {
         this.bodyPaintMat.map = this._carbonTex;
         this.bodyPaintMat.roughness = 0.36;
         this.bodyPaintMat.metalness = 0.42;
+        this._paintLayers(1, 0, 0);
         this.bodyPaintMat.emissive.set('#000000');
         this.bodyPaintMat.emissiveIntensity = 0;
       } else {
         // Gloss Metallic (Default)
         this.bodyPaintMat.map = null;
-        this.bodyPaintMat.roughness = 0.22;
-        this.bodyPaintMat.metalness = 0.72;
+        this.bodyPaintMat.roughness = 0.3;
+        this.bodyPaintMat.metalness = 0.55;
         this.bodyPaintMat.emissive.set('#000000');
         this.bodyPaintMat.emissiveIntensity = 0;
+        this._paintLayers(1, 0.12, 0);
       }
       this.bodyPaintMat.needsUpdate = true;
     }
@@ -1021,13 +1113,14 @@ export class DrivingWorld {
 
 
     // === INTACT RIGID EXTERIOR CHASSIS (LIVE CUSTOMS MATERIALS, ZERO DESTRUCTION / ZERO SMOKE) ===
-    const bodyPaintMat = new THREE.MeshStandardMaterial({ color: '#1d4ed8', roughness: 0.22, metalness: 0.72 });
+    const bodyPaintMat = enhancePaint(new THREE.MeshStandardMaterial({ color: '#1d4ed8', roughness: 0.22, metalness: 0.72 })); // clear-coat + metallic flake
     const trimMat = new THREE.MeshStandardMaterial({ color: '#181e2c', roughness: 0.65, metalness: 0.3 });
-    const chromeMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.25, metalness: 0.85 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.18, metalness: 0.95, envMapIntensity: 2.2 });
     const glassMat = new THREE.MeshStandardMaterial({
       color: '#16233a',
       roughness: 0.06,
       metalness: 0.9,
+      envMapIntensity: 2.0,
       transparent: true,
       opacity: 0.86,
     });
@@ -1156,6 +1249,7 @@ export class DrivingWorld {
       const revL = new THREE.Mesh(smoothBox(0.16, 0.09, 0.08), this.reverseLightMat);
       revL.position.set(sx * 0.48, 0.24, 2.21);
       this.carBodyPivot.add(fSig, rSig, revL);
+      (this._stockSignals ||= []).push(fSig, rSig, revL);
     }
 
     // Functional High-Beam / Low-Beam Headlight SpotLights!
@@ -1304,8 +1398,8 @@ export class DrivingWorld {
     dashBody.position.set(0, 0.26, -0.72);
     this.cockpitOnlyGroup.add(dashBody);
 
-    const bezel = new THREE.Mesh(smoothBox(0.46, 0.17, 0.08), trimMat);
-    bezel.position.set(0, 0.515, -0.63);
+    const bezel = new THREE.Mesh(smoothBox(0.46, 0.15, 0.08), trimMat);
+    bezel.position.set(0, 0.465, -0.63); // whole cluster sits inside the upper opening of the wheel
     bezel.rotation.x = -0.14;
     this.cockpitOnlyGroup.add(bezel);
 
@@ -1320,7 +1414,7 @@ export class DrivingWorld {
       new THREE.PlaneGeometry(0.42, 0.145),
       new THREE.MeshBasicMaterial({ map: this.dashTex })
     );
-    clusterScreen.position.set(0, 0.518, -0.586);
+    clusterScreen.position.set(0, 0.468, -0.586); // seen through the upper half of the wheel, clear of the rim from both seat views
     clusterScreen.rotation.x = -0.14;
     this.cockpitOnlyGroup.add(clusterScreen);
 
@@ -2271,6 +2365,9 @@ export class DrivingWorld {
 
   stepDriving(dt, leftHand, rightHand, driveInputs) {
     const clampedDt = Math.min(dt, 0.05);
+    // Model swaps and reassembly can re-show seat-area pieces; recheck a few times a second.
+    this._seatT = (this._seatT || 0) + clampedDt;
+    if (this._seatT > 0.25) { this._seatT = 0; if (this.getViewMode() !== 'chase') this._syncSeatView(); }
     const {
       mode = 'keyboard',
       rawStick = 0,
@@ -2549,10 +2646,10 @@ export class DrivingWorld {
         else fwd.set(0, 0, -1);
       }
 
-      const boatCam = this.form === 'car' && (this.boatBlend || 0) > 0.5 ? ({ fire: [-9.5, 3.6], speed: [-9, 3.2], yacht: [-14, 5.6] }[this.boatVariant] || [-9, 3.4]) : null;
-      const bigAir = this.form === 'jet' && this.jetModel === 'airliner' ? [-22, 6] : this.form === 'jet' && this.jetModel === 'helicopter' ? [-13, 4.2] : null;
-      const camBack = boatCam ? boatCam[0] : bigAir ? bigAir[0] : this.form === 'jet' ? -10.8 : this.form === 'mecha' ? -8.2 : this.carModel === 'semi' ? -9 : -6.5;
-      const camUp = boatCam ? boatCam[1] : bigAir ? bigAir[1] : this.form === 'jet' ? 3.2 : this.form === 'mecha' ? 3.4 : this.carModel === 'semi' ? 3.6 : 2.45;
+      const boatCam = this.form === 'car' && (this.boatBlend || 0) > 0.5 ? ({ fire: [-14, 5.2], speed: [-14, 5], yacht: [-26, 10] }[this.boatVariant] || [-9, 3.4]) : null;
+      const bigAir = this.form === 'jet' && this.jetModel === 'airliner' ? [-22, 6] : this.form === 'jet' && this.jetModel === 'helicopter' ? [-19, 6] : null;
+      const camBack = boatCam ? boatCam[0] : bigAir ? bigAir[0] : this.form === 'jet' ? -19 : this.form === 'mecha' ? -8.2 : this.carModel === 'semi' ? -15 : this.carModel === 'truck' ? -7.4 : -6.5;
+      const camUp = boatCam ? boatCam[1] : bigAir ? bigAir[1] : this.form === 'jet' ? 5.4 : this.form === 'mecha' ? 3.4 : this.carModel === 'semi' ? 5.6 : this.carModel === 'truck' ? 2.9 : 2.45;
       const lookAhead = this.form === 'jet' ? 6.5 : this.form === 'mecha' ? 2.5 : 3.4;
       const lookUp = this.form === 'mecha' ? 1.25 : 0.55;
 

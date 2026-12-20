@@ -524,8 +524,8 @@ export class TestFacility {
     const inTurn = Math.abs(dx) > 0.01 ? Math.min(1.0, Math.abs(dx) / 55.0) : 0.0;
     const bankScale = 0.20 + 0.80 * (0.5 - 0.5 * Math.cos(inTurn * Math.PI));
 
-    if (r <= sw.rOuter) {
-      const u = (r - sw.rInner) / sw.trackW; // 0 .. 1 across 44m width
+    if (r <= sw.rOuter + 0.05) { // small tolerance: rim vertices computed as centre + n * rOuter land a hair outside
+      const u = Math.min(1, (r - sw.rInner) / sw.trackW); // 0 .. 1 across 44m width
       // Exact integral of progressive banking: 0° apron -> 11.5° lower -> 21.4° mid -> 30.0° upper wall!
       const yFull = sw.trackW * (0.36 * u * u - 0.047 * u * u * u);
       return yFull * bankScale;
@@ -2219,7 +2219,7 @@ export class TestFacility {
       const xs = pts.map((q) => q[0]), zs = pts.map((q) => q[1]);
       const along = Math.abs(e.ux) > Math.abs(e.uz);
       this._buildHeightPatch(Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs), along ? 36 : 10, along ? 10 : 36, '#2b3442', '#fbbf24');
-      const gx = sw.xMin + e.ux * (sw.rOuter + 78), gz = sw.cz + e.uz * (sw.rOuter + 78);
+      const gx = sw.xMin + e.ux * (sw.rOuter + 94), gz = sw.cz + e.uz * (sw.rOuter + 94); // well before the ramp foot
       this._buildSignGantry(gx, gz, 'SUPERSPEEDWAY ENTRY', 'RAMP UP ONTO THE BANKING', '#fbbf24', Math.atan2(-e.ux, -e.uz), 34);
     }
 
@@ -2992,7 +2992,7 @@ export class TestFacility {
 
   _buildSpeedTrapsAndPerimeter() {
     // 6 Live LED Speed-Trap Radar Gantries across all major arteries!
-    this._addSpeedTrapGantry('CENTRAL RUNWAY', 0, 15, 0, 24);
+    this._addSpeedTrapGantry('CENTRAL RUNWAY', 0, 32, 0, 24); // midway between the district sign and the loop sign so each shows on approach
     this._addSpeedTrapGantry('SPEEDWAY BACKSTRETCH', 1280, -282, Math.PI / 2, 46);
     this._addSpeedTrapGantry('SALT FLAT MID', -1320, 0, 0, 42);
     this._addSpeedTrapGantry('SALT FLAT NORTH', -1320, -1400, 0, 42);
