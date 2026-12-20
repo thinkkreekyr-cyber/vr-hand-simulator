@@ -11,119 +11,123 @@
   <title>Sim Pad — Phone Controller</title>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
   <style>
-    :root { --cyan:#38bdf8; --muted:#94a3b8; --line:rgba(255,255,255,0.14); }
-    * { box-sizing:border-box; -webkit-user-select:none; user-select:none; touch-action:none; -webkit-tap-highlight-color:transparent; }
-    html, body { margin:0; height:100%; overflow:hidden; background:radial-gradient(120% 120% at 50% 0%, #1b2a4a 0%, #0b1020 55%, #05070d 100%); color:#f1f5f9; font-family:Inter, -apple-system, system-ui, sans-serif; }
-    body { position:fixed; inset:0; }
-    /* faint arena floor so the pad feels like a game, not a form */
-    body::before { content:''; position:absolute; inset:0; background-image:linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px); background-size:44px 44px; pointer-events:none; }
-
-    /* ---- top bar ---- */
-    .top { position:absolute; top:max(8px, env(safe-area-inset-top)); left:max(10px, env(safe-area-inset-left)); right:max(10px, env(safe-area-inset-right)); display:flex; align-items:center; gap:8px; z-index:5; }
-    .chip { height:34px; min-width:34px; padding:0 11px; border-radius:10px; border:1px solid var(--line); background:rgba(15,23,42,0.7); color:#e2e8f0; font:700 12px Inter, system-ui, sans-serif; display:inline-flex; align-items:center; justify-content:center; gap:6px; }
-    .chip.active { background:rgba(34,197,94,0.22); border-color:rgba(34,197,94,0.6); color:#86efac; }
-    .room { display:flex; align-items:center; gap:6px; padding:3px 3px 3px 10px; border-radius:12px; background:rgba(15,23,42,0.7); border:1px solid var(--line); }
-    .room b { font-size:10px; letter-spacing:.14em; color:var(--muted); }
-    #room-input { width:64px; height:28px; border-radius:8px; border:1px solid var(--line); background:#05080f; color:var(--cyan); font:800 16px ui-monospace, Menlo, monospace; text-align:center; letter-spacing:3px; touch-action:auto; -webkit-user-select:text; user-select:text; }
-    #btn-connect { height:28px; padding:0 12px; border-radius:8px; border:0; background:var(--cyan); color:#04121f; font:800 12px Inter, system-ui, sans-serif; }
-    #conn-status { margin-left:auto; font:700 11px ui-monospace, Menlo, monospace; color:var(--muted); padding:7px 10px; border-radius:10px; background:rgba(15,23,42,0.7); border:1px solid var(--line); white-space:nowrap; }
-    #conn-status::before { content:'●'; margin-right:6px; color:#64748b; }
-    #conn-status.online { color:#86efac; }
-    #conn-status.online::before { color:#22c55e; }
-    body.linked .room { display:none; }
-
-    /* ---- quick actions (top right, under the bar) ---- */
-    .quick { position:absolute; top:calc(max(8px, env(safe-area-inset-top)) + 44px); right:max(10px, env(safe-area-inset-right)); display:grid; grid-template-columns:repeat(4, auto); gap:6px; z-index:4; }
-    .quick .chip { height:32px; font-size:11px; padding:0 9px; }
-    .quick .chip small { color:var(--muted); font:600 9px ui-monospace, Menlo, monospace; }
-
-    /* ---- left: floating move stick (Brawl-style) ---- */
-    #move-zone { position:absolute; left:0; top:0; bottom:0; width:48%; z-index:2; }
-    #stick-base { position:absolute; width:150px; height:150px; margin:-75px 0 0 -75px; border-radius:50%; background:radial-gradient(circle, rgba(56,189,248,0.14) 0%, rgba(15,23,42,0.55) 62%); border:3px solid rgba(255,255,255,0.18); box-shadow:inset 0 0 30px rgba(0,0,0,0.5); transition:opacity .15s; opacity:.55; left:calc(max(18px, env(safe-area-inset-left)) + 105px); top:calc(100% - 120px); }
-    #stick-base.live { opacity:1; transition:none; }
-    #stick-knob { position:absolute; left:50%; top:50%; width:66px; height:66px; margin:-33px 0 0 -33px; border-radius:50%; background:radial-gradient(circle at 35% 30%, #e0f2fe, #38bdf8 45%, #0369a1); border:3px solid #f0f9ff; box-shadow:0 6px 14px rgba(0,0,0,0.5), 0 0 22px rgba(56,189,248,0.5); }
-    .stick-hint { position:absolute; left:calc(max(18px, env(safe-area-inset-left)) + 40px); bottom:max(14px, env(safe-area-inset-bottom)); font:600 10px Inter, system-ui; color:rgba(226,232,240,0.45); letter-spacing:.08em; }
-    .steer-read { position:absolute; left:calc(max(18px, env(safe-area-inset-left)) + 6px); top:calc(max(8px, env(safe-area-inset-top)) + 48px); display:flex; align-items:center; gap:8px; z-index:3; font:700 11px ui-monospace, Menlo, monospace; color:var(--muted); }
-    .wheel-svg { width:34px; height:34px; }
-    .steer-read b { color:#f8fafc; }
-
-    /* ---- right: Brawl-style action cluster ---- */
-    .cluster { position:absolute; right:max(16px, env(safe-area-inset-right)); bottom:max(14px, env(safe-area-inset-bottom)); width:260px; height:240px; z-index:3; }
-    .act { position:absolute; border-radius:50%; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#fff; font:900 12px Inter, system-ui, sans-serif; letter-spacing:.04em; text-shadow:0 2px 0 rgba(0,0,0,0.35); border:4px solid rgba(255,255,255,0.85); box-shadow:0 6px 0 rgba(0,0,0,0.35), inset 0 -6px 0 rgba(0,0,0,0.2); transition:transform .06s, filter .06s; }
-    .act .ico { font-size:26px; line-height:1; }
-    .act small { font:700 9px ui-monospace, Menlo, monospace; opacity:.85; margin-top:2px; }
-    .act.held, .act:active { transform:translateY(4px) scale(0.95); box-shadow:0 2px 0 rgba(0,0,0,0.35), inset 0 -3px 0 rgba(0,0,0,0.2); filter:brightness(1.2); }
-    #btn-fire-hold { width:118px; height:118px; right:0; bottom:0; background:radial-gradient(circle at 40% 30%, #fb7185, #e11d48 60%, #9f1239); }
-    #btn-fire-hold .ico { font-size:38px; }
-    #btn-super { width:92px; height:92px; right:122px; bottom:88px; background:radial-gradient(circle at 40% 30%, #fde68a, #f59e0b 60%, #b45309); color:#1f1300; text-shadow:none; }
-    #btn-super::after { content:''; position:absolute; inset:-9px; border-radius:50%; border:3px solid rgba(250,204,21,0.9); animation:pulse 1.4s ease-in-out infinite; }
-    @keyframes pulse { 0%,100% { transform:scale(1); opacity:.9; } 50% { transform:scale(1.08); opacity:.35; } }
-    #btn-boost-hold { width:66px; height:66px; right:138px; bottom:4px; background:radial-gradient(circle at 40% 30%, #86efac, #16a34a 60%, #14532d); }
-    #btn-jump-hold { width:66px; height:66px; right:26px; bottom:132px; background:radial-gradient(circle at 40% 30%, #d8b4fe, #9333ea 60%, #581c87); }
-
-    /* ---- overlays ---- */
-    #start-overlay, #rotate { position:fixed; inset:0; z-index:50; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; text-align:center; padding:24px; background:radial-gradient(120% 120% at 50% 0%, #1e3a8a 0%, #0b1020 60%); }
-    #start-overlay h1 { margin:0; font:900 34px Inter, system-ui; letter-spacing:.02em; text-shadow:0 4px 0 rgba(0,0,0,0.35); }
-    #start-overlay p, #rotate p { margin:0; color:#cbd5e1; font-size:13px; max-width:360px; line-height:1.5; }
-    #btn-start { height:58px; padding:0 40px; border-radius:16px; border:4px solid #fff; background:linear-gradient(#fde047, #f59e0b); color:#1f1300; font:900 20px Inter, system-ui; box-shadow:0 6px 0 rgba(0,0,0,0.35); }
-    #start-overlay.hidden, #settings.hidden { display:none; }
-    #rotate { display:none; z-index:60; }
-    #rotate .phone { width:46px; height:80px; border:4px solid #fff; border-radius:10px; animation:turn 1.6s ease-in-out infinite; }
-    @keyframes turn { 0%,30% { transform:rotate(0deg); } 60%,100% { transform:rotate(-90deg); } }
-    @media (orientation: portrait) { #rotate { display:flex; } }
-    #settings { position:fixed; top:calc(max(8px, env(safe-area-inset-top)) + 46px); left:max(10px, env(safe-area-inset-left)); z-index:20; width:260px; padding:12px; border-radius:14px; background:rgba(10,15,26,0.96); border:1px solid var(--line); display:flex; flex-direction:column; gap:10px; font-size:12px; color:#cbd5e1; touch-action:auto; }
-    #settings label, #settings .row { display:flex; flex-direction:column; gap:4px; }
-    #settings .row { flex-direction:row; justify-content:space-between; align-items:center; }
-    #settings input { touch-action:auto; }
+    :root { --bg:#060a12; --card:#0e1626; --line:#1f2b40; --txt:#e2e8f0; --mut:#7c8aa3; --cyan:#22d3ee; --amber:#f59e0b; --red:#ef4444; --violet:#a78bfa; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    html, body { margin: 0; width: 100%; height: 100%; height: 100dvh; overflow: hidden; overscroll-behavior: none; touch-action: none; background: var(--bg); color: var(--txt); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; position: fixed; inset: 0; }
+    body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    /* Layout: [ DRIVE ] [ tools ] [ ACTION ] filling the whole screen */
+    .pad { position: absolute; inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); display: grid; grid-template-columns: 1.15fr 1fr 1.15fr; grid-template-rows: 38px 1fr; gap: 8px; padding: 6px 8px 8px; }
+    .bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; font-size: 12px; }
+    .bar .mini { height: 30px; min-width: 34px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); font-weight: 700; font-size: 12px; }
+    .bar .mini.active { background: var(--cyan); color: #04111d; border-color: var(--cyan); }
+    .room { display: flex; align-items: center; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 2px 4px 2px 8px; height: 30px; }
+    .room b { font-size: 10px; color: var(--mut); letter-spacing: .1em; }
+    .room input { width: 52px; height: 24px; border: 0; border-radius: 6px; background: #050912; color: var(--txt); text-align: center; font: 800 15px monospace; -webkit-user-select: text; user-select: text; }
+    .room button { height: 24px; border: 0; border-radius: 6px; background: var(--cyan); color: #04111d; font-weight: 800; padding: 0 10px; }
+    #conn-status { margin-left: auto; font: 800 11px monospace; color: var(--red); letter-spacing: .06em; }
+    #conn-status.online { color: #4ade80; }
+    .steer-read { display: flex; align-items: center; gap: 6px; font: 700 11px monospace; color: var(--mut); }
+    .wheel-svg { width: 26px; height: 26px; }
+    .zone { position: relative; border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(180deg, rgba(14,22,38,.75), rgba(8,13,24,.75)); overflow: hidden; }
+    .zone > .tag { position: absolute; top: 8px; left: 12px; font: 800 10px system-ui; letter-spacing: .16em; color: var(--mut); pointer-events: none; }
+    /* DRIVE: floating stick */
+    #move-zone { touch-action: none; }
+    #stick-base { position: absolute; left: 50%; top: 55%; width: 132px; height: 132px; margin: -66px 0 0 -66px; border-radius: 50%; border: 2px solid rgba(34,211,238,.35); background: radial-gradient(circle, rgba(34,211,238,.10), rgba(34,211,238,.02)); }
+    #stick-base.live { border-color: var(--cyan); }
+    #stick-knob { position: absolute; left: 50%; top: 50%; width: 60px; height: 60px; margin: -30px 0 0 -30px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #67e8f9, #0891b2); box-shadow: 0 6px 18px rgba(0,0,0,.5); }
+    .stick-hint { position: absolute; bottom: 8px; left: 0; right: 0; text-align: center; font: 700 10px system-ui; color: var(--mut); letter-spacing: .06em; pointer-events: none; }
+    /* TOOLS: grouped by use */
+    .tools { display: grid; grid-template-rows: auto auto auto; gap: 6px; align-content: center; }
+    .group { border: 1px solid var(--line); border-radius: 14px; background: rgba(14,22,38,.7); padding: 6px; }
+    .group h3 { margin: 0 0 5px 4px; font: 800 9px system-ui; letter-spacing: .18em; color: var(--mut); }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+    .chip { min-height: 38px; border-radius: 10px; border: 1px solid var(--line); background: #121c30; font: 700 12px system-ui; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 4px; }
+    .chip small { color: var(--mut); font-size: 9px; }
+    .chip.held, .act.held { filter: brightness(1.5); transform: scale(.96); }
+    .g-vehicle .chip { border-color: rgba(52,211,153,.35); }
+    .g-weapons .chip { border-color: rgba(239,68,68,.35); }
+    .g-hero .chip { border-color: rgba(167,139,250,.35); }
+    /* ACTION: Boost + Transform are the big ones */
+    .action { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1.35fr 1fr; gap: 8px; padding: 8px; }
+    .act { border: 0; border-radius: 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font: 900 15px system-ui; letter-spacing: .06em; color: #fff; box-shadow: inset 0 -4px 0 rgba(0,0,0,.25), 0 6px 16px rgba(0,0,0,.35); }
+    .act .ico { font-size: 30px; line-height: 1; }
+    .act small { font: 700 9px system-ui; letter-spacing: .14em; opacity: .85; }
+    #btn-boost-hold { background: linear-gradient(160deg, #f59e0b, #c2410c); grid-row: 1; grid-column: 2; }
+    #btn-super { background: linear-gradient(160deg, #8b5cf6, #4c1d95); grid-row: 1; grid-column: 1; }
+    #btn-fire-hold { background: linear-gradient(160deg, #ef4444, #991b1b); }
+    #btn-jump-hold { background: linear-gradient(160deg, #0ea5e9, #075985); }
+    #btn-boost-hold .ico, #btn-super .ico { font-size: 40px; }
+    #btn-boost-hold, #btn-super { font-size: 18px; }
+    /* Overlays */
+    #rotate { display: none; position: fixed; inset: 0; z-index: 50; background: var(--bg); align-items: center; justify-content: center; flex-direction: column; gap: 12px; text-align: center; padding: 30px; }
+    #rotate .phone { width: 46px; height: 80px; border: 3px solid var(--cyan); border-radius: 10px; animation: rot 1.6s ease-in-out infinite; }
+    @keyframes rot { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(90deg); } }
+    @media (orientation: portrait) { #rotate { display: flex; } }
+    #start-overlay { position: fixed; inset: 0; z-index: 40; background: rgba(6,10,18,.96); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 20px; }
+    #start-overlay.hidden { display: none; }
+    #start-overlay h1 { margin: 0; font: 900 32px system-ui; letter-spacing: .2em; color: var(--cyan); }
+    #start-overlay p { margin: 0; max-width: 520px; color: var(--mut); font-size: 14px; }
+    #btn-start { margin-top: 8px; padding: 14px 46px; border: 0; border-radius: 14px; background: var(--cyan); color: #04111d; font: 900 18px system-ui; letter-spacing: .14em; }
+    #ios-tip { background: #111a2c; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; color: var(--txt) !important; }
+    #settings { position: fixed; top: 48px; left: 10px; z-index: 30; width: 290px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; display: grid; gap: 10px; font-size: 13px; }
+    #settings.hidden { display: none; }
+    #settings label { display: grid; gap: 4px; }
+    #settings .row { display: flex; justify-content: space-between; align-items: center; }
   </style>
 </head>
 <body>
-  <div class="top">
-    <button id="btn-settings" class="chip" title="Settings">⚙</button>
-    <button id="btn-fs" class="chip" title="Full screen">⛶</button>
-    <div class="room"><b>ROOM</b><input id="room-input" maxlength="4" placeholder="0000" inputmode="numeric" /><button id="btn-connect">Pair</button></div>
-    <button id="btn-gyro" class="chip">Tilt steer</button>
-    <button id="btn-zero" class="chip">Center</button>
-    <span id="conn-status">DISCONNECTED</span>
-  </div>
+  <div class="pad">
+    <div class="bar">
+      <button id="btn-settings" class="mini" title="Settings">⚙</button>
+      <button id="btn-fs" class="mini" title="Full screen">⛶</button>
+      <div class="room"><b>ROOM</b><input id="room-input" maxlength="4" placeholder="0000" inputmode="numeric" /><button id="btn-connect">Pair</button></div>
+      <button id="btn-gyro" class="mini">Tilt steer</button>
+      <button id="btn-zero" class="mini">Center</button>
+      <div class="steer-read"><svg id="wheel-svg" class="wheel-svg" viewBox="-60 -60 120 120"><circle r="50" fill="none" stroke="#22d3ee" stroke-width="10"/><line x1="-46" y1="0" x2="46" y2="0" stroke="#94a3b8" stroke-width="8"/><line x1="0" y1="0" x2="0" y2="46" stroke="#94a3b8" stroke-width="8"/><circle cx="0" cy="-50" r="7" fill="#f59e0b"/></svg><b id="lbl-steer">0°</b><b id="lbl-gyro">STICK</b></div>
+      <span id="conn-status">DISCONNECTED</span>
+    </div>
 
-  <div class="steer-read">
-    <svg id="wheel-svg" class="wheel-svg" viewBox="-60 -60 120 120"><circle r="50" fill="none" stroke="#38bdf8" stroke-width="10"/><line x1="-46" y1="0" x2="46" y2="0" stroke="#94a3b8" stroke-width="8"/><line x1="0" y1="0" x2="0" y2="46" stroke="#94a3b8" stroke-width="8"/><circle cx="0" cy="-50" r="6" fill="#fbbf24"/></svg>
-    <div>STEER <b id="lbl-steer">0°</b> · <b id="lbl-gyro">STICK</b></div>
-  </div>
+    <div id="move-zone" class="zone"><span class="tag">DRIVE</span><div id="stick-base"><div id="stick-knob"></div></div><div class="stick-hint">UP GAS · DOWN BRAKE · SIDES STEER</div></div>
 
-  <div class="quick">
-    <button class="chip" data-act="toggleBlasterL">◀ Gun <small>Q</small></button>
-    <button class="chip" data-act="toggleBlasterR">Gun ▶ <small>E</small></button>
-    <button class="chip" data-act="toggleSwordL">◀ Blade</button>
-    <button class="chip" data-act="toggleSwordR">Blade ▶</button>
-    <button class="chip" data-act="ultOrReassemble">Repair <small>H</small></button>
-    <button class="chip" data-act="toggleBoat">Boat <small>N</small></button>
-    <button class="chip" data-act="toggleLandingGear">Wheels <small>G</small></button>
-    <button class="chip" data-act="flipCar">Flip <small>R</small></button>
-    <button class="chip" data-act="swordOrSkillE">Slash</button>
-    <button class="chip" data-act="toggleWeapons">Stow</button>
-    <button class="chip" data-act="nextHero">Hero ▸</button>
-    <button class="chip" data-act="nextAlien">Omnitrix</button>
-  </div>
+    <div class="tools">
+      <div class="group g-vehicle"><h3>VEHICLE</h3><div class="grid">
+        <button class="chip" data-act="flipCar">Flip <small>R</small></button>
+        <button class="chip" data-act="ultOrReassemble">Repair <small>H</small></button>
+        <button class="chip" data-act="toggleLandingGear">Wheels <small>G</small></button>
+        <button class="chip" data-act="cycleVehicleModel">Model <small>M</small></button>
+        <button class="chip" data-act="cycleCamera">Camera</button>
+        <button class="chip" data-act="toggleCruise">Cruise</button>
+      </div></div>
+      <div class="group g-weapons"><h3>WEAPONS</h3><div class="grid">
+        <button class="chip" data-act="toggleBlasterL">◀ Gun</button>
+        <button class="chip" data-act="swordOrSkillE">Slash</button>
+        <button class="chip" data-act="toggleBlasterR">Gun ▶</button>
+        <button class="chip" data-act="toggleSwordL">◀ Blade</button>
+        <button class="chip" data-act="toggleWeapons">Stow</button>
+        <button class="chip" data-act="toggleSwordR">Blade ▶</button>
+      </div></div>
+      <div class="group g-hero"><h3>HERO SIM</h3><div class="grid" style="grid-template-columns:1fr 1fr">
+        <button class="chip" data-act="nextHero">Hero ▸</button>
+        <button class="chip" data-act="nextAlien">Omnitrix</button>
+      </div></div>
+    </div>
 
-  <div id="move-zone"><div id="stick-base"><div id="stick-knob"></div></div></div>
-  <div class="stick-hint">DRAG ANYWHERE ON THE LEFT · UP = GAS · DOWN = BRAKE</div>
-
-  <div class="cluster">
-    <button id="btn-jump-hold" class="act"><span class="ico">⤒</span><small>JUMP</small></button>
-    <button id="btn-super" class="act" data-act="cycleForm"><span class="ico">✦</span>SUPER<small>TRANSFORM</small></button>
-    <button id="btn-boost-hold" class="act"><span class="ico">»</span><small>BOOST</small></button>
-    <button id="btn-fire-hold" class="act"><span class="ico">✸</span>FIRE</button>
+    <div class="zone action">
+      <button id="btn-super" class="act" data-act="cycleForm"><span class="ico">⟳</span>TRANSFORM<small>CAR · BOAT · JET · MECHA</small></button>
+      <button id="btn-boost-hold" class="act"><span class="ico">»</span>BOOST<small>HOLD</small></button>
+      <button id="btn-fire-hold" class="act"><span class="ico">✸</span>FIRE<small>HOLD</small></button>
+      <button id="btn-jump-hold" class="act"><span class="ico">⤒</span>JUMP<small>DRIFT · HOVER</small></button>
+    </div>
   </div>
 
   <div id="rotate"><div class="phone"></div><p>Turn your phone sideways to play.</p></div>
 
   <div id="start-overlay">
     <h1>SIM PAD</h1>
-    <p id="start-msg">Left thumb drives, right thumb fights. Tap Play to go full screen.</p>
+    <p id="start-msg">Left side drives. Right side: Transform and Boost up top, Fire and Jump below. Tap Play for full screen.</p>
     <button id="btn-start">PLAY</button>
-    <p id="ios-tip" style="display:none">On iPhone, Safari can't hide its bars. For true full screen: Share → Add to Home Screen, then open Sim Pad from your home screen.</p>
+    <p id="ios-tip" style="display:none">iPhone Safari can't hide its bars from a web page. For true full screen: tap Share → <b>Add to Home Screen</b>, then open <b>Sim Pad</b> from your home screen.</p>
   </div>
 
   <div id="settings" class="hidden">
@@ -334,16 +338,17 @@
       stickId = e.pointerId;
       try { moveZone.setPointerCapture(e.pointerId); } catch {}
       cx = e.clientX; cy = e.clientY;
-      stickBase.style.left = cx + 'px'; stickBase.style.top = cy + 'px';
+      const zr = moveZone.getBoundingClientRect();
+      stickBase.style.left = (cx - zr.left) + 'px'; stickBase.style.top = (cy - zr.top) + 'px';
       stickBase.classList.add('live');
       vibrate(10);
       stickTo(e.clientX, e.clientY);
     });
     moveZone.addEventListener('pointermove', (e) => {
       if (e.pointerId !== stickId) return;
-      // Brawl-style follow: if the thumb runs past the edge the base trails behind it.
+      // If the thumb runs past the edge, the base trails behind it.
       const dx = e.clientX - cx, dy = e.clientY - cy, d = Math.hypot(dx, dy);
-      if (d > R * 1.35) { cx += (dx / d) * (d - R * 1.35); cy += (dy / d) * (d - R * 1.35); stickBase.style.left = cx + 'px'; stickBase.style.top = cy + 'px'; }
+      if (d > R * 1.35) { cx += (dx / d) * (d - R * 1.35); cy += (dy / d) * (d - R * 1.35); const zr = moveZone.getBoundingClientRect(); stickBase.style.left = (cx - zr.left) + 'px'; stickBase.style.top = (cy - zr.top) + 'px'; }
       stickTo(e.clientX, e.clientY);
     });
     const stickUp = (e) => {
