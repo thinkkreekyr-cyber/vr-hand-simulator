@@ -476,10 +476,10 @@ export class TerrainWorld {
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
-      uniforms: { sunDir: { value: sunDir } },
+      uniforms: { sunDir: { value: sunDir }, space: { value: 0 } },
       vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
       fragmentShader: `
-        uniform vec3 sunDir; varying vec3 vDir;
+        uniform vec3 sunDir; uniform float space; varying vec3 vDir;
         void main(){
           float h = clamp(vDir.y, -0.2, 1.0);
           vec3 zenith = vec3(0.05, 0.09, 0.22);
@@ -491,11 +491,15 @@ export class TerrainWorld {
           c += vec3(1.0, 0.62, 0.32) * pow(sd, 18.0) * 0.55;   // warm glow
           c += vec3(1.0, 0.92, 0.75) * smoothstep(0.99975, 0.99988, sd); // sun disc
           if (h < 0.0) c = mix(c, vec3(0.13, 0.14, 0.18), smoothstep(0.0, -0.15, h));
+          // High altitude: the atmosphere thins to black space with a thin blue limb at the horizon.
+          vec3 spaceC = vec3(0.0, 0.0, 0.015) + vec3(0.15, 0.35, 0.9) * pow(1.0 - abs(h), 14.0) * 0.6 + vec3(1.0, 0.95, 0.85) * smoothstep(0.9996, 0.99985, sd);
+          c = mix(c, spaceC, space);
           gl_FragColor = vec4(c, 1.0);
           #include <colorspace_fragment>
         }`,
     });
     const sky = new THREE.Mesh(geo, mat);
+    this.skyMesh = sky;
     sky.frustumCulled = false;
     mat.depthTest = false;
     sky.renderOrder = -10;

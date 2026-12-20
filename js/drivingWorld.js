@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { smoothBox, sculptBox } from './smoothGeometry.js';
 import { CAR_MODELS, JET_MODELS, CAR_LAYOUT, buildModelKits, buildBoatKit } from './vehicleModels.js';
 import { TransformSwarm } from './transformSwarm.js';
+import { WorldLife } from './worldLife.js';
 import { buildCarBody, LOFT_HIDDEN_PARTS } from './carBody.js';
 import { TestFacility, FACILITY_HALF_SIZE, DISTRICT_SPAWNS } from './testFacility.js';
 import { VehiclePhysics, DEFAULT_CUSTOMS, CUSTOMS_PRESETS } from './vehiclePhysics.js';
@@ -2113,6 +2114,7 @@ export class DrivingWorld {
 
     // Sync Tri-Form rig, detachable parts, Tri-Form Weapons, OMEGA-TITAN Boss, interactive landmarks & cones (ZERO smoke!)
     this._updateBoat(clampedDt);
+    if (this.facility.terrain) { try { (this.life ||= new WorldLife(this)).update(clampedDt); } catch (e) { if (!this._lifeErr) { this._lifeErr = true; console.warn('world life', e); } } }
     this.coaster?.afterPhysics(clampedDt, this, driveInputs);
     this._syncVisualsFromPhysics();
     const isFiring = Boolean(fireWeapon) || this._mouseFiring;

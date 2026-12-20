@@ -152,6 +152,7 @@ function cycleVehicleModel() {
 selCarModel?.addEventListener('change', () => { applyVehicleModel('car', selCarModel.value); selCarModel.blur(); });
 if (envManager.driving.coaster) envManager.driving.coaster.onEvent = (t) => showWorldToast(t, '#f472b6');
 envManager.driving.onBoatHint = (t) => showWorldToast(t, '#38bdf8');
+envManager.driving.onToast = (t, c) => showWorldToast(t, c || '#fbbf24');
 // Start with the smooth curved GT body.
 try { applyVehicleModel('car', 'gt', false); } catch (err) { console.warn('[Vehicle] GT body init failed', err); }
 selJetModel?.addEventListener('change', () => { applyVehicleModel('jet', selJetModel.value); selJetModel.blur(); });
