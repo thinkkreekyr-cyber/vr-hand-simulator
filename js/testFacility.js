@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TerrainWorld } from './terrainWorld.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
  * 5.6 km × 5.6 km Interconnected Automotive Proving Grounds, Elliptical Superspeedway & Open-Road Network:
@@ -238,12 +239,17 @@ function createSignTexture(topText, subText, accentHex = '#38bdf8') {
   ctx.lineWidth = 8;
   ctx.strokeRect(6, 6, 500, 116);
   ctx.fillStyle = accentHex;
-  ctx.font = '800 36px "SF Mono", Menlo, monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  // Shrink each line until it fits inside the frame, so long names never clip off the board.
+  const fit = (text, weight, size, family, maxW) => {
+    let px = size;
+    do { ctx.font = `${weight} ${px}px ${family}`; px -= 1; } while (ctx.measureText(text).width > maxW && px > 10);
+  };
+  fit(topText, 800, 36, '"SF Mono", Menlo, monospace', 470);
   ctx.fillText(topText, 256, 44);
   ctx.fillStyle = '#f8fafc';
-  ctx.font = '700 22px -apple-system, sans-serif';
+  fit(subText, 700, 22, '-apple-system, sans-serif', 470);
   ctx.fillText(subText, 256, 92);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -453,6 +459,7 @@ export class TestFacility {
     if (this.terrain.ranchSpawn) DISTRICT_SPAWNS.ranch = { label: 'Ranch Paddock', ...this.terrain.ranchSpawn };
     if (this.terrain.lakeSpawn) DISTRICT_SPAWNS.lake = { label: 'Crystal Lake (Boat Mode)', ...this.terrain.lakeSpawn };
     if (this.terrain.coasterSpawn) DISTRICT_SPAWNS.coaster = { label: 'Skyloop Coaster', ...this.terrain.coasterSpawn };
+    try { this._batchStaticMeshes(); } catch (e) { console.warn('static batching skipped', e); }
   }
 
   // === ANALYTICAL TERRAIN & MULTI-LEVEL DECK EVALUATORS ===
@@ -490,7 +497,7 @@ export class TestFacility {
     const dx = x - xClamp;
     const dz = z - sw.cz;
     const r = Math.hypot(dx, dz);
-    if (r <= sw.rInner || r > sw.rOuter + 14.0) return 0.0;
+    if (r <= sw.rInner || r > sw.rOuter + 70.0) return 0.0;
 
     // Turn factor: smooth blend from 5° straightaway crown to full 12°/22°/30° banking in 180° turns!
     const inTurn = Math.abs(dx) > 0.01 ? Math.min(1.0, Math.abs(dx) / 55.0) : 0.0;
@@ -502,9 +509,16 @@ export class TestFacility {
       const yFull = sw.trackW * (0.36 * u * u - 0.047 * u * u * u);
       return yFull * bankScale;
     }
-    // Outer wall slope beyond rOuter
-    const yPeak = sw.trackW * 0.313 * bankScale;
-    return yPeak * Math.max(0, 1 - (r - sw.rOuter) / 14.0);
+    // Outside the wall is open ground. The only exception is the west entry ramp (|z| < 16),
+    // a 70 m drawn ramp that climbs to the top of the banking where the wall is open.
+    if (dx < 0 && Math.abs(dz) < 16 && r <= sw.rOuter + 70) {
+      const yPeak = sw.trackW * 0.313 * bankScale;
+      const t = 1 - (r - sw.rOuter) / 70; // 0 at the bottom, 1 at the top
+      const f = 0.25, k = 1 / (1 - f);
+      const e = t < f ? (k * t * t) / (2 * f) : t > 1 - f ? 1 - (k * (1 - t) * (1 - t)) / (2 * f) : k * (t - f / 2);
+      return yPeak * e;
+    }
+    return 0.0;
   }
 
   /** North Mountain Touge centerline X(z) & smooth climbing elevation Y(z) */
@@ -821,8 +835,23 @@ export class TestFacility {
       return { height: h, normal, mu: 1.00, crr: 0.013, zone: 'BOSS BATTLE ARENA' };
     }
 
-    // 9. Default Standard Public Asphalt / Central Hub / Highways (strictly μ = 1.00!)
-    return { height: h, normal, mu: 1.00, crr: 0.014, zone: 'CENTRAL PROVING HUB' };
+    // 9. Districts on the terrain and plain ground: roads are asphalt (μ 1.00), open grass is μ 0.65.
+    const onRoad = Math.hypot(x, z - 135) < 22 || (this.roadRects || []).some((r) => {
+      const lx = x - r.x, lz = z - r.z;
+      const u = lx * r.c - lz * r.s, v = lx * r.s + lz * r.c; // into the road's own frame
+      return Math.abs(u) <= r.hw && Math.abs(v) <= r.hl;
+    });
+    const T = this.terrain;
+    if (T) {
+      if (T.city && Math.abs(x - T.city.x) < T.city.half + 50 && Math.abs(z - T.city.z) < T.city.half + 50) return { height: h, normal, mu: 1.00, crr: 0.014, zone: 'NEON HEIGHTS CITY' };
+      if (T.bowl && Math.hypot(x - T.bowl.x, z - T.bowl.z) < T.bowl.outer) return { height: h, normal, mu: 1.00, crr: 0.013, zone: 'STUNT BOWL' };
+      if (T.megaRamp && T._megaRampHeight(x, z) > 0.01) return { height: h, normal, mu: 1.00, crr: 0.013, zone: 'MEGA RAMP' };
+      if (T.ranch && Math.abs(x - T.ranch.x) < T.ranch.half && Math.abs(z - T.ranch.z) < T.ranch.half) return { height: h, normal, mu: 0.65, crr: 0.03, zone: 'RANCH PADDOCK' };
+      if (T.lake && Math.hypot((x - T.lake.x) / (T.lake.rx + 40), (z - T.lake.z) / (T.lake.rz + 40)) < 1) return { height: h, normal, mu: 0.65, crr: 0.03, zone: 'CRYSTAL LAKE' };
+    }
+    if (rSw < sw.rApronInner && x > sw.xMin - 250 && x < sw.xMax + 250) return { height: h, normal, mu: onRoad ? 1.0 : 0.65, crr: onRoad ? 0.014 : 0.03, zone: 'SPEEDWAY INFIELD' };
+    if (onRoad) return { height: h, normal, mu: 1.00, crr: 0.014, zone: 'CENTRAL PROVING HUB' };
+    return { height: h, normal, mu: 0.65, crr: 0.03, zone: 'OPEN COUNTRY' };
   }
 
   _evalLoopPoint(lp, px, py, pz) {
@@ -1291,8 +1320,9 @@ export class TestFacility {
     const dx = position.x - xClamp;
     const dz = position.z - sw.cz;
     const rSw = Math.hypot(dx, dz);
-    const inWestAccessTunnel = position.x < sw.xMin && Math.abs(dz) < 18.0;
-    const bankWallTop = this._evalSpeedwayHeight(position.x, position.z) + 3.4;
+    const inWestAccessTunnel = position.x < sw.xMin && Math.abs(dz) < 16.0;
+    const rW = Math.min(rSw, sw.rOuter - 0.01) / Math.max(rSw, 0.01);
+    const bankWallTop = this._evalSpeedwayHeight(xClamp + dx * rW, sw.cz + dz * rW) + 3.4;
     if (!inWestAccessTunnel && rSw > sw.rOuter - 1.8 && rSw < sw.rOuter + 2.6 && position.y < bankWallTop) {
       // Two-sided: a car hitting the wall from OUTSIDE used to get pulled through it into the track.
       const inv = 1 / Math.max(rSw, 0.01);
@@ -1628,6 +1658,63 @@ export class TestFacility {
     }
   }
 
+  /**
+   * Static batching: every scenery mesh that never moves is merged with the others that share its
+   * material, cutting ~800 separate draw calls to a few dozen. Anything the game keeps a reference to
+   * (pins, cones, rings, flags, coaster, beacons, fences...) is treated as dynamic and left alone.
+   */
+  _batchStaticMeshes() {
+    const dynamic = new Set();
+    const seen = new Set();
+    const collect = (v, depth) => {
+      if (!v || typeof v !== 'object' || seen.has(v) || depth > 4) return;
+      seen.add(v);
+      if (v.isScene || v.isCamera) return;
+      if (v.isObject3D) { v.traverse((o) => dynamic.add(o)); return; }
+      if (v.isMaterial || v.isTexture || v.isBufferGeometry || v.isVector3 || v.isColor) return;
+      const vals = Array.isArray(v) ? v : Object.values(v);
+      for (const x of vals) collect(x, depth + 1);
+    };
+    for (const [k, v] of Object.entries(this)) if (k !== 'scene' && k !== 'terrain') collect(v, 0);
+    if (this.terrain) for (const [k, v] of Object.entries(this.terrain)) if (k !== 'scene' && k !== 'facility') collect(v, 0);
+    const groups = new Map();
+    for (const m of [...this.scene.children]) {
+      if (!m.isMesh || m.isInstancedMesh || m.isSkinnedMesh || dynamic.has(m) || m.children.length) continue;
+      if (Array.isArray(m.material) || m.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender || m.renderOrder !== 0 || !m.frustumCulled || !m.visible) continue;
+      const g = m.geometry;
+      if (!g?.attributes?.position || g.morphAttributes?.position) continue;
+      const mt = m.material;
+      // Identical-looking simple materials merge too (most props create their own material object).
+      const sig = (mt.map || mt.emissiveMap || mt.alphaMap || mt.normalMap || mt.isShaderMaterial) ? mt.uuid
+        : [mt.type, mt.color?.getHex(), mt.emissive?.getHex(), mt.emissiveIntensity, mt.roughness, mt.metalness, mt.transparent, mt.opacity, mt.side, mt.vertexColors, mt.wireframe, mt.depthWrite, mt.depthTest, mt.blending, mt.polygonOffset, mt.polygonOffsetFactor, mt.fog].join(',');
+      const key = sig + '|' + (g.attributes.uv ? 'uv' : '') + (g.attributes.color ? 'c' : '') + (g.attributes.normal ? 'n' : '');
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(m);
+    }
+    let removed = 0;
+    for (const list of groups.values()) {
+      if (list.length < 2) continue;
+      const geos = [];
+      for (const m of list) {
+        m.updateMatrixWorld(true);
+        let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+        for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(name)) g.deleteAttribute(name);
+        g.clearGroups();
+        g.applyMatrix4(m.matrixWorld);
+        geos.push(g);
+      }
+      const merged = mergeGeometries(geos, false);
+      if (!merged) continue;
+      const mesh = new THREE.Mesh(merged, list[0].material);
+      mesh.castShadow = list.some((m) => m.castShadow);
+      mesh.receiveShadow = list.some((m) => m.receiveShadow);
+      mesh.name = 'staticBatch';
+      for (const m of list) { this.scene.remove(m); removed++; }
+      this.scene.add(mesh);
+    }
+    this.staticBatchInfo = { removed, batches: groups.size };
+  }
+
   /** Builds Boost Pads, Giant Stunt Sky-Rings & Giant 3.6m Bowling Pin Pyramids for maximum fun! */
   _buildFunStuntElements() {
     // 1. Glowing Neon Speed-Boost Pads
@@ -1713,10 +1800,12 @@ export class TestFacility {
       this._colMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.72, metalness: 0.22 });
       this._capMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.65, metalness: 0.35 });
     }
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.88, radius, topY, 10), this._colMat);
-    shaft.position.set(x, topY * 0.5, z);
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(radius * 2.5, 0.55, radius * 2.5), this._capMat);
-    cap.position.set(x, topY - 0.25, z);
+    // Cap tucks under the deck (top 0.35 m below it) so nothing pokes through the road surface.
+    const top = topY - 0.35;
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.88, radius, top, 10), this._colMat);
+    shaft.position.set(x, top * 0.5, z);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(radius * 2.5, 0.5, radius * 2.5), this._capMat);
+    cap.position.set(x, top - 0.25, z);
     this.scene.add(shaft, cap);
     if (addCollider) {
       this.staticBlocks.push({ cx: x, cz: z, hx: radius, hz: radius, h: topY });
@@ -1724,6 +1813,7 @@ export class TestFacility {
   }
 
   _addFlatRoad(x, z, w, l, rotY = 0, y = 0.03, offset = -2, tex = null) {
+    (this.roadRects ||= []).push({ x, z, hw: w / 2 + 1.5, hl: l / 2, c: Math.cos(rotY), s: Math.sin(rotY) });
     const t = tex || createHighwayTexture();
     t.repeat.set(1, Math.max(1, Math.round(l / 22)));
     const mesh = new THREE.Mesh(
@@ -1969,8 +2059,21 @@ export class TestFacility {
 
     // Outside SAFER Barrier Wall + Catch-Fence Ring
     const saferMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.55, metalness: 0.15 });
-    const wallCurve = new THREE.CatmullRomCurve3(outerWallPts, true);
-    this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(wallCurve, 180, 0.9, 6, true), saferMat));
+    // The wall is open at the west entry ramp, so draw it in runs that skip the gap.
+    const inGap = (v) => v.x < sw.xMin && Math.abs(v.z - sw.cz) < 17;
+    let run = [];
+    const flush = () => { if (run.length > 3) this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(run), run.length * 2, 0.9, 6, false), saferMat)); run = []; };
+    const startIdx = outerWallPts.findIndex(inGap);
+    const n = outerWallPts.length;
+    for (let k = 0; k <= n; k++) {
+      const v = outerWallPts[(Math.max(0, startIdx) + k) % n];
+      if (inGap(v)) flush(); else run.push(v);
+    }
+    flush();
+    // West entry ramp up onto the banking (ground level -> top of the wall gap), drawn from the same height function.
+    const rx1 = sw.xMin - sw.rOuter, rx0 = rx1 - 70;
+    this._buildHeightPatch(rx0, rx1 + 2, sw.cz - 16, sw.cz + 16, 36, 10, '#2b3442', '#fbbf24');
+    this._buildSignGantry(rx0 - 8, sw.cz, 'SUPERSPEEDWAY ENTRY', 'RAMP UP ONTO THE BANKING', '#fbbf24', Math.PI / 2, 34);
 
     // Parallel Pit Lane & Pit Wall along Frontstretch
     const pitMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.8 });
@@ -2040,10 +2143,8 @@ export class TestFacility {
     }
     for (let x = 260; x <= 580; x += 40) {
       const hCrest = this._heightOnly(x, 0);
-      if (hCrest > 1.0) {
-        this._addSupportColumn(x, -9.5, hCrest, 0.85, false);
-        this._addSupportColumn(x, 9.5, hCrest, 0.85, false);
-      }
+      // (solid embankment: no pillars poking through the asphalt)
+      void hCrest;
     }
   }
 
@@ -2126,8 +2227,11 @@ export class TestFacility {
       const td = this._evalElevatedTougeDeck(cx, z);
       const hy = td ? td.height : 0;
       if (hy > 1.5) {
-        this._addSupportColumn(cx - 9.0 * sec, z, hy, 1.05, false);
-        this._addSupportColumn(cx + 9.0 * sec, z, hy, 1.05, false);
+        for (const side of [-1, 1]) {
+          const px = cx + side * 9.0 * sec;
+          const dk = this._evalElevatedTougeDeck(px, z);
+          this._addSupportColumn(px, z, Math.min(hy, dk ? dk.height : hy), 1.05, false);
+        }
       }
     }
 
@@ -2165,9 +2269,13 @@ export class TestFacility {
     this.scene.add(sumMesh);
 
     const sumRailPts = [];
+    // Opening centred on the real road mouth (the pass meets the plaza off-centre) and wider than the road.
+    const mouthX = this._tougeCenterX(tg.zSummit + tg.summitR + 4);
+    const a0 = Math.atan2(mouthX, tg.summitR);
+    const halfOpen = Math.asin(Math.min(0.95, 16 / tg.summitR));
+    this.summitRailGap = { a0, halfOpen };
     for (let k = 0; k <= 40; k++) {
-      // Leave clean opening at South (+Z) where Touge road enters the +56m Plaza!
-      const a = 0.28 + (k / 40) * (Math.PI * 2 - 0.56);
+      const a = a0 + halfOpen + (k / 40) * (Math.PI * 2 - 2 * halfOpen);
       sumRailPts.push(new THREE.Vector3(Math.sin(a) * (tg.summitR - 0.6), tg.summitY + 0.85, tg.zSummit + Math.cos(a) * (tg.summitR - 0.6)));
     }
     this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(sumRailPts), 64, 0.16, 6, false), tRailMat));

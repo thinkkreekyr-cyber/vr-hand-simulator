@@ -1254,6 +1254,17 @@ export class DrivingWorld {
       wingtip.position.set(sx * 3.38, 0.18, 0.86);
 
       wingAssembly.add(wingMain, wingStripe, aileron, wingtip);
+      // Wing gun pod under each wing: folds down out of the wing when that side's blaster (Q / E) is deployed.
+      const gun = new THREE.Group();
+      const gunMat = new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.85, roughness: 0.3 });
+      const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 1.5, 12), gunMat); pod.rotation.x = Math.PI / 2;
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 8), gunMat); barrel.rotation.x = Math.PI / 2; barrel.position.z = -1.1;
+      const muzzle = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.025, 6, 14), new THREE.MeshBasicMaterial({ color: '#38bdf8' })); muzzle.position.z = -1.56;
+      gun.add(pod, barrel, muzzle);
+      gun.position.set(sx * 1.55, -0.12, 0.05);
+      gun.scale.setScalar(0.001);
+      wingAssembly.add(gun);
+      (this.jetWingGuns ||= {})[side] = gun;
       pivot.add(wingAssembly);
       (this.jetWingAssemblies ||= {})[side] = wingAssembly;
       this.jetGroup.add(pivot);
@@ -1834,6 +1845,18 @@ export class DrivingWorld {
         }
         if (this.jetTailPivot) {
           this.jetTailPivot.scale.set(1, s, s);
+        }
+        // Wing guns follow the blaster slots (Q = left, E = right).
+        for (const side of ['left', 'right']) {
+          const g = this.jetWingGuns?.[side];
+          if (!g) continue;
+          const slot = this.weapons?.slots?.[side === 'left' ? 'leftBlaster' : 'rightBlaster'];
+          const want = slot && (slot.want || slot.state === 'DEPLOYED' || slot.state === 'DEPLOYING') ? 1 : 0;
+          g.userData.k = (g.userData.k || 0) + (want - (g.userData.k || 0)) * 0.2;
+          const k = g.userData.k;
+          g.scale.setScalar(Math.max(0.001, k));
+          g.position.y = -0.12 - 0.18 * k;
+          g.visible = k > 0.02;
         }
         // Live aerodynamic control surface deflections (Ailerons, Elevators, Rudder)
         if (this.jetAilerons.left) this.jetAilerons.left.rotation.x = -this.flight.aileronDeflect * 0.45;

@@ -704,7 +704,7 @@ function updateCruiseButton() {
 function syncFormUi() {
   const f = envManager.driving.getForm();
   const labels = { car: 'Form: Car', jet: 'Form: Jet', mecha: 'Form: Mecha' };
-  btnFormCycle.textContent = labels[f] || 'Form: Car';
+  btnFormCycle.textContent = f === 'car' && envManager.driving.boatMode ? (envManager.driving.boatWheels ? 'Form: Boat (wheels)' : 'Form: Boat') : labels[f] || 'Form: Car';
   formPickButtons.forEach((b) => b.classList.toggle('active', b.dataset.form === f));
   const v = envManager.driving.getViewMode();
   btnDriveCam.textContent = `View: ${v === 'cockpit' ? 'Cockpit' : v === 'wide' ? 'Wide' : 'Chase'}`;
@@ -1045,14 +1045,19 @@ function syncHeroSimUi() {
   }
 }
 
+let _lastFormKey = '';
 function updateContextControlPill() {
   if (!ctxPillMode || !ctxPillKeys) return;
+  if (envManager.activeEnvId === 'driving') {
+    const dk = `${envManager.driving.getForm()}|${envManager.driving.boatMode}|${envManager.driving.boatWheels}`;
+    if (dk !== _lastFormKey) { _lastFormKey = dk; syncFormUi(); }
+  }
   const envId = envManager.activeEnvId;
   if (envId === 'driving') {
     const f = envManager.driving.getForm();
     if (f === 'jet') {
       ctxPillMode.textContent = 'JET';
-      ctxPillKeys.textContent = 'W/S pitch · A/D roll · Z/X rudder · Shift afterburner · G gear · Q/E guns · V transform';
+      ctxPillKeys.textContent = 'W/S pitch · A/D roll · Z/X rudder · ] throttle up · [ or B throttle down · Shift afterburner · G gear · Q/E wing guns · V transform';
     } else if (f === 'mecha') {
       ctxPillMode.textContent = 'MECHA';
       ctxPillKeys.textContent = 'WASD move · Shift sprint · Space jump · Q/E blasters · ⇧Q/⇧E blades · click fire · right-click slash';
@@ -1806,7 +1811,7 @@ function tick(now) {
     if (driveRes.bossHit?.defeatedNow) {
       showWorldToast(`OMEGA-TITAN MK-IV CORE OVERLOAD! VICTORY · +${5000 * driveRes.boss.tier} PTS`, '#34d399');
     } else if (driveRes.bossHit?.armorBroken) {
-      showWorldToast(`BOSS ARMOR DESTROYED (${driveRes.bossHit.partId.toUpperCase()}) · WEAK POINT EXPOSED!`, '#f97316');
+      showWorldToast(`BOSS ARMOR DESTROYED · ${String(driveRes.bossHit.partId).replace(/([a-z])([A-Z])/g, '$1 $2').toUpperCase()} · WEAK POINT EXPOSED`, '#f97316');
     } else if (driveRes.shockwaveEvent) {
       showWorldToast(`MECHA GROUND-POUND SHOCKWAVE! (${driveRes.shockwaveEvent.dropM}M DROP) · +250 PTS`, '#a855f7');
     } else if (driveRes.boostTriggered) {

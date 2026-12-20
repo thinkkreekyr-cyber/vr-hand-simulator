@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
  * World life for the Proving Grounds:
@@ -55,21 +56,35 @@ export class WorldLife {
   }
 
   _npcMesh(color) {
-    const g = new THREE.Group();
-    const paint = new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.5 });
-    const dark = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.4, metalness: 0.6 });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.55, 4.2), paint); body.position.y = 0.55; g.add(body);
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.5, 2.0), dark); cab.position.set(0, 1.05, 0.2); g.add(cab);
+    // One merged, vertex-coloured mesh per car (1 draw call instead of ~13).
+    const parts = [];
+    const add = (geo, hex, x, y, z) => {
+      const g = geo.index ? geo.toNonIndexed() : geo;
+      g.deleteAttribute('uv');
+      g.translate(x, y, z);
+      const c = new THREE.Color(hex), n = g.attributes.position.count, arr = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) arr.set([c.r, c.g, c.b], i * 3);
+      g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+      parts.push(g);
+      return n;
+    };
+    const paintVerts = add(new THREE.BoxGeometry(1.8, 0.55, 4.2), color, 0, 0.55, 0);
+    add(new THREE.BoxGeometry(1.55, 0.5, 2.0), '#0f172a', 0, 1.05, 0.2);
     const wGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.26, 12); wGeo.rotateZ(Math.PI / 2);
-    for (const [x, z] of [[-0.85, -1.35], [0.85, -1.35], [-0.85, 1.35], [0.85, 1.35]]) { const w = new THREE.Mesh(wGeo, dark); w.position.set(x, 0.34, z); g.add(w); }
-    const lightGeo = new THREE.BoxGeometry(0.4, 0.12, 0.05);
-    const head = new THREE.MeshBasicMaterial({ color: '#fef9c3' }), tail = new THREE.MeshBasicMaterial({ color: '#ef4444' });
-    for (const x of [-0.6, 0.6]) {
-      const h = new THREE.Mesh(lightGeo, head); h.position.set(x, 0.62, -2.11); g.add(h);
-      const tl = new THREE.Mesh(lightGeo, tail); tl.position.set(x, 0.62, 2.11); g.add(tl);
-    }
-    g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-    return g;
+    for (const [x, z] of [[-0.85, -1.35], [0.85, -1.35], [-0.85, 1.35], [0.85, 1.35]]) add(wGeo.clone(), '#111827', x, 0.34, z);
+    for (const x of [-0.6, 0.6]) { add(new THREE.BoxGeometry(0.4, 0.12, 0.05), '#fef9c3', x, 0.62, -2.11); add(new THREE.BoxGeometry(0.4, 0.12, 0.05), '#ef4444', x, 0.62, 2.11); }
+    const geo = mergeGeometries(parts, false);
+    this._npcMat ||= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.45 });
+    const mesh = new THREE.Mesh(geo, this._npcMat);
+    mesh.castShadow = true;
+    mesh.userData.paintVerts = paintVerts;
+    return mesh;
+  }
+
+  _paint(n, hex) {
+    const col = n.mesh.geometry.attributes.color, c = new THREE.Color(hex);
+    for (let i = 0; i < n.mesh.userData.paintVerts; i++) col.setXYZ(i, c.r, c.g, c.b);
+    col.needsUpdate = true;
   }
 
   _buildTraffic() {
@@ -223,7 +238,7 @@ export class WorldLife {
       const cityNpcs = this.npcs.filter((n) => !n.r.banked);
       const tgt = cityNpcs.sort((a, b) => b.pos.distanceTo(P) - a.pos.distanceTo(P))[0];
       tgt.role = 'target'; tgt.fleeSpeed = 26;
-      tgt.mesh.traverse((o) => { if (o.isMesh && o.material.color && o.material.metalness === 0.5) o.material.color.set('#dc2626'); });
+      this._paint(tgt, '#dc2626');
       m.npc = tgt; m.need = 3; m.limit = 120; m.reward = 900;
       m.text = () => `Ram the getaway car · ${m.done}/${m.need} hits`;
     } else if (job.type === 'demolition') {
@@ -265,7 +280,7 @@ export class WorldLife {
     const m = this.mission;
     if (!m) return;
     if (m.gates) for (const g of m.gates) this.scene.remove(g);
-    if (m.npc) { m.npc.role = null; m.npc.mesh.traverse((o) => { if (o.isMesh && o.material.metalness === 0.5) o.material.color.set(PAINTS[(Math.random() * PAINTS.length) | 0]); }); }
+    if (m.npc) { m.npc.role = null; this._paint(m.npc, PAINTS[(Math.random() * PAINTS.length) | 0]); }
     this.mission = null;
     this.cooldown = 4;
     this.target.visible = false;

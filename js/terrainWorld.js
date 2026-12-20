@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RollerCoaster } from './rollerCoaster.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
  * Terrain & environment dressing for the Proving Grounds.
@@ -755,17 +756,46 @@ export class TerrainWorld {
         const ax = Math.abs(nrm.getX(k)) > 0.5 ? d : w;
         if (Math.abs(nrm.getY(k)) > 0.5) uv.setXY(k, 0, 0); else uv.setXY(k, uv.getX(k) * ax / 12, uv.getY(k) * h / 12);
       }
-      const b = new THREE.Mesh(g, [facade, facade, roofMat, roofMat, facade, facade]);
-      b.position.set(cx, h / 2, cz); this.scene.add(b);
+      g.translate(cx, h / 2, cz);
+      (this._cityGeo ||= []).push(g); // merged after the loop: 2 draw calls for the whole skyline
       f.staticBlocks.push({ cx, cz, hx: w / 2, hz: d / 2, h });
       // Neon trim band and a rooftop beacon on the taller towers
-      const neon = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 0.6, d + 0.6), new THREE.MeshBasicMaterial({ color: neonCols[(i + j) % neonCols.length] }));
-      neon.position.set(cx, Math.min(h - 2, 9), cz); this.scene.add(neon);
+      const ng = new THREE.BoxGeometry(w + 0.6, 0.6, d + 0.6).toNonIndexed();
+      ng.deleteAttribute('uv');
+      ng.translate(cx, Math.min(h - 2, 9), cz);
+      const nc = new THREE.Color(neonCols[(i + j) % neonCols.length]);
+      ng.setAttribute('color', new THREE.Float32BufferAttribute(new Array(ng.attributes.position.count).fill(0).flatMap(() => [nc.r, nc.g, nc.b]), 3));
+      (this._neonGeo ||= []).push(ng);
       if (h > 55) {
-        const beacon = new THREE.Mesh(new THREE.SphereGeometry(1.2, 10, 8), new THREE.MeshBasicMaterial({ color: '#ef4444' }));
-        beacon.position.set(cx, h + 3, cz); this.scene.add(beacon);
-        (this.beacons ||= []).push(beacon);
+        const bg = new THREE.SphereGeometry(1.2, 10, 8); bg.translate(cx, h + 3, cz);
+        (this._beaconGeo ||= []).push(bg);
       }
+    }
+    {
+      // Split every tower into wall triangles and roof triangles, then merge: one mesh per material.
+      const walls = [], roofs = [];
+      for (const g of this._cityGeo) {
+        const ng = g.toNonIndexed(); // BoxGeometry face order: +x, -x, +y, -y, +z, -z (6 vertices each)
+        const part = (ranges) => {
+          const out = new THREE.BufferGeometry();
+          for (const name of ['position', 'normal', 'uv']) {
+            const a = ng.attributes[name], arr = [];
+            for (const [r0, r1] of ranges) for (let v = r0; v < r1; v++) for (let c = 0; c < a.itemSize; c++) arr.push(a.array[v * a.itemSize + c]);
+            out.setAttribute(name, new THREE.Float32BufferAttribute(arr, a.itemSize));
+          }
+          return out;
+        };
+        walls.push(part([[0, 12], [24, 36]]));
+        roofs.push(part([[12, 24]]));
+      }
+      this.scene.add(new THREE.Mesh(mergeGeometries(walls, false), facade));
+      this.scene.add(new THREE.Mesh(mergeGeometries(roofs, false), roofMat));
+      this.scene.add(new THREE.Mesh(mergeGeometries(this._neonGeo, false), new THREE.MeshBasicMaterial({ vertexColors: true })));
+      if (this._beaconGeo?.length) {
+        const bm = new THREE.Mesh(mergeGeometries(this._beaconGeo, false), new THREE.MeshBasicMaterial({ color: '#ef4444' }));
+        this.scene.add(bm); (this.beacons ||= []).push(bm);
+      }
+      this._cityGeo = this._neonGeo = this._beaconGeo = null;
     }
     // Rooftop sky-rings hopping between the tallest towers for the jet.
     for (let k = 0; k < 4; k++) {

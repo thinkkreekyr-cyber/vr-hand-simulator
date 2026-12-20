@@ -322,6 +322,7 @@ export class VehiclePhysics {
     this.isFlipped = false;
     this.wallHitTimer = 0;
     this._airborneActive = false;
+    this._noJumpT = 1.0;
     this.lastImpactEvent = null;
 
     for (const w of this.wheels) {
@@ -353,6 +354,15 @@ export class VehiclePhysics {
     this.angularVelocity.set(0, 0, 0);
     for (const w of this.wheels) w.omega = 0;
     this.isFlipped = false;
+    // Wedged against a wall at an angle: let the walls push the upright car back out into free space.
+    for (let i = 0; i < 4; i++) {
+      try { this.facility.resolveLoopSolidContainment(this.position, this.velocity, this.angularVelocity, this.quaternion); } catch (e) { /* ignore */ }
+      try { this._resolveRigidBarriers?.(); } catch (e) { /* ignore */ }
+    }
+    this.velocity.set(0, 0, 0);
+    this._airborneActive = false;
+    this._noJumpT = 1.0;
+    this.lastImpactEvent = null;
   }
 
   setDriveMode(mode) {
@@ -567,6 +577,7 @@ export class VehiclePhysics {
       }
     }
     this.airborneCount = 4 - groundedCount;
+    if (this._noJumpT > 0) this._noJumpT -= dt;
     this.onLoop = loopCount > 0;
     if (groundedCount > 0) {
       this.currentMuSurface = muSurfSum / groundedCount;
@@ -585,14 +596,20 @@ export class VehiclePhysics {
         this._jumpStartY = this.facility.sampleSurface(this.position.x, this.position.z).height;
         this._jumpPeakRelH = 0;
         this._jumpAirtime = 0;
+        this._jumpLaunchSpd = Math.hypot(this.velocity.x, this.velocity.z);
+        this._jumpMaxSpd = this._jumpLaunchSpd;
       }
       this._jumpAirtime += dt;
+      this._jumpMaxSpd = Math.max(this._jumpMaxSpd || 0, Math.hypot(this.velocity.x, this.velocity.z));
       const groundHere = this.facility.sampleSurface(this.position.x, this.position.z).height;
       this._jumpPeakRelH = Math.max(this._jumpPeakRelH, this.position.y - Math.min(this._jumpStartY, groundHere));
     } else if (this._airborneActive && groundedCount >= 2) {
       if (this._jumpAirtime >= 0.45) {
         const distM = Math.hypot(this.position.x - this._jumpStartPos.x, this.position.z - this._jumpStartPos.z);
-        if (distM >= 8.0) {
+        // A real jump: launched with speed, and the distance matches what that speed could cover
+        // (wall-wedge pops and teleports/resets no longer count as MEGA JUMPS).
+        const plausible = (this._jumpLaunchSpd || 0) > 6 && distM <= (this._jumpMaxSpd || 0) * this._jumpAirtime * 1.25 + 3 && !(this._noJumpT > 0);
+        if (distM >= 8.0 && plausible) {
           this._jumpSeq += 1;
           this.lastJumpPopup = {
             id: this._jumpSeq,
