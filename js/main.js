@@ -738,6 +738,8 @@ function handleGlobalAction(action, payload) {
       const on = envManager.driving.toggleBoatMode();
       showWorldToast(on ? 'BOAT MODE · G for land wheels' : 'CAR MODE', '#38bdf8');
     }
+  } else if (action === 'toggleSettings') {
+    if (window.__sheet) window.__sheet.isOpen('settings') ? window.__sheet.close() : window.__sheet.open('settings');
   } else if (action === 'cycleCamera') {
     if (envManager.activeEnvId === 'driving') btnDriveCam.click();
   } else if (action === 'cycleVehicleModel') {
@@ -1074,7 +1076,7 @@ function updateContextControlPill() {
       ctxPillKeys.textContent = 'W/S throttle · A/D steer · G land wheels · Fire water cannons · V next form';
     } else {
       ctxPillMode.textContent = 'CAR';
-      ctxPillKeys.textContent = 'WASD drive · Space drift · [ ] gears · Q/E blasters · H repair · M model · V transform (boat in cycle)';
+      ctxPillKeys.textContent = 'WASD drive · Space drift · [ ] gears · Q/E blasters · H repair · K model · M settings · V transform';
     }
   } else if (envId === 'workbench') {
     ctxPillMode.textContent = 'SANDBOX';

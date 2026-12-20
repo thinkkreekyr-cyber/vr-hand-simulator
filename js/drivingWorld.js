@@ -309,7 +309,7 @@ export class DrivingWorld {
         this.boatBlend = b0; this.boatWheelBlend = wb0;
         this._updateBoat(0);
         this._boatProbe = false;
-        this.swarm.start(src, dst, next ? '#38bdf8' : '#a3e635', holo);
+        this.swarm.start(src, dst, next ? '#ef4444' : '#a3e635', holo);
       } catch (e) { this._boatProbe = false; console.warn('boat swarm skipped', e); }
     }
     if (this._tfx) { const c = next ? '#38bdf8' : '#a3e635'; this._tfx.ring.material.color.set(c); this._tfx.shock.material.color.set(c); }
@@ -346,6 +346,7 @@ export class DrivingWorld {
       this.carRig.add(this.boatKit.group);
       this.scene.add(this.boatKit.spray);
       if (this.boatKit.jets) this.scene.add(this.boatKit.jets);
+      if (this.boatKit.parts) this._registerBreakables(this.boatKit.parts, this.boatKit.group, 'boat', 'car');
       this.boatBlend = 0;
       this.boatMode = false;
     }
@@ -373,6 +374,8 @@ export class DrivingWorld {
     const eW = sm(k / 0.45), eH = sm((k - 0.25) / 0.55), eM = sm((k - 0.7) / 0.3);
     const bk = this.boatKit;
     bk.group.visible = eH > 0.005;
+    // The car's body folds away into the fire boat (deck house replaces the cabin), so it reads as its own vehicle.
+    this.carBodyPivot.visible = !(this.form === 'car' && eH > 0.6);
     this._boatWater = (this._boatWater ?? 0) + ((onWater ? 1 : 0) - (this._boatWater ?? 0)) * Math.min(1, dt * 3);
     const bob = Math.sin(performance.now() * 0.003) * 0.04 * this._boatWater;
     bk.group.position.y = -1.0 * (1 - eH) + 0.26 - 0.2 * this._boatWater + bob;
@@ -467,18 +470,27 @@ export class DrivingWorld {
     this.kits = buildModelKits(THREE, sculptBox, { paint: this.bodyPaintMat, trim: this.trimMat, chrome: this.chromeMat, glass: this.glassMat });
     this.carBodyPivot.add(this.kits.truck, this.kits.hyper, this.kits.semi);
     this.kits.truck.visible = this.kits.hyper.visible = this.kits.semi.visible = false;
+    this._registerBreakables([...this.kits.truck.children], this.kits.truck, 'kitTruck', 'car');
+    this._registerBreakables([...this.kits.hyper.children], this.kits.hyper, 'kitHyper', 'car');
+    this._registerBreakables([...this.kits.semi.children], this.kits.semi, 'kitSemi', 'car');
     for (const side of ['left', 'right']) {
       this.jetWingPivots[side].add(this.kits.delta[side], this.kits.airliner[side]);
       this.kits.delta[side].visible = this.kits.airliner[side].visible = false;
     }
     this.jetGroup.add(this.kits.airliner.body);
     this.kits.airliner.body.visible = false;
+    for (const side of ['left', 'right']) {
+      this._registerBreakables([...this.kits.delta[side].children], this.kits.delta[side], `kitDelta${side}`, 'jet');
+      this._registerBreakables([...this.kits.airliner[side].children], this.kits.airliner[side], `kitAir${side}`, 'jet');
+    }
+    this._registerBreakables([...this.kits.airliner.body.children], this.kits.airliner.body, 'kitAirBody', 'jet');
   }
 
   /** Switch body style for the ground form: 'gt' | 'truck' | 'supercar'. */
-  setCarModel(id) {
+  setCarModel(id, animate = true) {
     const m = CAR_MODELS[id];
     if (!m) return null;
+    if (animate && this.form === 'car' && this.carModel && this.carModel !== id) return this._swarmAround(() => this.setCarModel(id, false), '#f97316');
     this.carModel = id;
     this.partsSystem.resetAllAttached();
     // Put every part back to its original shape first (a previous loft body may have replaced it).
@@ -517,9 +529,10 @@ export class DrivingWorld {
   }
 
   /** Switch airframe for the jet form: 'fighter' | 'delta' | 'airliner'. */
-  setJetModel(id) {
+  setJetModel(id, animate = true) {
     const m = JET_MODELS[id];
     if (!m) return null;
+    if (animate && this.form === 'jet' && this.jetModel && this.jetModel !== id) return this._swarmAround(() => this.setJetModel(id, false), '#38bdf8');
     this.jetModel = id;
     for (const [side, sign] of [['left', -1], ['right', 1]]) {
       const w = this.jetWingAssemblies?.[side];
@@ -1408,8 +1421,56 @@ export class DrivingWorld {
    *   - Articulated Shoulder Pauldrons, Upper Arms, Forearm Plates (Left/Right Planes) & 5-Finger Articulated Mecha Hands!
    */
   /** A small tyre + rim used on the mecha's shoulders and ankles. Axis along Y (rotate to place). */
-  _mechaWheel(r, w) {
+  /** Same breakage rules for every model and form: each listed piece can be knocked off and recalled with H. */
+  _registerBreakables(list, parent, prefix, form) {
+    list.forEach((m, k) => {
+      const p = m.position;
+      const plane = p.z < -1.2 ? 'front' : p.z > 1.2 ? 'rear' : p.y > 0.9 ? 'top' : p.x < -0.5 ? 'left' : p.x > 0.5 ? 'right' : 'top';
+      this.partsSystem.registerPart(`${prefix}${k}`, m, m.parent || parent, { plane, form, thresholdDv: 8, gate: parent });
+    });
+  }
+
+  /** Plays the plate-swarm transformation around any change of look (model swaps included). */
+  _swarmAround(change, color = '#a3e635') {
+    this.swarm ||= new TransformSwarm(this.scene);
+    const keep = [this.camera, this.cockpitOnlyGroup].filter(Boolean);
+    let src = [];
+    try { this.swarm._restore(); src = this.swarm.sample(this.carRig, keep); } catch (e) { src = []; }
+    const out = change();
+    try {
+      this._syncVisualsFromPhysics();
+      const dst = this.swarm.sample(this.carRig, keep), holo = this.swarm.sample(this.carRig, keep, 700);
+      if (src.length && dst.length) this.swarm.start(src, dst, color, holo);
+    } catch (e) { /* ignore */ }
+    return out;
+  }
+
+  /** Hydraulic ram: chrome rod sliding out of a dark cylinder, length L along Y. */
+  _mechaPiston(L) {
     const g = new THREE.Group();
+    this._pistonBodyMat ||= new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.5, metalness: 0.6 });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, L * 0.55, 10), this._pistonBodyMat);
+    body.position.y = L * 0.22;
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, L * 0.6, 8), this.chromeMat);
+    rod.position.y = -L * 0.2;
+    g.add(body, rod);
+    return g;
+  }
+
+  _mechaWheel(r, w, joint = false) {
+    const g = new THREE.Group();
+    if (joint) {
+      // Joint wheel: thick tyre, deep dish rim, centre hub cap and lug nuts.
+      this._mechaHubMat ||= new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.35, metalness: 0.9 });
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.28, r * 0.32, w * 1.25, 14), this._mechaHubMat);
+      g.add(hub);
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2;
+        const lug = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.05, r * 0.05, w * 1.35, 6), this._mechaHubMat);
+        lug.position.set(Math.cos(a) * r * 0.2, 0, Math.sin(a) * r * 0.2);
+        g.add(lug);
+      }
+    }
     this._mechaTyreMat ||= new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.9 });
     this._mechaRimMat ||= new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.3, metalness: 0.85 });
     const tyre = new THREE.Mesh(new THREE.TorusGeometry(r * 0.78, r * 0.24, 10, 24), this._mechaTyreMat);
@@ -1462,6 +1523,17 @@ export class DrivingWorld {
     ribs.position.y = 0.05;
     this.mechaTorso.add(spine, collar, ribs);
     this.partsSystem.registerPart('mechaChest', chestArmor, this.mechaTorso, { plane: 'front', form: 'mecha', thresholdDv: 9 });
+    // Raised ridges across the chest plate and twin abdominal rams (servo look).
+    for (let k = 0; k < 4; k++) {
+      const ridge = new THREE.Mesh(new THREE.BoxGeometry(1.5 - k * 0.18, 0.06, 0.08), chrome);
+      ridge.position.set(0, 1.25 - k * 0.2, -0.6);
+      this.mechaTorso.add(ridge);
+    }
+    for (const ax of [-0.36, 0.36]) {
+      const ab = this._mechaPiston(0.62);
+      ab.position.set(ax, 0.1, -0.42);
+      this.mechaTorso.add(ab);
+    }
 
     // Top Plane: Head Sensor Helmet + Glowing Visor
     this.mechaHeadPivot = new THREE.Group();
@@ -1502,6 +1574,7 @@ export class DrivingWorld {
       pivot.add(door, glass, handle);
       this.mechaTorso.add(pivot);
       this.mechaDoorWings.push(pivot);
+      this.partsSystem.registerPart(`mechaDoorWing${dx < 0 ? 'L' : 'R'}`, door, pivot, { plane: 'rear', form: 'mecha' });
     }
 
     // Dorsal Jump-Jet Pack + Emissive Plasma Thruster Cones (Zero Smoke!)
@@ -1533,16 +1606,19 @@ export class DrivingWorld {
       shoulderPivot.position.set(sx * 1.18, 1.32, 0);
       this.mechaTorso.add(shoulderPivot);
 
-      // Destructible Shoulder Pauldron (Left/Right Plane)
-      const pauldron = new THREE.Mesh(sculptBox(0.64, 0.52, 0.88, { key: 'pauldron', radius: 0.6, crown: 0.18, bottomTaper: -0.08 }), paint);
-      pauldron.position.set(sx * 0.14, 0.16, 0);
+      // Shoulder joint IS a wheel: the arm hangs from its hub, tyre and rim face outward on top.
+      const pauldron = this._mechaWheel(0.46, 0.34, true);
+      pauldron.rotation.z = Math.PI / 2;
+      pauldron.position.set(sx * 0.16, 0.02, 0);
       shoulderPivot.add(pauldron);
       this.partsSystem.registerPart(`mechaShoulder${tag}`, pauldron, shoulderPivot, { plane: side, form: 'mecha' });
-      // Car wheel built into the shoulder, tyre facing outward.
-      const sWheel = this._mechaWheel(0.4, 0.26);
-      sWheel.rotation.z = Math.PI / 2;
-      sWheel.position.set(sx * 0.5, 0.18, 0.02);
-      shoulderPivot.add(sWheel);
+      // Servo housing behind the wheel + hydraulic ram down the upper arm.
+      const servo = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.34, 14), trim);
+      servo.rotation.z = Math.PI / 2; servo.position.set(sx * -0.06, 0.02, 0);
+      shoulderPivot.add(servo);
+      const ram = this._mechaPiston(0.62);
+      ram.position.set(sx * 0.12, -0.42, 0.22);
+      shoulderPivot.add(ram);
 
       const upperArm = new THREE.Mesh(sculptBox(0.36, 0.95, 0.38, { key: 'upperArm', radius: 0.8, bottomTaper: 0.15 }), trim);
       upperArm.position.set(sx * 0.12, -0.48, 0);
@@ -1563,6 +1639,14 @@ export class DrivingWorld {
       armPlate.position.set(sx * 0.22, -0.44, 0);
       elbowPivot.add(armPlate);
       this.partsSystem.registerPart(`mechaArmPlate${tag}`, armPlate, elbowPivot, { plane: side, form: 'mecha' });
+      const elbowServo = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.42, 14), trim);
+      elbowServo.rotation.z = Math.PI / 2;
+      elbowPivot.add(elbowServo);
+      for (let k = 0; k < 3; k++) {
+        const rib = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.4), chrome);
+        rib.position.set(sx * 0.3, -0.2 - k * 0.2, 0);
+        elbowPivot.add(rib);
+      }
 
       // Articulated 5-Finger Mecha Hand (Palm + Thumb + 4 articulated fingers!)
       const handGroup = new THREE.Group();
@@ -1620,6 +1704,19 @@ export class DrivingWorld {
       kneePivot.add(kneeCap, shin, calfFlame, shinStrut);
       this.partsSystem.registerPart(`mechaKnee${legTag}`, kneeCap, kneePivot, { plane: 'front', form: 'mecha' });
       this.partsSystem.registerPart(`mechaShin${legTag}`, shin, kneePivot, { plane: legSide, form: 'mecha' });
+      // Knee servo, hip servo disc and armour ridges down the shin.
+      const kneeServo = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.6, 16), trim);
+      kneeServo.rotation.z = Math.PI / 2; kneePivot.add(kneeServo);
+      const hipServo = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.2, 16), trim);
+      hipServo.rotation.z = Math.PI / 2; hipServo.position.set(sx * 0.3, 0, 0); hipPivot.add(hipServo);
+      for (let k = 0; k < 4; k++) {
+        const rib = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.05, 0.06), chrome);
+        rib.position.set(0, -0.25 - k * (this.mecha.shinLen / 5), -0.29);
+        kneePivot.add(rib);
+      }
+      const shinRam = this._mechaPiston(this.mecha.shinLen * 0.7);
+      shinRam.position.set(sx * 0.27, -this.mecha.shinLen * 0.45, 0.12);
+      kneePivot.add(shinRam);
 
       const anklePivot = new THREE.Group();
       anklePivot.position.set(0, -this.mecha.shinLen, 0);
@@ -1628,11 +1725,12 @@ export class DrivingWorld {
       const footSole = new THREE.Mesh(sculptBox(0.58, 0.22, 1.05, { key: 'footSole', radius: 0.75, noseDrop: 0.45, taperFront: 0.25, crown: 0.15 }), trim);
       footSole.position.set(0, 0.11, -0.16);
       anklePivot.add(footSole);
-      // Smaller wheel on the outside of each ankle.
-      const aWheel = this._mechaWheel(0.26, 0.16);
+      // Ankle joint IS a wheel: the foot extends from its hub, rim on the outside.
+      const aWheel = this._mechaWheel(0.32, 0.3, true);
       aWheel.rotation.z = Math.PI / 2;
-      aWheel.position.set(sx * 0.34, 0.24, 0.05);
+      aWheel.position.set(0, 0.02, 0);
       anklePivot.add(aWheel);
+      this.partsSystem.registerPart(`mechaAnkleWheel${sx < 0 ? "L" : "R"}`, aWheel, anklePivot, { plane: 'bottom', form: 'mecha' });
 
       this.mechaLegs[side] = { hipPivot, kneePivot, anklePivot };
     }
@@ -1693,12 +1791,11 @@ export class DrivingWorld {
     });
     this.canvas.addEventListener('pointerdown', (e) => {
       if (!this.active) return;
-      // Right Click -> Mecha Forearm-Folding Sword 3-Hit Combo Slash!
-      if (e.button === 2) {
-        if (this.form === 'mecha') {
-          this.weapons.triggerSwordSlash('mecha');
-        }
-        return;
+      // Right button: drag = orbit the camera around the vehicle; a plain click = mecha sword slash.
+      // Touch: one finger dragged on the 3D view in chase view also orbits.
+      if (e.button === 2 || e.pointerType === 'touch') {
+        this._orbitDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, right: e.button === 2 };
+        if (e.button === 2) return;
       }
       if (e.button !== 0) return;
 
@@ -1723,8 +1820,25 @@ export class DrivingWorld {
       // Left Click -> Auto-deploy & Fire Tri-Form Laser Blasters!
       this._mouseFiring = true;
     });
+    window.addEventListener('pointermove', (e) => {
+      const o = this._orbitDrag;
+      if (!o || o.id !== e.pointerId) return;
+      const dx = e.clientX - o.x, dy = e.clientY - o.y;
+      o.x = e.clientX; o.y = e.clientY; o.moved += Math.abs(dx) + Math.abs(dy);
+      if (o.moved > 6) {
+        if (!o.right) this._mouseFiring = false; // a touch drag is a camera move, not a shot
+        this._orbitYaw = (this._orbitYaw || 0) - dx * 0.0065;
+        this._orbitPitch = THREE.MathUtils.clamp((this._orbitPitch || 0) + dy * 0.005, -0.35, 1.1);
+        this._orbitIdle = 0;
+      }
+    });
     window.addEventListener('pointerup', (e) => {
       if (e.button === 0) this._mouseFiring = false;
+      const o = this._orbitDrag;
+      if (o && o.id === e.pointerId) {
+        if (o.right && o.moved <= 6 && this.form === 'mecha') this.weapons.triggerSwordSlash('mecha');
+        this._orbitDrag = null;
+      }
     });
     window.addEventListener('blur', () => { this._mouseFiring = false; });
   }
@@ -2337,11 +2451,20 @@ export class DrivingWorld {
       const lookAhead = this.form === 'jet' ? 6.5 : this.form === 'mecha' ? 2.5 : 3.4;
       const lookUp = this.form === 'mecha' ? 1.25 : 0.55;
 
-      const lookFwd = fwd.clone().applyAxisAngle(targetUp, this._lookYawSmooth * 0.65);
+      // Free orbit (right-drag / touch-drag): eases back behind the vehicle 2.5 s after you let go.
+      this._orbitIdle = (this._orbitIdle || 0) + clampedDt;
+      if (!this._orbitDrag && this._orbitIdle > 2.5) {
+        const k = 1 - Math.exp(-3 * clampedDt);
+        this._orbitYaw = (this._orbitYaw || 0) * (1 - k);
+        this._orbitPitch = (this._orbitPitch || 0) * (1 - k);
+      }
+      const oYaw = this._orbitYaw || 0, oPitch = this._orbitPitch || 0;
+      const lookFwd = fwd.clone().applyAxisAngle(targetUp, this._lookYawSmooth * 0.65 + oYaw);
+      const orbitDist = Math.cos(oPitch);
       const desiredPos = this.physics.position
         .clone()
-        .addScaledVector(lookFwd, camBack)
-        .addScaledVector(targetUp, camUp + this._lookPitchSmooth * 1.4);
+        .addScaledVector(lookFwd, camBack * orbitDist)
+        .addScaledVector(targetUp, camUp + this._lookPitchSmooth * 1.4 + Math.sin(oPitch) * -camBack);
       const desiredLook = this.physics.position
         .clone()
         .addScaledVector(lookFwd, lookAhead)

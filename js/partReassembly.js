@@ -44,8 +44,10 @@ export class DetachablePartsSystem {
     form = 'all',
     thresholdDv = 7.5,
     onDetachChange = null,
+    gate = null,
   } = {}) {
     this.parts.push({
+      gate,
       id,
       mesh,
       socketParent,
@@ -151,6 +153,8 @@ export class DetachablePartsSystem {
 
     const eligible = this.parts.filter((p) => {
       if (p.state !== 'attached') return false;
+      // Pieces of a kit that isn't in use (other car models, the boat when you're a car) stay put.
+      if (p.gate && !p.gate.visible) return false;
       if (forceAll) return true;
       if (p.form !== 'all' && p.form !== activeForm) return false;
       return effDv >= p.thresholdDv * 0.65;

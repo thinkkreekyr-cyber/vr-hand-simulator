@@ -285,11 +285,11 @@ export class TerrainWorld {
       avoid.push({ x: cs.x, z: cs.z, r: 240 });
       blocked.push({ minX: cs.x - 240, maxX: cs.x + 240, minZ: cs.z - 240, maxZ: cs.z + 240 });
     }
-    const ls = findSpot(250, avoid);
+    const ls = findSpot(360, avoid);
     if (ls) {
-      this.lake = { x: ls.x, z: ls.z, rx: 230, rz: 170, depth: 7, shore: 40 };
-      avoid.push({ x: ls.x, z: ls.z, r: 250 });
-      blocked.push({ minX: ls.x - 250, maxX: ls.x + 250, minZ: ls.z - 250, maxZ: ls.z + 250 });
+      this.lake = { x: ls.x, z: ls.z, rx: 320, rz: 240, depth: 10, shore: 45 };
+      avoid.push({ x: ls.x, z: ls.z, r: 360 });
+      blocked.push({ minX: ls.x - 360, maxX: ls.x + 360, minZ: ls.z - 360, maxZ: ls.z + 360 });
     }
     const cos = findSpot(245, avoid);
     if (cos) {
