@@ -2,167 +2,136 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Wireless Phone Controller — VR Sim &amp; Hero Arena</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0b1020" />
+  <link rel="manifest" href="./controller.webmanifest" />
+  <title>Sim Pad — Phone Controller</title>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
   <style>
-    :root {
-      color-scheme: dark;
-      --bg: #070b14;
-      --panel: rgba(17, 24, 39, 0.9);
-      --line: rgba(148, 163, 184, 0.16);
-      --text: #e6edf6;
-      --muted: #8b9bb2;
-      --cyan: #38bdf8;
-      --green: #22c55e;
-      --red: #ef4444;
-      --amber: #f59e0b;
-      --violet: #8b5cf6;
-    }
-    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: none; -webkit-tap-highlight-color: transparent; }
-    html, body { height: 100%; }
-    body {
-      margin: 0;
-      background: radial-gradient(120% 80% at 50% 0%, #111a2e, var(--bg) 70%);
-      color: var(--text);
-      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      display: flex; flex-direction: column; gap: 8px;
-      padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
-      overflow: hidden;
-    }
-    /* ---- Pairing strip ---- */
-    .top-strip { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
-    .room-box { display: flex; align-items: center; gap: 6px; }
-    .room-box strong { font-size: 10px; letter-spacing: 0.12em; color: var(--muted); padding-left: 4px; }
-    .room-input { width: 74px; height: 34px; background: #050912; color: var(--cyan); border: 1px solid var(--line); border-radius: 8px; font: 800 17px "SF Mono", Menlo, monospace; text-align: center; letter-spacing: 3px; touch-action: auto; user-select: text; }
-    .pill-btn { height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06); color: var(--text); font-weight: 600; font-size: 13px; cursor: pointer; white-space: nowrap; }
-    .pill-btn.primary { background: var(--cyan); border-color: var(--cyan); color: #04121f; }
-    .pill-btn.active { background: rgba(34, 197, 94, 0.2); border-color: rgba(34, 197, 94, 0.6); color: #86efac; }
-    .status-badge { margin-left: auto; font: 700 11px "SF Mono", Menlo, monospace; padding: 6px 10px; border-radius: 8px; background: rgba(148, 163, 184, 0.12); color: var(--muted); }
-    .status-badge::before { content: '●'; margin-right: 6px; color: #64748b; }
-    .status-badge.online { background: rgba(34, 197, 94, 0.15); color: #86efac; }
-    .status-badge.online::before { color: var(--green); }
+    :root { --cyan:#38bdf8; --muted:#94a3b8; --line:rgba(255,255,255,0.14); }
+    * { box-sizing:border-box; -webkit-user-select:none; user-select:none; touch-action:none; -webkit-tap-highlight-color:transparent; }
+    html, body { margin:0; height:100%; overflow:hidden; background:radial-gradient(120% 120% at 50% 0%, #1b2a4a 0%, #0b1020 55%, #05070d 100%); color:#f1f5f9; font-family:Inter, -apple-system, system-ui, sans-serif; }
+    body { position:fixed; inset:0; }
+    /* faint arena floor so the pad feels like a game, not a form */
+    body::before { content:''; position:absolute; inset:0; background-image:linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px); background-size:44px 44px; pointer-events:none; }
 
-    /* ---- Pad: landscape = stick | actions | pedals ---- */
-    .pad-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr); gap: 8px; }
-    .zone-card { min-width: 0; min-height: 0; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); padding: 10px; display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; }
-    .stick-base { position: relative; width: min(170px, 38vh, 100%); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, rgba(56, 189, 248, 0.08), rgba(2, 6, 23, 0.9) 70%); border: 2px solid rgba(56, 189, 248, 0.25); }
-    .stick-knob { position: absolute; left: 50%; top: 50%; width: 38%; aspect-ratio: 1; margin: -19% 0 0 -19%; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #7dd3fc, #0284c7); box-shadow: 0 6px 18px rgba(2, 132, 199, 0.5); }
-    .steer-row { display: flex; align-items: center; gap: 10px; }
-    .wheel-svg { width: 54px; height: 54px; transition: transform 0.05s linear; }
-    .steer-meta { font: 600 11px "SF Mono", Menlo, monospace; color: var(--muted); line-height: 1.6; }
-    .steer-meta b { color: var(--text); }
-    .steer-meta #lbl-gyro { color: var(--cyan); }
+    /* ---- top bar ---- */
+    .top { position:absolute; top:max(8px, env(safe-area-inset-top)); left:max(10px, env(safe-area-inset-left)); right:max(10px, env(safe-area-inset-right)); display:flex; align-items:center; gap:8px; z-index:5; }
+    .chip { height:34px; min-width:34px; padding:0 11px; border-radius:10px; border:1px solid var(--line); background:rgba(15,23,42,0.7); color:#e2e8f0; font:700 12px Inter, system-ui, sans-serif; display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+    .chip.active { background:rgba(34,197,94,0.22); border-color:rgba(34,197,94,0.6); color:#86efac; }
+    .room { display:flex; align-items:center; gap:6px; padding:3px 3px 3px 10px; border-radius:12px; background:rgba(15,23,42,0.7); border:1px solid var(--line); }
+    .room b { font-size:10px; letter-spacing:.14em; color:var(--muted); }
+    #room-input { width:64px; height:28px; border-radius:8px; border:1px solid var(--line); background:#05080f; color:var(--cyan); font:800 16px ui-monospace, Menlo, monospace; text-align:center; letter-spacing:3px; touch-action:auto; -webkit-user-select:text; user-select:text; }
+    #btn-connect { height:28px; padding:0 12px; border-radius:8px; border:0; background:var(--cyan); color:#04121f; font:800 12px Inter, system-ui, sans-serif; }
+    #conn-status { margin-left:auto; font:700 11px ui-monospace, Menlo, monospace; color:var(--muted); padding:7px 10px; border-radius:10px; background:rgba(15,23,42,0.7); border:1px solid var(--line); white-space:nowrap; }
+    #conn-status::before { content:'●'; margin-right:6px; color:#64748b; }
+    #conn-status.online { color:#86efac; }
+    #conn-status.online::before { color:#22c55e; }
+    body.linked .room { display:none; }
 
-    .action-grid { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-    .act-btn { position: relative; min-height: 40px; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.05); color: var(--text); font: 700 12.5px "Inter", -apple-system, sans-serif; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; line-height: 1.15; }
-    .act-btn small { font: 600 10px "SF Mono", Menlo, monospace; color: var(--muted); }
-    .act-btn.form { background: rgba(139, 92, 246, 0.18); border-color: rgba(139, 92, 246, 0.45); }
-    .act-btn.fire { background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.45); }
-    .act-btn.weapon { background: rgba(56, 189, 248, 0.12); border-color: rgba(56, 189, 248, 0.35); }
-    .act-btn.hero { background: rgba(34, 197, 94, 0.13); border-color: rgba(34, 197, 94, 0.4); }
-    .act-btn:active, .act-btn.held { transform: scale(0.96); filter: brightness(1.35); }
-    .group-label { width: 100%; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin: 2px 0 -4px; }
+    /* ---- quick actions (top right, under the bar) ---- */
+    .quick { position:absolute; top:calc(max(8px, env(safe-area-inset-top)) + 44px); right:max(10px, env(safe-area-inset-right)); display:grid; grid-template-columns:repeat(4, auto); gap:6px; z-index:4; }
+    .quick .chip { height:32px; font-size:11px; padding:0 9px; }
+    .quick .chip small { color:var(--muted); font:600 9px ui-monospace, Menlo, monospace; }
 
-    .sub-btns { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-    .sub-btns .act-btn { min-height: 38px; font-size: 11.5px; }
-    .pedals-row { width: 100%; flex: 1; min-height: 120px; display: grid; grid-template-columns: 1fr 1.25fr; gap: 8px; }
-    .pedal { border-radius: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font: 800 18px "Inter", -apple-system, sans-serif; letter-spacing: 0.06em; cursor: pointer; transition: transform 0.06s, filter 0.06s; }
-    .pedal span { font: 600 10px "SF Mono", Menlo, monospace; letter-spacing: 0.1em; opacity: 0.75; }
-    .pedal.brake { background: linear-gradient(180deg, rgba(239, 68, 68, 0.35), rgba(127, 29, 29, 0.55)); border: 1px solid rgba(239, 68, 68, 0.6); }
-    .pedal.gas { background: linear-gradient(180deg, rgba(34, 197, 94, 0.35), rgba(20, 83, 45, 0.6)); border: 1px solid rgba(34, 197, 94, 0.6); }
-    .pedal.held { transform: scale(0.97); filter: brightness(1.4); }
+    /* ---- left: floating move stick (Brawl-style) ---- */
+    #move-zone { position:absolute; left:0; top:0; bottom:0; width:48%; z-index:2; }
+    #stick-base { position:absolute; width:150px; height:150px; margin:-75px 0 0 -75px; border-radius:50%; background:radial-gradient(circle, rgba(56,189,248,0.14) 0%, rgba(15,23,42,0.55) 62%); border:3px solid rgba(255,255,255,0.18); box-shadow:inset 0 0 30px rgba(0,0,0,0.5); transition:opacity .15s; opacity:.55; left:calc(max(18px, env(safe-area-inset-left)) + 105px); top:calc(100% - 120px); }
+    #stick-base.live { opacity:1; transition:none; }
+    #stick-knob { position:absolute; left:50%; top:50%; width:66px; height:66px; margin:-33px 0 0 -33px; border-radius:50%; background:radial-gradient(circle at 35% 30%, #e0f2fe, #38bdf8 45%, #0369a1); border:3px solid #f0f9ff; box-shadow:0 6px 14px rgba(0,0,0,0.5), 0 0 22px rgba(56,189,248,0.5); }
+    .stick-hint { position:absolute; left:calc(max(18px, env(safe-area-inset-left)) + 40px); bottom:max(14px, env(safe-area-inset-bottom)); font:600 10px Inter, system-ui; color:rgba(226,232,240,0.45); letter-spacing:.08em; }
+    .steer-read { position:absolute; left:calc(max(18px, env(safe-area-inset-left)) + 6px); top:calc(max(8px, env(safe-area-inset-top)) + 48px); display:flex; align-items:center; gap:8px; z-index:3; font:700 11px ui-monospace, Menlo, monospace; color:var(--muted); }
+    .wheel-svg { width:34px; height:34px; }
+    .steer-read b { color:#f8fafc; }
 
-    /* ---- Portrait phones: stick + pedals side by side, actions underneath ---- */
-    @media (orientation: portrait) {
-      .pad-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-      .pad-grid > .zone-card:nth-child(1) { grid-column: 1; grid-row: 1; }
-      .pad-grid > .zone-card:nth-child(3) { grid-column: 2; grid-row: 1; }
-      .pad-grid > .center-card { grid-column: 1 / span 2; grid-row: 2; justify-content: flex-start; overflow-y: auto; touch-action: pan-y; }
-      .pedals-row { min-height: 150px; grid-template-columns: 1fr 1fr; }
-      .stick-base { width: min(150px, 100%); }
-      .sub-btns { grid-template-columns: 1fr 1fr 1fr; }
-      .sub-btns .act-btn { font-size: 10.5px; padding: 4px; }
-      .action-grid .act-btn { min-height: 46px; }
-      .rotate-tip { display: block; }
-    }
-    .rotate-tip { display: none; font-size: 11px; color: var(--muted); text-align: center; }
+    /* ---- right: Brawl-style action cluster ---- */
+    .cluster { position:absolute; right:max(16px, env(safe-area-inset-right)); bottom:max(14px, env(safe-area-inset-bottom)); width:260px; height:240px; z-index:3; }
+    .act { position:absolute; border-radius:50%; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#fff; font:900 12px Inter, system-ui, sans-serif; letter-spacing:.04em; text-shadow:0 2px 0 rgba(0,0,0,0.35); border:4px solid rgba(255,255,255,0.85); box-shadow:0 6px 0 rgba(0,0,0,0.35), inset 0 -6px 0 rgba(0,0,0,0.2); transition:transform .06s, filter .06s; }
+    .act .ico { font-size:26px; line-height:1; }
+    .act small { font:700 9px ui-monospace, Menlo, monospace; opacity:.85; margin-top:2px; }
+    .act.held, .act:active { transform:translateY(4px) scale(0.95); box-shadow:0 2px 0 rgba(0,0,0,0.35), inset 0 -3px 0 rgba(0,0,0,0.2); filter:brightness(1.2); }
+    #btn-fire-hold { width:118px; height:118px; right:0; bottom:0; background:radial-gradient(circle at 40% 30%, #fb7185, #e11d48 60%, #9f1239); }
+    #btn-fire-hold .ico { font-size:38px; }
+    #btn-super { width:92px; height:92px; right:122px; bottom:88px; background:radial-gradient(circle at 40% 30%, #fde68a, #f59e0b 60%, #b45309); color:#1f1300; text-shadow:none; }
+    #btn-super::after { content:''; position:absolute; inset:-9px; border-radius:50%; border:3px solid rgba(250,204,21,0.9); animation:pulse 1.4s ease-in-out infinite; }
+    @keyframes pulse { 0%,100% { transform:scale(1); opacity:.9; } 50% { transform:scale(1.08); opacity:.35; } }
+    #btn-boost-hold { width:66px; height:66px; right:138px; bottom:4px; background:radial-gradient(circle at 40% 30%, #86efac, #16a34a 60%, #14532d); }
+    #btn-jump-hold { width:66px; height:66px; right:26px; bottom:132px; background:radial-gradient(circle at 40% 30%, #d8b4fe, #9333ea 60%, #581c87); }
+
+    /* ---- overlays ---- */
+    #start-overlay, #rotate { position:fixed; inset:0; z-index:50; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; text-align:center; padding:24px; background:radial-gradient(120% 120% at 50% 0%, #1e3a8a 0%, #0b1020 60%); }
+    #start-overlay h1 { margin:0; font:900 34px Inter, system-ui; letter-spacing:.02em; text-shadow:0 4px 0 rgba(0,0,0,0.35); }
+    #start-overlay p, #rotate p { margin:0; color:#cbd5e1; font-size:13px; max-width:360px; line-height:1.5; }
+    #btn-start { height:58px; padding:0 40px; border-radius:16px; border:4px solid #fff; background:linear-gradient(#fde047, #f59e0b); color:#1f1300; font:900 20px Inter, system-ui; box-shadow:0 6px 0 rgba(0,0,0,0.35); }
+    #start-overlay.hidden, #settings.hidden { display:none; }
+    #rotate { display:none; z-index:60; }
+    #rotate .phone { width:46px; height:80px; border:4px solid #fff; border-radius:10px; animation:turn 1.6s ease-in-out infinite; }
+    @keyframes turn { 0%,30% { transform:rotate(0deg); } 60%,100% { transform:rotate(-90deg); } }
+    @media (orientation: portrait) { #rotate { display:flex; } }
+    #settings { position:fixed; top:calc(max(8px, env(safe-area-inset-top)) + 46px); left:max(10px, env(safe-area-inset-left)); z-index:20; width:260px; padding:12px; border-radius:14px; background:rgba(10,15,26,0.96); border:1px solid var(--line); display:flex; flex-direction:column; gap:10px; font-size:12px; color:#cbd5e1; touch-action:auto; }
+    #settings label, #settings .row { display:flex; flex-direction:column; gap:4px; }
+    #settings .row { flex-direction:row; justify-content:space-between; align-items:center; }
+    #settings input { touch-action:auto; }
   </style>
 </head>
 <body>
-  <header class="top-strip">
-    <div class="room-box">
-      <strong>ROOM</strong>
-      <input id="room-input" class="room-input" maxlength="4" placeholder="0000" inputmode="numeric" />
-      <button id="btn-connect" class="pill-btn primary">Pair</button>
-    </div>
-    <div class="room-box">
-      <button id="btn-gyro" class="pill-btn">Tilt steer</button>
-      <button id="btn-zero" class="pill-btn">Center</button>
-      <button id="btn-fs" class="pill-btn" title="Fullscreen">⛶</button>
-    </div>
-    <span id="conn-status" class="status-badge">DISCONNECTED</span>
-  </header>
+  <div class="top">
+    <button id="btn-settings" class="chip" title="Settings">⚙</button>
+    <button id="btn-fs" class="chip" title="Full screen">⛶</button>
+    <div class="room"><b>ROOM</b><input id="room-input" maxlength="4" placeholder="0000" inputmode="numeric" /><button id="btn-connect">Pair</button></div>
+    <button id="btn-gyro" class="chip">Tilt steer</button>
+    <button id="btn-zero" class="chip">Center</button>
+    <span id="conn-status">DISCONNECTED</span>
+  </div>
 
-  <main class="pad-grid">
-    <!-- Steering: stick (or phone tilt) -->
-    <section class="zone-card">
-      <div id="stick-base" class="stick-base">
-        <div id="stick-knob" class="stick-knob"></div>
-      </div>
-      <div class="steer-row">
-        <svg id="wheel-svg" class="wheel-svg" viewBox="-60 -60 120 120">
-          <circle cx="0" cy="0" r="50" fill="none" stroke="#38bdf8" stroke-width="9" />
-          <line x1="-46" y1="0" x2="46" y2="0" stroke="#94a3b8" stroke-width="7" />
-          <line x1="0" y1="0" x2="0" y2="46" stroke="#94a3b8" stroke-width="7" />
-          <circle cx="0" cy="-50" r="5" fill="#fbbf24" />
-        </svg>
-        <div class="steer-meta">
-          <div>STEER <b id="lbl-steer">0°</b></div>
-          <div>INPUT <b id="lbl-gyro">STICK</b></div>
-        </div>
-      </div>
-    </section>
+  <div class="steer-read">
+    <svg id="wheel-svg" class="wheel-svg" viewBox="-60 -60 120 120"><circle r="50" fill="none" stroke="#38bdf8" stroke-width="10"/><line x1="-46" y1="0" x2="46" y2="0" stroke="#94a3b8" stroke-width="8"/><line x1="0" y1="0" x2="0" y2="46" stroke="#94a3b8" stroke-width="8"/><circle cx="0" cy="-50" r="6" fill="#fbbf24"/></svg>
+    <div>STEER <b id="lbl-steer">0°</b> · <b id="lbl-gyro">STICK</b></div>
+  </div>
 
-    <!-- Actions -->
-    <section class="zone-card center-card">
-      <div class="group-label">Vehicle</div>
-      <div class="action-grid">
-        <button class="act-btn form" data-act="cycleForm">Transform<small>V</small></button>
-        <button class="act-btn form" data-act="ultOrReassemble">Repair / Ult<small>H · R</small></button>
-        <button class="act-btn form" data-act="toggleBoat">Boat<small>N</small></button>
-        <button class="act-btn form" data-act="toggleLandingGear">Wheels / gear<small>G</small></button>
-      </div>
-      <div class="group-label">Weapons</div>
-      <div class="action-grid">
-        <button class="act-btn weapon" data-act="toggleBlasterL">◀ Blaster<small>Q</small></button>
-        <button class="act-btn weapon" data-act="toggleBlasterR">Blaster ▶<small>E</small></button>
-        <button class="act-btn weapon" data-act="toggleSwordL">◀ Blade<small>⇧Q</small></button>
-        <button class="act-btn weapon" data-act="toggleSwordR">Blade ▶<small>⇧E</small></button>
-        <button class="act-btn fire" id="btn-fire-hold">Fire<small>hold</small></button>
-        <button class="act-btn fire" data-act="swordOrSkillE">Slash / Skill<small>E</small></button>
-      </div>
-      <div class="group-label">Hero Sim</div>
-      <div class="action-grid">
-        <button class="act-btn hero" data-act="nextHero">Next hero</button>
-        <button class="act-btn hero" data-act="nextAlien">Omnitrix</button>
-      </div>
-    </section>
+  <div class="quick">
+    <button class="chip" data-act="toggleBlasterL">◀ Gun <small>Q</small></button>
+    <button class="chip" data-act="toggleBlasterR">Gun ▶ <small>E</small></button>
+    <button class="chip" data-act="toggleSwordL">◀ Blade</button>
+    <button class="chip" data-act="toggleSwordR">Blade ▶</button>
+    <button class="chip" data-act="ultOrReassemble">Repair <small>H</small></button>
+    <button class="chip" data-act="toggleBoat">Boat <small>N</small></button>
+    <button class="chip" data-act="toggleLandingGear">Wheels <small>G</small></button>
+    <button class="chip" data-act="flipCar">Flip <small>R</small></button>
+    <button class="chip" data-act="swordOrSkillE">Slash</button>
+    <button class="chip" data-act="toggleWeapons">Stow</button>
+    <button class="chip" data-act="nextHero">Hero ▸</button>
+    <button class="chip" data-act="nextAlien">Omnitrix</button>
+  </div>
 
-    <!-- Pedals -->
-    <section class="zone-card">
-      <div class="sub-btns">
-        <button class="act-btn" id="btn-boost-hold">Boost<small>⇧</small></button>
-        <button class="act-btn" id="btn-jump-hold">Jump<small>space</small></button>
-        <button class="act-btn" data-act="flipCar">Flip<small>R</small></button>
-      </div>
-      <div class="pedals-row">
-        <div id="pedal-brake" class="pedal brake">BRAKE<span>REVERSE</span></div>
-        <div id="pedal-gas" class="pedal gas">GAS<span>THRUST</span></div>
-      </div>
-    </section>
-  </main>
-  <p class="rotate-tip">Tip: turn your phone sideways for a wheel-style layout.</p>
+  <div id="move-zone"><div id="stick-base"><div id="stick-knob"></div></div></div>
+  <div class="stick-hint">DRAG ANYWHERE ON THE LEFT · UP = GAS · DOWN = BRAKE</div>
+
+  <div class="cluster">
+    <button id="btn-jump-hold" class="act"><span class="ico">⤒</span><small>JUMP</small></button>
+    <button id="btn-super" class="act" data-act="cycleForm"><span class="ico">✦</span>SUPER<small>TRANSFORM</small></button>
+    <button id="btn-boost-hold" class="act"><span class="ico">»</span><small>BOOST</small></button>
+    <button id="btn-fire-hold" class="act"><span class="ico">✸</span>FIRE</button>
+  </div>
+
+  <div id="rotate"><div class="phone"></div><p>Turn your phone sideways to play.</p></div>
+
+  <div id="start-overlay">
+    <h1>SIM PAD</h1>
+    <p id="start-msg">Left thumb drives, right thumb fights. Tap Play to go full screen.</p>
+    <button id="btn-start">PLAY</button>
+    <p id="ios-tip" style="display:none">On iPhone, Safari can't hide its bars. For true full screen: Share → Add to Home Screen, then open Sim Pad from your home screen.</p>
+  </div>
+
+  <div id="settings" class="hidden">
+    <label>Tilt sensitivity <input id="set-tilt" type="range" min="20" max="90" step="1" /></label>
+    <label>Stick dead zone <input id="set-dead" type="range" min="0" max="30" step="1" /></label>
+    <div class="row"><span>Vibration</span><input id="set-vib" type="checkbox" /></div>
+    <div class="row"><span>Full-strength gas (no half throttle)</span><input id="set-analog" type="checkbox" /></div>
+  </div>
 
   <script>
     const params = new URLSearchParams(window.location.search);
@@ -174,46 +143,31 @@
     const statusEl = document.getElementById('conn-status');
     const stickBase = document.getElementById('stick-base');
     const stickKnob = document.getElementById('stick-knob');
+    const moveZone = document.getElementById('move-zone');
     const wheelSvg = document.getElementById('wheel-svg');
     const lblSteer = document.getElementById('lbl-steer');
     const lblGyro = document.getElementById('lbl-gyro');
 
     roomInput.value = (params.get('room') || '').replace(/\D/g, '').slice(0, 4);
 
+    const padState = { steer: 0, pitch: 0, stickX: 0, stickY: 0, throttle: 0, brake: 0, boost: false, jumpHeld: false, fireHeld: false, gyroActive: false };
+    let rawTiltDeg = 0, rawPitchDeg = 0, zeroTiltOffset = 0, zeroPitchOffset = 0;
+    let userInteracted = false;
+    window.addEventListener('pointerdown', () => { userInteracted = true; }, { once: true });
+    function vibrate(ms = 30) {
+      if (userInteracted && navigator.vibrate && (typeof settings === 'undefined' || settings.vib)) { try { navigator.vibrate(ms); } catch {} }
+    }
+
     let peer = null;
     let conn = null;
     let bc = null;
-    let isConnected = false;
-
-    const padState = {
-      steer: 0,
-      pitch: 0,
-      stickX: 0,
-      stickY: 0,
-      throttle: 0,
-      brake: 0,
-      boost: false,
-      jumpHeld: false,
-      fireHeld: false,
-      gyroActive: false,
-    };
-
-    let rawTiltDeg = 0;
-    let rawPitchDeg = 0;
-    let zeroTiltOffset = 0;
-    let zeroPitchOffset = 0;
-
-    let userInteracted = false;
-    window.addEventListener('pointerdown', () => { userInteracted = true; }, { once: true });
-
-    function vibrate(ms = 30) {
-      if (userInteracted && navigator.vibrate) {
-        try { navigator.vibrate(ms); } catch {}
-      }
-    }
-
+    let isConnected = false;    let wantRoom = null, retryTimer = null;
     function setOnlineBadge(online, label) {
+      const was = isConnected;
       isConnected = online;
+      document.body.classList.toggle('linked', online);
+      // Dropped link: keep retrying quietly until the game answers again.
+      if (was && !online && wantRoom && !retryTimer) retryTimer = setInterval(() => { if (!isConnected) connectToRoom(wantRoom, true); else { clearInterval(retryTimer); retryTimer = null; } }, 3000);
       statusEl.textContent = label;
       statusEl.classList.toggle('online', online);
     }
@@ -227,14 +181,16 @@
       }
     }
 
-    function connectToRoom(code) {
+    function connectToRoom(code, quiet = false) {
       const clean = String(code || '').replace(/\D/g, '').slice(0, 4);
       if (clean.length !== 4) {
         setOnlineBadge(false, 'ENTER 4-DIGIT CODE');
         return;
       }
       roomInput.value = clean;
-      setOnlineBadge(false, `PAIRING ${clean}...`);
+      wantRoom = clean;
+      try { localStorage.setItem('simpad_room', JSON.stringify(clean)); } catch {}
+      if (!quiet) setOnlineBadge(false, `PAIRING ${clean}...`);
 
       if (bc) { try { bc.close(); } catch {} }
       if (typeof BroadcastChannel !== 'undefined') {
@@ -262,18 +218,62 @@
           conn.on('data', (msg) => {
             if (msg?.type === 'haptic') vibrate(msg.durationMs || 45);
           });
-          conn.on('close', () => setOnlineBadge(false, 'DISCONNECTED'));
+          conn.on('close', () => setOnlineBadge(false, 'RECONNECTING...'));
+          conn.on('error', () => setOnlineBadge(false, 'RECONNECTING...'));
         });
       }
     }
 
     btnConnect.addEventListener('click', () => connectToRoom(roomInput.value));
-    btnFs.addEventListener('click', () => {
-      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
-      else document.exitFullscreen?.().catch(() => {});
+    // ---- Settings (remembered on this phone) ----
+    const store = { get(k, d) { try { const v = localStorage.getItem('simpad_' + k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('simpad_' + k, JSON.stringify(v)); } catch {} } };
+    const settings = { tilt: store.get('tilt', 55), dead: store.get('dead', 8), vib: store.get('vib', true), analog: store.get('fullgas', false) };
+    const bindSetting = (id, key, prop = 'value', cast = Number, storeKey = key) => {
+      const el = document.getElementById(id);
+      el[prop] = settings[key];
+      el.addEventListener('input', () => { settings[key] = cast(el[prop]); store.set(storeKey, settings[key]); });
+    };
+    bindSetting('set-tilt', 'tilt'); bindSetting('set-dead', 'dead');
+    bindSetting('set-vib', 'vib', 'checked', Boolean); bindSetting('set-analog', 'analog', 'checked', Boolean, 'fullgas');
+    document.getElementById('btn-settings').addEventListener('click', () => document.getElementById('settings').classList.toggle('hidden'));
+    if (!roomInput.value) roomInput.value = store.get('room', '');
+
+    // ---- Full screen, landscape lock, screen wake lock ----
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const standalone = window.matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone;
+    let wakeLock = null;
+    async function keepAwake() {
+      try { if ('wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+    }
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+    async function enterFullscreen() {
+      const el = document.documentElement;
+      try {
+        if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+        else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+      } catch {}
+      try { await screen.orientation?.lock?.('landscape'); } catch {}
+      keepAwake();
+    }
+    function exitFullscreen() {
+      try { (document.exitFullscreen || document.webkitExitFullscreen)?.call(document); } catch {}
+    }
+    const isFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+    btnFs.addEventListener('click', () => { if (!isFs()) enterFullscreen(); else exitFullscreen(); });
+    const overlay = document.getElementById('start-overlay');
+    if (isIOS && !standalone) document.getElementById('ios-tip').style.display = 'block';
+    if (standalone) document.getElementById('start-msg').textContent = 'Tap to start. Your screen stays on while you play.';
+    document.getElementById('btn-start').addEventListener('click', () => {
+      userInteracted = true;
+      overlay.classList.add('hidden');
+      enterFullscreen();
+      if (roomInput.value.length === 4 && !isConnected) connectToRoom(roomInput.value);
     });
 
-    // Gyroscope Steering (with explicit iOS DeviceOrientationEvent.requestPermission!)
+    // Going back into full screen whenever the pad is touched again after leaving it.
+    document.addEventListener('pointerdown', () => { if (userInteracted && !isFs() && document.getElementById('start-overlay').classList.contains('hidden')) enterFullscreen(); });
+
+    // Gyroscope steering
     function handleOrientation(e) {
       if (!padState.gyroActive) return;
       const orient = (screen.orientation?.angle || window.orientation || 0);
@@ -314,97 +314,87 @@
       vibrate(25);
     });
 
-    // Virtual 2D Stick
-    let stickTouchId = null;
-    function updateStick(clientX, clientY) {
-      const rect = stickBase.getBoundingClientRect();
-      const cx = rect.left + rect.width * 0.5;
-      const cy = rect.top + rect.height * 0.5;
-      const maxR = rect.width * 0.38;
-      let dx = clientX - cx;
-      let dy = clientY - cy;
+
+    // ---- Floating move stick: put your thumb down anywhere on the left and it appears there ----
+    let stickId = null, cx = 0, cy = 0;
+    const R = 62;
+    function stickTo(x, y) {
+      let dx = x - cx, dy = y - cy;
       const dist = Math.hypot(dx, dy);
-      if (dist > maxR) {
-        dx = (dx / dist) * maxR;
-        dy = (dy / dist) * maxR;
-      }
-      padState.stickX = dx / maxR;
-      padState.stickY = -dy / maxR;
+      if (dist > R) { dx = (dx / dist) * R; dy = (dy / dist) * R; }
+      const dz = settings.dead / 100;
+      const shape = (v) => (Math.abs(v) <= dz ? 0 : Math.sign(v) * (Math.abs(v) - dz) / (1 - dz));
+      padState.stickX = shape(dx / R);
+      padState.stickY = shape(-dy / R);
       stickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
     }
-    function resetStick() {
-      stickTouchId = null;
-      padState.stickX = 0;
-      padState.stickY = 0;
+    moveZone.addEventListener('pointerdown', (e) => {
+      if (stickId !== null) return;
+      e.preventDefault();
+      stickId = e.pointerId;
+      try { moveZone.setPointerCapture(e.pointerId); } catch {}
+      cx = e.clientX; cy = e.clientY;
+      stickBase.style.left = cx + 'px'; stickBase.style.top = cy + 'px';
+      stickBase.classList.add('live');
+      vibrate(10);
+      stickTo(e.clientX, e.clientY);
+    });
+    moveZone.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== stickId) return;
+      // Brawl-style follow: if the thumb runs past the edge the base trails behind it.
+      const dx = e.clientX - cx, dy = e.clientY - cy, d = Math.hypot(dx, dy);
+      if (d > R * 1.35) { cx += (dx / d) * (d - R * 1.35); cy += (dy / d) * (d - R * 1.35); stickBase.style.left = cx + 'px'; stickBase.style.top = cy + 'px'; }
+      stickTo(e.clientX, e.clientY);
+    });
+    const stickUp = (e) => {
+      if (e.pointerId !== stickId) return;
+      stickId = null; padState.stickX = 0; padState.stickY = 0;
       stickKnob.style.transform = 'translate(0px, 0px)';
-    }
-    stickBase.addEventListener('pointerdown', (e) => {
-      stickTouchId = e.pointerId;
-      stickBase.setPointerCapture(e.pointerId);
-      updateStick(e.clientX, e.clientY);
-    });
-    stickBase.addEventListener('pointermove', (e) => {
-      if (e.pointerId === stickTouchId) updateStick(e.clientX, e.clientY);
-    });
-    stickBase.addEventListener('pointerup', (e) => {
-      if (e.pointerId === stickTouchId) resetStick();
-    });
-    stickBase.addEventListener('pointercancel', resetStick);
+      stickBase.classList.remove('live');
+      stickBase.style.left = ''; stickBase.style.top = '';
+    };
+    moveZone.addEventListener('pointerup', stickUp);
+    moveZone.addEventListener('pointercancel', stickUp);
 
-    // Holdable Pedals & Buttons
+    // ---- Hold buttons ----
     function bindHold(el, onChange) {
-      const down = (e) => { e.preventDefault(); el.classList.add('held'); vibrate(15); onChange(true); };
-      const up = (e) => { e.preventDefault(); el.classList.remove('held'); onChange(false); };
-      el.addEventListener('pointerdown', down);
+      let id = null;
+      el.addEventListener('pointerdown', (e) => { e.preventDefault(); id = e.pointerId; try { el.setPointerCapture(id); } catch {} el.classList.add('held'); vibrate(15); onChange(true); });
+      const up = (e) => { if (e.pointerId !== id) return; id = null; el.classList.remove('held'); onChange(false); };
       el.addEventListener('pointerup', up);
-      el.addEventListener('pointerleave', up);
       el.addEventListener('pointercancel', up);
     }
-    bindHold(document.getElementById('pedal-gas'), (v) => { padState.throttle = v ? 1 : 0; });
-    bindHold(document.getElementById('pedal-brake'), (v) => { padState.brake = v ? 1 : 0; });
     bindHold(document.getElementById('btn-boost-hold'), (v) => { padState.boost = v; });
-    bindHold(document.getElementById('btn-jump-hold'), (v) => {
-      padState.jumpHeld = v;
-      if (v) sendPacket({ type: 'action', action: 'jumpTap' });
-    });
-    bindHold(document.getElementById('btn-fire-hold'), (v) => {
-      padState.fireHeld = v;
-      if (v) sendPacket({ type: 'action', action: 'primaryFire' });
-    });
-
+    bindHold(document.getElementById('btn-jump-hold'), (v) => { padState.jumpHeld = v; if (v) sendPacket({ type: 'action', action: 'jumpTap' }); });
+    bindHold(document.getElementById('btn-fire-hold'), (v) => { padState.fireHeld = v; if (v) sendPacket({ type: 'action', action: 'primaryFire' }); });
     document.querySelectorAll('[data-act]').forEach((btn) => {
       btn.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        vibrate(22);
+        e.preventDefault(); vibrate(22);
+        btn.classList.add('held'); setTimeout(() => btn.classList.remove('held'), 120);
         sendPacket({ type: 'action', action: btn.dataset.act });
       });
     });
 
-    // 60 Hz Telemetry Stream Loop
+    // ---- 60 Hz stream: the move stick also drives the pedals (up = gas, down = brake/reverse) ----
     setInterval(() => {
       if (padState.gyroActive && Math.abs(padState.stickX) <= 0.08) {
         const relDeg = rawTiltDeg - zeroTiltOffset;
         const dead = Math.abs(relDeg) < 2.5 ? 0 : relDeg;
-        padState.steer = Math.max(-1, Math.min(1, dead / 55));
+        padState.steer = Math.max(-1, Math.min(1, dead / settings.tilt));
         padState.pitch = Math.max(-1, Math.min(1, (rawPitchDeg - zeroPitchOffset) / 45));
       } else {
         padState.steer = padState.stickX;
         padState.pitch = padState.stickY;
       }
-      const wheelDeg = Math.round(padState.steer * 450);
+      const up = Math.max(0, padState.stickY), down = Math.max(0, -padState.stickY);
+      padState.throttle = settings.analog ? (up > 0.25 ? 1 : 0) : up;
+      padState.brake = settings.analog ? (down > 0.25 ? 1 : 0) : down;
       wheelSvg.style.transform = `rotate(${padState.steer * 135}deg)`;
-      lblSteer.textContent = `${wheelDeg}°`;
-
-      if (isConnected || bc) {
-        sendPacket({ type: 'state', data: padState });
-      }
+      lblSteer.textContent = `${Math.round(padState.steer * 450)}°`;
+      if (isConnected || bc) sendPacket({ type: 'state', data: padState });
     }, 16);
 
-    window.addEventListener('load', () => {
-      if (roomInput.value.length === 4) {
-        setTimeout(() => connectToRoom(roomInput.value), 120);
-      }
-    });
+    window.addEventListener('load', () => { if (roomInput.value.length === 4) setTimeout(() => connectToRoom(roomInput.value), 120); });
   </script>
 </body>
 </html>
