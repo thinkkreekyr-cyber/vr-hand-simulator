@@ -305,7 +305,7 @@ export class TerrainWorld {
     // Cyclone Bowl stadium oval and the Sky Spiral tower (see circuits.js).
     const st = findSpot(205, avoid);
     if (st) {
-      this.stadium = { cx: st.x, cz: st.z, Ls: 80, inner: 52, outer: 72, H: 7 };
+      this.stadium = { cx: st.x, cz: st.z, Ls: 80, inner: 52, outer: 72, H: 5, wallLane: 5, wallH: 11 };
       avoid.push({ x: st.x, z: st.z, r: 205 });
       blocked.push({ minX: st.x - 205, maxX: st.x + 205, minZ: st.z - 205, maxZ: st.z + 205 });
     }

@@ -145,7 +145,7 @@ function applyVehicleModel(kind, id, announce = true) {
 function cycleVehicleModel() {
   const d = envManager.driving;
   const kind = d.getForm() === 'jet' ? 'jet' : 'car';
-  const ids = kind === 'jet' ? ['fighter', 'delta', 'airliner'] : ['gt', 'truck', 'supercar', 'semi'];
+  const ids = kind === 'jet' ? ['fighter', 'delta', 'airliner', 'helicopter'] : ['gt', 'truck', 'supercar', 'semi'];
   const cur = kind === 'jet' ? (d.jetModel || 'fighter') : (d.carModel || 'gt');
   applyVehicleModel(kind, ids[(ids.indexOf(cur) + 1) % ids.length]);
 }
@@ -708,7 +708,8 @@ function updateCruiseButton() {
 function syncFormUi() {
   const f = envManager.driving.getForm();
   const labels = { car: 'Form: Car', jet: 'Form: Jet', mecha: 'Form: Mecha' };
-  btnFormCycle.textContent = f === 'car' && envManager.driving.boatMode ? (envManager.driving.boatWheels ? 'Form: Boat (wheels)' : 'Form: Boat') : labels[f] || 'Form: Car';
+  const bv = { fire: 'Fire Boat', speed: 'Speed Boat', yacht: 'Yacht' }[envManager.driving.boatVariant || 'fire'];
+  btnFormCycle.textContent = f === 'car' && envManager.driving.boatMode ? (envManager.driving.boatWheels ? `Form: ${bv} (wheels)` : `Form: ${bv}`) : labels[f] || 'Form: Car';
   formPickButtons.forEach((b) => b.classList.toggle('active', b.dataset.form === f));
   const v = envManager.driving.getViewMode();
   btnDriveCam.textContent = `View: ${v === 'cockpit' ? 'Cockpit' : v === 'wide' ? 'Wide' : 'Chase'}`;
@@ -743,7 +744,9 @@ function handleGlobalAction(action, payload) {
   } else if (action === 'cycleCamera') {
     if (envManager.activeEnvId === 'driving') btnDriveCam.click();
   } else if (action === 'cycleVehicleModel') {
-    if (envManager.activeEnvId === 'driving') cycleVehicleModel();
+    const dw = envManager.driving;
+    if (envManager.activeEnvId === 'driving' && dw.boatMode) { const n = dw.cycleBoatVariant(); if (n) showWorldToast(`BOAT -> ${n.toUpperCase()}`, '#ef4444'); syncFormUi?.(); }
+    else if (envManager.activeEnvId === 'driving') cycleVehicleModel();
   } else if (action === 'cycleForm') {
     if (envManager.activeEnvId === 'driving') setVehicleForm(null);
     else if (envManager.activeEnvId === 'hero') {
@@ -752,12 +755,18 @@ function handleGlobalAction(action, payload) {
       syncHeroSimUi();
     }
   } else if (action === 'toggleBlasterRight' || action === 'toggleBlasterR') {
-    if (envManager.activeEnvId === 'driving') {
+    if (envManager.activeEnvId === 'driving' && (envManager.driving.boatMode || (envManager.driving.boatBlend || 0) > 0.4)) {
+      if (envManager.driving.boatVariant !== 'fire') showWorldToast('WATER MONITORS ARE ON THE FIRE-RESCUE VESSEL (K)', '#94a3b8');
+      else { const on = envManager.driving.toggleMonitor('R'); showWorldToast(`RIGHT WATER MONITOR ${on ? 'ON' : 'OFF'}`, on ? '#38bdf8' : '#94a3b8'); }
+    } else if (envManager.activeEnvId === 'driving') {
       const on = envManager.driving.toggleBlaster('right');
       showWorldToast(on ? 'RIGHT BLASTER DEPLOYING (0.45s)' : 'RIGHT BLASTER STOWING', on ? '#38bdf8' : '#94a3b8');
     }
   } else if (action === 'toggleBlasterLeft' || action === 'toggleBlasterL') {
-    if (envManager.activeEnvId === 'driving') {
+    if (envManager.activeEnvId === 'driving' && (envManager.driving.boatMode || (envManager.driving.boatBlend || 0) > 0.4)) {
+      if (envManager.driving.boatVariant !== 'fire') showWorldToast('WATER MONITORS ARE ON THE FIRE-RESCUE VESSEL (K)', '#94a3b8');
+      else { const on = envManager.driving.toggleMonitor('L'); showWorldToast(`LEFT WATER MONITOR ${on ? 'ON' : 'OFF'}`, on ? '#38bdf8' : '#94a3b8'); }
+    } else if (envManager.activeEnvId === 'driving') {
       const on = envManager.driving.toggleBlaster('left');
       showWorldToast(on ? 'LEFT BLASTER DEPLOYING (0.45s)' : 'LEFT BLASTER STOWING', on ? '#38bdf8' : '#94a3b8');
     }
@@ -1059,7 +1068,7 @@ let _lastFormKey = '';
 function updateContextControlPill() {
   if (!ctxPillMode || !ctxPillKeys) return;
   if (envManager.activeEnvId === 'driving') {
-    const dk = `${envManager.driving.getForm()}|${envManager.driving.boatMode}|${envManager.driving.boatWheels}`;
+    const dk = `${envManager.driving.getForm()}|${envManager.driving.boatMode}|${envManager.driving.boatWheels}|${envManager.driving.boatVariant}`;
     if (dk !== _lastFormKey) { _lastFormKey = dk; syncFormUi(); }
   }
   const envId = envManager.activeEnvId;
@@ -1073,7 +1082,7 @@ function updateContextControlPill() {
       ctxPillKeys.textContent = 'WASD move · Shift sprint · Space jump · Q/E blasters · ⇧Q/⇧E blades · click fire · right-click slash';
     } else if (envManager.driving.boatMode) {
       ctxPillMode.textContent = 'BOAT';
-      ctxPillKeys.textContent = 'W/S throttle · A/D steer · G land wheels · Fire water cannons · V next form';
+      ctxPillKeys.textContent = 'W/S throttle · A/D steer · G land wheels · Q/E water monitors · K boat type · V next form';
     } else {
       ctxPillMode.textContent = 'CAR';
       ctxPillKeys.textContent = 'WASD drive · Space drift · [ ] gears · Q/E blasters · H repair · K model · M settings · V transform';

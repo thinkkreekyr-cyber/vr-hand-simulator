@@ -20,7 +20,7 @@ export const CAR_MODELS = {
   },
 
   truck: {
-    label: 'Ridge Hauler Pickup',
+    label: 'Trailhand Pickup',
     scale: [1.12, 1.32, 1.14],
     spoiler: false,
     // Boxy, upright panels: less rounding, flat hood, square bumpers.
@@ -53,7 +53,7 @@ export const CAR_MODELS = {
   },
 
   supercar: {
-    label: 'Vortex Hypercar',
+    label: 'Vortex Monoposto',
     scale: [1.06, 0.78, 1.06],
     spoilerScale: 1.18,
     // Low wedge: steep sloping nose, bubble canopy, wide wrap-around bumpers.
@@ -89,6 +89,11 @@ export const JET_MODELS = {
     // Short, deep, swept-back delta wings and a long needle nose: fast, less lift.
     wingScale: [0.8, 1, 1.6], sweep: 0.45, tailScale: [1, 0.85, 1.25], noseScale: [0.9, 1.35, 0.9],
     customs: { jetThrustMult: 1.95, jetWingArea: 17 },
+  },
+  helicopter: {
+    label: 'Rescue Helicopter',
+    wingScale: [1, 1, 1], sweep: 0, tailScale: [1, 1, 1], noseScale: [1, 1, 1],
+    customs: { jetThrustMult: 0.7, jetWingArea: 40 },
   },
   airliner: {
     label: 'Sky Cruiser Airliner',

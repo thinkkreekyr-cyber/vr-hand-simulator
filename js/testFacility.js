@@ -648,8 +648,9 @@ export class TestFacility {
 
   /** East Connecting Highway gentle elevation crest & S-curve */
   _evalEastArteryHeight(x, z) {
-    if (x < 220 || x > 620 || Math.abs(z) > 22) return 0.0;
-    const u = (x - 220) / 400;
+    // Crest only along the drawn road (it used to run on to x=620, an invisible hump inside the speedway).
+    if (x < 220 || x > 396 || Math.abs(z) > 22) return 0.0;
+    const u = (x - 220) / 176;
     const crest = 5.5 * Math.sin(u * Math.PI);
     const lat = Math.abs(z) <= 13 ? 1.0 : Math.max(0, 1 - (Math.abs(z) - 13) / 9);
     return crest * lat;
@@ -1127,6 +1128,14 @@ export class TestFacility {
       }
     }
 
+    // 2B. Grand Prix tube tunnels: wheels ride the inside of the tube in any orientation
+    if (this.circuits?.tubeSegs?.length) {
+      const th = this.circuits.tubeHit(worldMount, chassisDown, maxRay);
+      if (th && (!best || th.dist < best.dist)) {
+        best = { hit: true, dist: Math.max(0.02, th.dist), contactPoint: th.point, normal: th.normal, mu: 1.05, crr: 0.013, zone: 'GP TUBE TUNNEL', isLoop: false, isTube: true };
+      }
+    }
+
     // 2C. Sky Spiral helix decks (multi-level)
     if (this.circuits?.spiral && chassisUp.y > 0.22) {
       const probe = worldMount.clone().addScaledVector(chassisDown, restLen);
@@ -1431,6 +1440,8 @@ export class TestFacility {
         }
       }
     }
+    const tbw = C?.resolveTube?.(position, velocity);
+    if (tbw && tbw.dv > 0) { if (tbw.dv > maxImpactDv) { maxImpactDv = tbw.dv; impactNormal = tbw.normal; } hitWall = true; }
     const gpw = C?.resolveGpBarrier(position, velocity);
     if (gpw && gpw.dv > 0) { if (gpw.dv > maxImpactDv) { maxImpactDv = gpw.dv; impactNormal = gpw.normal; } hitWall = true; }
     const spw = C?.resolveSpiralWalls(position, velocity);
@@ -1998,7 +2009,7 @@ export class TestFacility {
     this._addFlatRoad(0, 860, 20, 1020, 0, 0.032, -2);       // South Artery -> Gymkhana & Cloverleaf
 
     // East & West Highway Arteries (y = 0.024 so zero Z-fighting with N-S at y = 0.032!)
-    this._addFlatRoad(440, 0, 24, 620, Math.PI / 2, 0.024, -1); // East Artery -> 4km Superspeedway
+    this._addFlatRoad(268, 0, 24, 276, Math.PI / 2, 0.024, -1); // East Artery -> ends at the Superspeedway entry ramp (x ~406)
     this._addFlatRoad(-120, 135, 22, 240, Math.PI / 2, 0.024, -1); // West Artery -> Friction Lanes
     this._addFlatRoad(-960, 290, 22, 760, Math.PI / 2, 0.024, -1); // West Deep Artery -> Jumps & Salt Flat
 
@@ -2104,8 +2115,8 @@ export class TestFacility {
     }
 
     // Bidirectional Entry Gantries on BOTH South & North mouths!
-    this._buildSignGantry(lp.entryX, cz + lp.clothoidLen + 16, lp.name, 'SOUTH ENTRY · BIDIRECTIONAL (μ=1.00)', lp.accent, 0, lp.halfW * 2 + 2);
-    this._buildSignGantry(lp.entryX + lp.shiftX, cz - lp.clothoidLen - 16, lp.name, 'NORTH ENTRY · BIDIRECTIONAL (μ=1.00)', lp.accent, Math.PI, lp.halfW * 2 + 2);
+    this._buildSignGantry(lp.entryX, cz + lp.clothoidLen + 30, lp.name, 'SOUTH ENTRY · BIDIRECTIONAL (μ=1.00)', lp.accent, 0, lp.halfW * 2 + 2);
+    this._buildSignGantry(lp.entryX + lp.shiftX, cz - lp.clothoidLen - 30, lp.name, 'NORTH ENTRY · BIDIRECTIONAL (μ=1.00)', lp.accent, Math.PI, lp.halfW * 2 + 2);
   }
 
   _buildEllipticalSpeedwayVisual() {
@@ -2985,7 +2996,7 @@ export class TestFacility {
     this._addSpeedTrapGantry('SPEEDWAY BACKSTRETCH', 1280, -282, Math.PI / 2, 46);
     this._addSpeedTrapGantry('SALT FLAT MID', -1320, 0, 0, 42);
     this._addSpeedTrapGantry('SALT FLAT NORTH', -1320, -1400, 0, 42);
-    this._addSpeedTrapGantry('EAST HIGHWAY', 420, 0, Math.PI / 2, 26);
+    this._addSpeedTrapGantry('EAST HIGHWAY', 300, 0, Math.PI / 2, 26);
     this._addSpeedTrapGantry('SUPER-GRIP DRAG', -540, -120, 0, 42);
 
     // Unrestricted Free World Travel: ZERO outer perimeter walls (cars, jets & mechas can travel freely anywhere!)

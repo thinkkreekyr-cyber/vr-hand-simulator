@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { smoothBox, sculptBox } from './smoothGeometry.js';
 import { CAR_MODELS, JET_MODELS, CAR_LAYOUT, buildModelKits, buildBoatKit } from './vehicleModels.js';
 import { TransformSwarm } from './transformSwarm.js';
+import { buildBoat, BOAT_VARIANTS, BOAT_LABELS } from './boatBodies.js';
+import { buildFighterKit, buildAirlinerBody, buildHelicopterBody } from './aircraftBodies.js';
+import { buildPickupBody, buildSemiBody, buildHyperBody } from './vehicleBodies.js';
 import { WorldLife } from './worldLife.js';
 import { buildCarBody, LOFT_HIDDEN_PARTS } from './carBody.js';
 import { TestFacility, FACILITY_HALF_SIZE, DISTRICT_SPAWNS } from './testFacility.js';
@@ -339,14 +342,42 @@ export class DrivingWorld {
     return { group: g, wheels };
   }
 
+  /** K in boat mode: fire-rescue -> speed boat -> yacht, with the plate-swarm transformation. */
+  cycleBoatVariant() {
+    if (!this.boatKits) return null;
+    const next = BOAT_VARIANTS[(BOAT_VARIANTS.indexOf(this.boatVariant) + 1) % BOAT_VARIANTS.length];
+    return this._swarmAround(() => {
+      this.boatKit.group.visible = false;
+      this.boatVariant = next;
+      this.boatKit = this.boatKits[next];
+      this.boatKit.group.visible = true;
+      this._updateBoat(0);
+      return BOAT_LABELS[next];
+    }, '#ef4444');
+  }
+
+  /** Q / E in boat mode toggle the left / right water monitor (fire-rescue vessel). */
+  toggleMonitor(side) {
+    this._monitorOn ||= { L: false, R: false };
+    this._monitorOn[side] = !this._monitorOn[side];
+    return this._monitorOn[side];
+  }
+
   _updateBoat(dt) {
     const f = this.facility, t = f.terrain;
     if (!this.boatKit) {
-      this.boatKit = buildBoatKit(THREE, sculptBox, { paint: this.bodyPaintMat, trim: this.trimMat, chrome: this.chromeMat });
-      this.carRig.add(this.boatKit.group);
-      this.scene.add(this.boatKit.spray);
-      if (this.boatKit.jets) this.scene.add(this.boatKit.jets);
-      if (this.boatKit.parts) this._registerBreakables(this.boatKit.parts, this.boatKit.group, 'boat', 'car');
+      // Three boats (fire-rescue, speed, yacht); K switches between them while in boat mode.
+      this.boatKits = {};
+      for (const v of BOAT_VARIANTS) {
+        const bk = buildBoat(v, { chrome: this.chromeMat });
+        bk.group.visible = false;
+        this.carRig.add(bk.group);
+        this.scene.add(bk.spray, bk.jets);
+        this._registerBreakables(bk.parts, bk.group, `boat_${v}_`, 'car');
+        this.boatKits[v] = bk;
+      }
+      this.boatVariant ||= 'fire';
+      this.boatKit = this.boatKits[this.boatVariant];
       this.boatBlend = 0;
       this.boatMode = false;
     }
@@ -374,8 +405,16 @@ export class DrivingWorld {
     const eW = sm(k / 0.45), eH = sm((k - 0.25) / 0.55), eM = sm((k - 0.7) / 0.3);
     const bk = this.boatKit;
     bk.group.visible = eH > 0.005;
+    if (!this.boatMode && this._monitorOn) { this._monitorOn.L = false; this._monitorOn.R = false; }
+    for (const v in this.boatKits) if (this.boatKits[v] !== bk) this.boatKits[v].group.visible = false;
     // The car's body folds away into the fire boat (deck house replaces the cabin), so it reads as its own vehicle.
-    this.carBodyPivot.visible = !(this.form === 'car' && eH > 0.6);
+    const fullAir = this.form === 'jet' && (this.jetModel === 'airliner' || this.jetModel === 'helicopter') && this.transformT >= 1;
+    this.carBodyPivot.visible = !(this.form === 'car' && eH > 0.6) && !fullAir;
+    if (this.air?.helicopter.group.visible && this.form === 'jet') {
+      const spin = 8 + (this.flight?.throttle || 0) * 30;
+      this.air.helicopter.rotor.rotation.y += dt * spin;
+      this.air.helicopter.tailRotor.rotation.x += dt * spin * 3;
+    }
     this._boatWater = (this._boatWater ?? 0) + ((onWater ? 1 : 0) - (this._boatWater ?? 0)) * Math.min(1, dt * 3);
     const bob = Math.sin(performance.now() * 0.003) * 0.04 * this._boatWater;
     bk.group.position.y = -1.0 * (1 - eH) + 0.26 - 0.2 * this._boatWater + bob;
@@ -428,12 +467,16 @@ export class DrivingWorld {
     }
     if (bk.jets) {
       const jp = bk.jets.geometry.attributes.position;
-      const firing = this.boatMode && this._fireHeld && eM > 0.9;
+      const mon = this._monitorOn || {};
+      const firing = this.boatMode && eM > 0.9 && (this._fireHeld || mon.L || mon.R);
+      // Monitors sweep gently while spraying (articulating nozzles).
+      for (const c of bk.cannons) if (c.yoke) c.yoke.rotation.y = (this._fireHeld || mon[c.side]) ? Math.sin(performance.now() / 700 + (c.side === 'L' ? 0 : 1.5)) * 0.35 : 0;
       const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.carRig.quaternion);
       for (let i = 0; i < bk.jetAge.length; i++) {
         bk.jetAge[i] += dt;
         if (firing && bk.jetAge[i] > 1.4 && Math.random() < 0.5) {
           const c = bk.cannons[i % bk.cannons.length];
+          if (!c || !(this._fireHeld || mon[c.side])) continue;
           const o = c.mount.getWorldPosition(new THREE.Vector3());
           bk.jetAge[i] = 0; jp.setXYZ(i, o.x, o.y + 0.3, o.z);
           const v = 22 + Math.random() * 3;
@@ -468,17 +511,40 @@ export class DrivingWorld {
   _ensureKits() {
     if (this.kits) return;
     this.kits = buildModelKits(THREE, sculptBox, { paint: this.bodyPaintMat, trim: this.trimMat, chrome: this.chromeMat, glass: this.glassMat });
+    // Pickup, semi cab and hypercar get complete purpose-built bodies (vehicleBodies.js); the shared
+    // GT body is hidden while one of them is active.
+    const bm = { paint: this.bodyPaintMat, trim: this.trimMat, chrome: this.chromeMat, glass: this.glassMat };
+    for (const [key, fn] of [['truck', buildPickupBody], ['semi', buildSemiBody], ['hyper', buildHyperBody]]) {
+      const b = fn(bm);
+      this.kits[key] = b.group;
+      (this.kitParts ||= {})[key] = b.parts;
+    }
+    this.sharedGate = { visible: true };
+    for (const p of this.partsSystem.parts) {
+      if (p.form === 'all' && !p.id.startsWith('wheel_')) p.gate = this.sharedGate;
+    }
     this.carBodyPivot.add(this.kits.truck, this.kits.hyper, this.kits.semi);
     this.kits.truck.visible = this.kits.hyper.visible = this.kits.semi.visible = false;
-    this._registerBreakables([...this.kits.truck.children], this.kits.truck, 'kitTruck', 'car');
-    this._registerBreakables([...this.kits.hyper.children], this.kits.hyper, 'kitHyper', 'car');
-    this._registerBreakables([...this.kits.semi.children], this.kits.semi, 'kitSemi', 'car');
+    this._registerBreakables(this.kitParts.truck, this.kits.truck, 'kitTruck', 'car');
+    this._registerBreakables(this.kitParts.hyper, this.kits.hyper, 'kitHyper', 'car');
+    this._registerBreakables(this.kitParts.semi, this.kits.semi, 'kitSemi', 'car');
     for (const side of ['left', 'right']) {
       this.jetWingPivots[side].add(this.kits.delta[side], this.kits.airliner[side]);
       this.kits.delta[side].visible = this.kits.airliner[side].visible = false;
     }
+    // Base airframe pieces (shown for fighter/delta); airliner + helicopter replace them entirely.
+    this._jetBase = [...this.jetGroup.children];
+    this.jetGate = { visible: true };
+    for (const p of this.partsSystem.parts) if (p.form === 'jet') p.gate = this.jetGate;
     this.jetGroup.add(this.kits.airliner.body);
     this.kits.airliner.body.visible = false;
+    const am = { paint: this.bodyPaintMat, trim: this.trimMat, chrome: this.chromeMat, glass: this.glassMat };
+    this.air = { fighter: buildFighterKit(am), airliner: buildAirlinerBody(am), helicopter: buildHelicopterBody(am) };
+    for (const [k, b] of Object.entries(this.air)) {
+      b.group.visible = false;
+      this.jetGroup.add(b.group);
+      this._registerBreakables(b.parts, b.group, `air_${k}_`, 'jet');
+    }
     for (const side of ['left', 'right']) {
       this._registerBreakables([...this.kits.delta[side].children], this.kits.delta[side], `kitDelta${side}`, 'jet');
       this._registerBreakables([...this.kits.airliner[side].children], this.kits.airliner[side], `kitAir${side}`, 'jet');
@@ -519,7 +585,15 @@ export class DrivingWorld {
     this.kits.truck.visible = id === 'truck';
     this.kits.hyper.visible = id === 'supercar';
     this.kits.semi.visible = id === 'semi';
-    this._applyLoftBody(loft);
+    const dedicated = id === 'truck' || id === 'semi' || id === 'supercar';
+    this._applyLoftBody(dedicated ? null : loft);
+    this.sharedGate.visible = !dedicated;
+    for (const p of this.partsSystem.parts) if (p.gate === this.sharedGate) p.mesh.visible = !dedicated;
+    for (const c of this.carBodyPivot.children) {
+      if (c === this.kits.truck || c === this.kits.hyper || c === this.kits.semi) continue;
+      if (c.geometry?.userData?.sculpt?.opts?.key === 'lowerTub' || c === this.exteriorRoofGroup || c === this.spoilerGroup) c.visible = !dedicated;
+    }
+    if (dedicated) { this.carModelScale.set(1, 1, 1); this.exteriorRoofGroup.visible = false; }
     if (this.spoilerGroup) {
       this.spoilerGroup.visible = m.spoiler !== false;
       this.spoilerGroup.scale.setScalar(m.spoilerScale ?? 1);
@@ -549,7 +623,15 @@ export class DrivingWorld {
       this.kits.delta[side].visible = isDelta;
       this.kits.airliner[side].visible = isAir;
     }
-    this.kits.airliner.body.visible = isAir;
+    // New full airframes: the old stretched-airliner kit is retired.
+    for (const side of ['left', 'right']) this.kits.airliner[side].visible = false;
+    this.kits.airliner.body.visible = false;
+    const full = id === 'airliner' || id === 'helicopter';
+    for (const c of this._jetBase) c.visible = !full;
+    this.jetGate.visible = !full;
+    this.air.fighter.group.visible = id === 'fighter';
+    this.air.airliner.group.visible = id === 'airliner';
+    this.air.helicopter.group.visible = id === 'helicopter';
     if (this.jetNoseCone) this.jetNoseCone.scale.set(...m.noseScale);
     this.applyCustoms(m.customs);
     return m.label;
@@ -2446,8 +2528,10 @@ export class DrivingWorld {
         else fwd.set(0, 0, -1);
       }
 
-      const camBack = this.form === 'jet' ? -10.8 : this.form === 'mecha' ? -8.2 : -6.5;
-      const camUp = this.form === 'jet' ? 3.2 : this.form === 'mecha' ? 3.4 : 2.45;
+      const boatCam = this.form === 'car' && (this.boatBlend || 0) > 0.5 ? ({ fire: [-9.5, 3.6], speed: [-9, 3.2], yacht: [-14, 5.6] }[this.boatVariant] || [-9, 3.4]) : null;
+      const bigAir = this.form === 'jet' && this.jetModel === 'airliner' ? [-22, 6] : this.form === 'jet' && this.jetModel === 'helicopter' ? [-13, 4.2] : null;
+      const camBack = boatCam ? boatCam[0] : bigAir ? bigAir[0] : this.form === 'jet' ? -10.8 : this.form === 'mecha' ? -8.2 : this.carModel === 'semi' ? -9 : -6.5;
+      const camUp = boatCam ? boatCam[1] : bigAir ? bigAir[1] : this.form === 'jet' ? 3.2 : this.form === 'mecha' ? 3.4 : this.carModel === 'semi' ? 3.6 : 2.45;
       const lookAhead = this.form === 'jet' ? 6.5 : this.form === 'mecha' ? 2.5 : 3.4;
       const lookUp = this.form === 'mecha' ? 1.25 : 0.55;
 
@@ -2469,9 +2553,16 @@ export class DrivingWorld {
         .clone()
         .addScaledVector(lookFwd, lookAhead)
         .addScaledVector(targetUp, lookUp);
+      // Smooth only the camera's offset around the vehicle (its angle), never its distance: the camera
+      // sits at the same spot behind you at 5 mph or 200 mph (no speed-dependent lag or zoom).
       const a = 1 - Math.exp(-(this.form === 'jet' ? 10.5 : 8.5) * clampedDt);
-      this._chasePos.lerp(desiredPos, a);
-      this._chaseLook.lerp(desiredLook, a);
+      const P = this.physics.position;
+      this._chaseOff ||= desiredPos.clone().sub(P);
+      this._chaseLookOff ||= desiredLook.clone().sub(P);
+      this._chaseOff.lerp(desiredPos.clone().sub(P), a);
+      this._chaseLookOff.lerp(desiredLook.clone().sub(P), a);
+      this._chasePos.copy(P).add(this._chaseOff);
+      this._chaseLook.copy(P).add(this._chaseLookOff);
       this._chaseUp.lerp(targetUp, 1 - Math.exp(-6.0 * clampedDt)).normalize();
       this.camera.up.copy(this._chaseUp);
       this.camera.position.copy(this._chasePos);
@@ -2600,7 +2691,7 @@ export class DrivingWorld {
 
     ctx.fillStyle = '#94a3b8';
     ctx.font = '600 12px "SF Mono", Menlo, monospace';
-    ctx.fillText(`FL ${steerOut.flDeg.toFixed(1)}° / FR ${steerOut.frDeg.toFixed(1)}° · μ ${this.physics.currentMu.toFixed(2)}`, w / 2, 178);
+    ctx.fillText(`FL ${steerOut.flDeg.toFixed(1)}° / FR ${steerOut.frDeg.toFixed(1)}° · μ ${this.physics.currentMu.toFixed(2)}`.slice(0, 34), w / 2, 178);
 
     // Live GAS (green) & BRAKE (red) bars
     const pedH = 66;

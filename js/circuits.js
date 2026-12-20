@@ -95,7 +95,12 @@ export function stadiumHeightAt(s, x, z) {
   if (r < s.inner || r > s.outer + 3) return 0;
   const u = Math.min(1, (r - s.inner) / (s.outer - s.inner));
   const tf = Math.min(1, qx / 28); const bank = tf * tf * (3 - 2 * tf);
-  return s.H * u * u * (0.08 + 0.92 * bank);
+  let h = s.H * u * u * (0.08 + 0.92 * bank);
+  // Wall-ride lane: the last few metres curve up steeply (to ~72 deg) all the way round, so with
+  // enough speed the car is pressed onto the wall and can drive along it.
+  const wl = s.wallLane || 0;
+  if (wl > 0) { const w = Math.max(0, (r - (s.outer - wl)) / wl); h += s.wallH * Math.pow(Math.min(1, w), 2.2); }
+  return h;
 }
 
 export class Circuits {
@@ -159,8 +164,14 @@ export class Circuits {
     const half = (s.outer - s.inner) / 2;
     const hy = (x, z) => this.stadiumHeight(x, z) + 0.04;
     // Track surface with lane stripes
-    const asphalt = new THREE.MeshStandardMaterial({ color: '#2a2f38', roughness: 0.9 });
-    this._ribbon(spec, -half, half, hy, asphalt, 360);
+    const asphalt = new THREE.MeshStandardMaterial({ color: '#2a2f38', roughness: 0.9, side: THREE.DoubleSide });
+    const NS = 14; // strips across the width (denser on the steep wall lane)
+    for (let k = 0; k < NS; k++) {
+      const a = -half + (2 * half) * Math.pow(k / NS, 0.8), b = -half + (2 * half) * Math.pow((k + 1) / NS, 0.8);
+      this._ribbon(spec, a, b, hy, asphalt, 260);
+    }
+    const wallPaint = new THREE.MeshStandardMaterial({ color: '#f97316', roughness: 0.6, side: THREE.DoubleSide });
+    this._ribbon(spec, half - (s.wallLane || 0) - 0.3, half - (s.wallLane || 0) + 0.3, (x, z) => hy(x, z) + 0.03, wallPaint, 260);
     const white = new THREE.MeshBasicMaterial({ color: '#e2e8f0' });
     for (const o of [-half + 0.6, half - 0.6]) this._ribbon(spec, o - 0.25, o + 0.25, (x, z) => hy(x, z) + 0.02, white, 360);
     const apron = new THREE.MeshStandardMaterial({ color: '#3f4652', roughness: 0.95 });
@@ -188,20 +199,21 @@ export class Circuits {
     const crowd = new THREE.MeshStandardMaterial({ map: crowdTexture(), roughness: 0.9 });
     crowd.map.repeat.set(60, 1);
     const gateDrop = (x, z, y) => (this._stadiumGate(x, z) ? null : y);
-    this._ribbon(spec, half + 5, half + 40, (x, z, o) => gateDrop(x, z, 3 + (o - half - 5) * 0.62), crowd, 400, 60);
+    const ho = s.H + (s.wallH || 0); // stands start above the top of the wall-ride lane
+    this._ribbon(spec, half + 5, half + 40, (x, z, o) => gateDrop(x, z, ho + 1 + (o - half - 5) * 0.62), crowd, 400, 60);
     const conc = new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.8, side: THREE.DoubleSide });
-    this._ribbon(spec, half + 5, half + 5.01, (x, z, o) => gateDrop(x, z, o > half + 5.005 ? 3 : 0), conc, 300);
-    this._ribbon(spec, half + 40, half + 40.01, (x, z, o) => gateDrop(x, z, o > half + 40.005 ? 28 : 0), conc, 300);
+    this._ribbon(spec, half + 5, half + 5.01, (x, z, o) => gateDrop(x, z, o > half + 5.005 ? ho + 1 : 0), conc, 300);
+    this._ribbon(spec, half + 40, half + 40.01, (x, z, o) => gateDrop(x, z, o > half + 40.005 ? ho + 26 : 0), conc, 300);
     const roof = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.6, side: THREE.DoubleSide });
-    this._ribbon(spec, half + 22, half + 42, (x, z, o) => gateDrop(x, z, 31 - (o - half - 22) * 0.1), roof, 300);
+    this._ribbon(spec, half + 22, half + 42, (x, z, o) => gateDrop(x, z, ho + 29 - (o - half - 22) * 0.1), roof, 300);
     // Light towers at the four corners
     const lightMat = new THREE.MeshStandardMaterial({ color: '#fef9c3', emissive: '#fef3c7', emissiveIntensity: 2.2 });
     for (const t of [0.125, 0.375, 0.625, 0.875]) {
       const p = rrPoint(spec, t + 0.06, half + 46);
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.9, 44, 8), this._postMat ||= new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.6, roughness: 0.4 }));
-      pole.position.set(p.x, 22, p.z);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.9, 58, 8), this._postMat ||= new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.6, roughness: 0.4 }));
+      pole.position.set(p.x, 29, p.z);
       const panel = new THREE.Mesh(new THREE.BoxGeometry(9, 4, 0.8), lightMat);
-      panel.position.set(p.x, 45, p.z); panel.lookAt(s.cx, 0, s.cz);
+      panel.position.set(p.x, 59, p.z); panel.lookAt(s.cx, 0, s.cz);
       this.scene.add(pole, panel);
     }
     // Gate road + sign
@@ -287,9 +299,140 @@ export class Circuits {
     const standBack = new THREE.Mesh(new THREE.BoxGeometry(220, 12.5, 1), new THREE.MeshStandardMaterial({ color: '#475569' }));
     standBack.position.set(g.cx, 6.2, sz + hw + 30);
     this.scene.add(stand, standBack);
+    this._buildGpTubes();
     this.spawns.grandprix = { label: 'Neon Heights Grand Prix', x: g.cx - 20, z: sz, yaw: -Math.PI / 2 };
     const gates = [0.0, 0.25, 0.5, 0.75].map((t) => { const p = rrPoint(g, t, 0); return { x: p.x, z: p.z, r: hw + 8 }; });
     this.lapCircuits.push({ name: 'NEON HEIGHTS GP', gates });
+  }
+
+  // ---------- Grand Prix tube tunnels (drive up the walls / barrel-roll) ----------
+  _buildGpTubes() {
+    const g = this.gp, R = 9.5, axisY = R + 0.07;
+    this.tubeR = R;
+    this.tubeSegs = [];
+    this.tubeGrid = new Map();
+    const ranges = [[0.15, 0.45], [0.66, 0.84]]; // east straight + NE turn + part of north; most of the west straight
+    const stripeTex = (() => {
+      const c = document.createElement('canvas'); c.width = 64; c.height = 64; const x = c.getContext('2d');
+      x.fillStyle = '#0b1220'; x.fillRect(0, 0, 64, 64);
+      x.fillStyle = '#22d3ee'; x.fillRect(0, 0, 64, 6); x.fillStyle = '#f97316'; x.fillRect(0, 32, 64, 3);
+      const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
+    })();
+    for (const [t0, t1] of ranges) {
+      const pts = [];
+      const L = 1772 * (t1 - t0), n = Math.ceil(L / 2);
+      for (let i = 0; i <= n; i++) { const p = rrPoint(g, t0 + (t1 - t0) * (i / n), 0); pts.push(new THREE.Vector3(p.x, axisY, p.z)); }
+      let cum = 0; const total = L;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const A = pts[i], Bp = pts[i + 1];
+        const T = Bp.clone().sub(A); const len = T.length(); T.multiplyScalar(1 / len);
+        const seg = { A, T, len, first: i === 0, last: i === pts.length - 2, s0: cum, total };
+        cum += len;
+        const idx = this.tubeSegs.push(seg) - 1;
+        const key = `${Math.floor(A.x / 25)},${Math.floor(A.z / 25)}`;
+        for (const dx of [-1, 0, 1]) for (const dz of [-1, 0, 1]) {
+          const k2 = `${Math.floor(A.x / 25) + dx},${Math.floor(A.z / 25) + dz}`;
+          if (!this.tubeGrid.has(k2)) this.tubeGrid.set(k2, []);
+          this.tubeGrid.get(k2).push(idx);
+        }
+        void key;
+      }
+      // Visual: shell (lit inside), twisted glowing stripes, entry rings.
+      // Hand-built tube with the same flared radius as the physics, so what you see is what you ride.
+      const radAt = (i) => { const sd = Math.min(i, n - i) * (L / n), k = Math.min(1, sd / 45); return R * (1 + 1.2 * (1 - k * k * (3 - 2 * k))); };
+      const tubeGeo = (off) => {
+        const RS = 32, pos = [], uvs = [], idx = [];
+        for (let i = 0; i <= n; i++) {
+          const P = pts[i], Q = pts[Math.min(n, i + 1)], Pp = pts[Math.max(0, i - 1)];
+          const T = Q.clone().sub(Pp).setY(0).normalize(), N = new THREE.Vector3(-T.z, 0, T.x);
+          const r = radAt(i) + off, cy = radAt(i) + 0.07;
+          for (let j = 0; j <= RS; j++) {
+            const a = (j / RS) * Math.PI * 2;
+            pos.push(P.x + N.x * Math.cos(a) * r, cy + Math.sin(a) * r, P.z + N.z * Math.cos(a) * r);
+            uvs.push((i / n) * (L / 6), j / RS + (i / n) * (L / 60)); // twisted stripes
+          }
+          if (i < n) for (let j = 0; j < RS; j++) { const k0 = i * (RS + 1) + j, k1 = k0 + RS + 1; idx.push(k0, k1, k0 + 1, k0 + 1, k1, k1 + 1); }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        geo.setIndex(idx); geo.computeVertexNormals(); return geo;
+      };
+      const shellMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.6, metalness: 0.3, side: THREE.DoubleSide, transparent: true, opacity: 0.55 });
+      this.scene.add(new THREE.Mesh(tubeGeo(0.15), shellMat));
+      const stripes = new THREE.MeshBasicMaterial({ map: stripeTex.clone(), side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+      stripes.map.needsUpdate = true;
+      this.scene.add(new THREE.Mesh(tubeGeo(0.05), stripes));
+      const ringMat = new THREE.MeshStandardMaterial({ color: '#22d3ee', emissive: '#22d3ee', emissiveIntensity: 1.6 });
+      for (const [P, Q] of [[pts[0], pts[1]], [pts[pts.length - 1], pts[pts.length - 2]]]) {
+        const rr = R * 2.2;
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(rr + 0.4, 0.4, 8, 48), ringMat);
+        ring.position.set(P.x, rr + 0.07, P.z); ring.lookAt(Q.x, rr + 0.07, Q.z); this.scene.add(ring);
+      }
+    }
+  }
+
+  /** Tube radius at distance `s` along a tunnel: flares wide over the last 30 m so cars settle onto the road. */
+  _tubeRadiusAt(sg, sLocal) {
+    const d = Math.min(sg.s0 + sLocal, sg.total - sg.s0 - sLocal);
+    const k = Math.min(1, Math.max(0, d / 45));
+    return this.tubeR * (1 + 1.2 * (1 - k * k * (3 - 2 * k))); // mouths flare wider so the car settles before it exits
+  }
+
+  /** Segment of a tube tunnel whose axis is nearest (x,z), with the point's local frame. */
+  _tubeNear(p) {
+    if (!this.tubeSegs?.length) return null;
+    const list = this.tubeGrid.get(`${Math.floor(p.x / 25)},${Math.floor(p.z / 25)}`);
+    if (!list) return null;
+    let best = null;
+    for (const i of list) {
+      const sg = this.tubeSegs[i];
+      const rx = p.x - sg.A.x, ry = p.y - sg.A.y, rz = p.z - sg.A.z;
+      let s = rx * sg.T.x + rz * sg.T.z;
+      if ((s < 0 && sg.first) || (s > sg.len && sg.last)) continue; // past the tunnel mouth
+      if (s < -1.5 || s > sg.len + 1.5) continue; // a neighbouring segment covers this point
+      s = Math.max(0, Math.min(sg.len, s));
+      const ax = sg.A.x + sg.T.x * s, az = sg.A.z + sg.T.z * s;
+      const R = this._tubeRadiusAt(sg, s), ay = R + 0.07; // axis rises with the radius (tube stays tangent to the road)
+      const d2 = (p.x - ax) ** 2 + (p.y - ay) ** 2 + (p.z - az) ** 2;
+      const lat2 = (p.x - ax) ** 2 + (p.z - az) ** 2;
+      if (!best || lat2 < best.lat2) best = { sg, ax, ay, az, d2, lat2, R };
+      void ry;
+    }
+    return best;
+  }
+
+  /** Ray from a wheel mount along `dir` to the tube wall (from inside). */
+  tubeHit(origin, dir, maxRay) {
+    const nb = this._tubeNear(origin);
+    if (!nb || nb.d2 > (nb.R + 0.6) ** 2) return null;
+    const T = nb.sg.T;
+    // Work in the plane perpendicular to the (locally straight) axis.
+    const ox = origin.x - nb.ax, oy = origin.y - nb.ay, oz = origin.z - nb.az;
+    const od = ox * T.x + oz * T.z, dd = dir.x * T.x + dir.z * T.z;
+    const px = ox - T.x * od, py = oy, pz = oz - T.z * od;
+    const vx = dir.x - T.x * dd, vy = dir.y, vz = dir.z - T.z * dd;
+    const a = vx * vx + vy * vy + vz * vz, b = 2 * (px * vx + py * vy + pz * vz), c = px * px + py * py + pz * pz - nb.R ** 2;
+    const disc = b * b - 4 * a * c;
+    if (a < 1e-6 || disc < 0) return null;
+    const tHit = (-b + Math.sqrt(disc)) / (2 * a); // exit point (we are inside)
+    if (tHit < -0.3 || tHit > maxRay) return null;
+    const hx = origin.x + dir.x * tHit, hy = origin.y + dir.y * tHit, hz = origin.z + dir.z * tHit;
+    const n = new THREE.Vector3(px + vx * tHit, py + vy * tHit, pz + vz * tHit).multiplyScalar(-1).normalize();
+    return { dist: tHit, point: new THREE.Vector3(hx, hy, hz), normal: n };
+  }
+
+  /** Keeps the car's centre inside the tube (soft wall) - the wheels do the actual riding. */
+  resolveTube(position, velocity) {
+    const nb = this._tubeNear(position);
+    if (!nb) return null;
+    const lim = nb.R - 0.55;
+    const d = Math.sqrt(nb.d2);
+    if (d > nb.R + 1.5 || d <= lim) return null;
+    const nx = (position.x - nb.ax) / d, ny = (position.y - nb.ay) / d, nz = (position.z - nb.az) / d;
+    position.x -= nx * (d - lim); position.y -= ny * (d - lim); position.z -= nz * (d - lim);
+    const vn = velocity.x * nx + velocity.y * ny + velocity.z * nz;
+    if (vn > 0) { velocity.x -= nx * vn; velocity.y -= ny * vn; velocity.z -= nz * vn; return { dv: vn, normal: new THREE.Vector3(-nx, -ny, -nz) }; }
+    return { dv: 0, normal: null };
   }
 
   // ---------- SKY SPIRAL helix tower ----------
