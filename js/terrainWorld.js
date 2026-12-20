@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { stadiumHeightAt } from './circuits.js';
 import { RollerCoaster } from './rollerCoaster.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -119,6 +120,7 @@ export class TerrainWorld {
     y = Math.max(y, this._mountainHeight(x, z));
     if (this.bowl) y = Math.max(y, this._bowlHeight(x, z));
     if (this.megaRamp) y = Math.max(y, this._megaRampHeight(x, z));
+    if (this.stadium) y = Math.max(y, stadiumHeightAt(this.stadium, x, z));
     return y;
   }
 
@@ -299,6 +301,19 @@ export class TerrainWorld {
     if (rs) {
       this.ranch = { x: rs.x, z: rs.z, half: 120 };
       blocked.push({ minX: rs.x - 150, maxX: rs.x + 150, minZ: rs.z - 150, maxZ: rs.z + 150 });
+    }
+    // Cyclone Bowl stadium oval and the Sky Spiral tower (see circuits.js).
+    const st = findSpot(205, avoid);
+    if (st) {
+      this.stadium = { cx: st.x, cz: st.z, Ls: 80, inner: 52, outer: 72, H: 7 };
+      avoid.push({ x: st.x, z: st.z, r: 205 });
+      blocked.push({ minX: st.x - 205, maxX: st.x + 205, minZ: st.z - 205, maxZ: st.z + 205 });
+    }
+    const sp = findSpot(80, avoid);
+    if (sp) {
+      this.spiralSite = { x: sp.x, z: sp.z };
+      avoid.push({ x: sp.x, z: sp.z, r: 80 });
+      blocked.push({ minX: sp.x - 80, maxX: sp.x + 80, minZ: sp.z - 80, maxZ: sp.z + 80 });
     }
 
     // 3. Scattered rolling hills across the rest of the open land.

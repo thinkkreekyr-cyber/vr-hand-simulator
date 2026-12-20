@@ -162,6 +162,10 @@ export class VehiclePhysics {
       new THREE.Vector3( 0.88, -0.14, -2.08),
       new THREE.Vector3(-0.88, -0.14,  2.14),
       new THREE.Vector3( 0.88, -0.14,  2.14),
+      // Mid-belly points: with wheels knocked off on a hill crest the floorpan rests on the ground
+      // instead of the middle of the car sinking into it.
+      new THREE.Vector3(-0.82, -0.14,  0.05),
+      new THREE.Vector3( 0.82, -0.14,  0.05),
     ];
 
     this.position = new THREE.Vector3();
@@ -347,9 +351,30 @@ export class VehiclePhysics {
   flipUpright() {
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.quaternion);
     const yaw = Math.atan2(-fwd.x, -fwd.z);
-    const surf = this.facility.sampleSupportSurface(this.position.x, this.position.y + 1.5, this.position.z);
-    this.position.y = Math.max(this.position.y + 0.5, surf.height + 0.72 + Math.max(0, this.customs.rideHeightOffset));
     this.quaternion.setFromEuler(new THREE.Euler(0, yaw, 0, 'YXZ'));
+    // Find a level spot for all four wheels: try in place, then step sideways away from rails/edges.
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.quaternion).setY(0).normalize();
+    const fwdFlat = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+    const probeY = this.position.y + 1.5;
+    const levelAt = (px, pz) => {
+      let lo = Infinity, hi = -Infinity;
+      for (const [a, b] of [[-0.9, -1.4], [0.9, -1.4], [-0.9, 1.4], [0.9, 1.4], [0, 0]]) {
+        const hx = px + right.x * a + fwdFlat.x * b, hz = pz + right.z * a + fwdFlat.z * b;
+        const hgt = this.facility.sampleSupportSurface(hx, probeY, hz).height;
+        lo = Math.min(lo, hgt); hi = Math.max(hi, hgt);
+      }
+      return { ok: hi - lo < 0.35, top: hi };
+    };
+    let best = null;
+    for (const off of [0, 1.2, -1.2, 2.4, -2.4, 3.6, -3.6]) {
+      const px = this.position.x + right.x * off, pz = this.position.z + right.z * off;
+      const L = levelAt(px, pz);
+      if (L.ok && L.top > probeY - 6) { best = { px, pz, top: L.top }; break; }
+    }
+    if (best) { this.position.x = best.px; this.position.z = best.pz; }
+    const surf = this.facility.sampleSupportSurface(this.position.x, probeY, this.position.z);
+    const ground = best ? Math.max(best.top, surf.height) : surf.height;
+    this.position.y = Math.max(this.position.y + 0.3, ground + 0.75 + Math.max(0, this.customs.rideHeightOffset));
     this.velocity.set(0, 0, 0);
     this.angularVelocity.set(0, 0, 0);
     for (const w of this.wheels) w.omega = 0;
@@ -589,7 +614,9 @@ export class VehiclePhysics {
     }
 
     // Track real Mega-Jump Launch -> Peak Height -> Airtime -> Landing Distance!
-    if (this.airborneCount === 4 && !this.onLoop) {
+    const anyDetached = this.wheels.some((w) => w.detached);
+    if (anyDetached || this.onLoop) { this._noJumpT = Math.max(this._noJumpT || 0, 0.6); }
+    if (this.airborneCount === 4 && !this.onLoop && !anyDetached) {
       if (!this._airborneActive) {
         this._airborneActive = true;
         this._jumpStartPos.copy(this.position);
@@ -598,6 +625,7 @@ export class VehiclePhysics {
         this._jumpAirtime = 0;
         this._jumpLaunchSpd = Math.hypot(this.velocity.x, this.velocity.z);
         this._jumpMaxSpd = this._jumpLaunchSpd;
+        this._jumpLaunchFwd = this.forwardSpeedMps;
       }
       this._jumpAirtime += dt;
       this._jumpMaxSpd = Math.max(this._jumpMaxSpd || 0, Math.hypot(this.velocity.x, this.velocity.z));
@@ -608,8 +636,11 @@ export class VehiclePhysics {
         const distM = Math.hypot(this.position.x - this._jumpStartPos.x, this.position.z - this._jumpStartPos.z);
         // A real jump: launched with speed, and the distance matches what that speed could cover
         // (wall-wedge pops and teleports/resets no longer count as MEGA JUMPS).
-        const plausible = (this._jumpLaunchSpd || 0) > 6 && distM <= (this._jumpMaxSpd || 0) * this._jumpAirtime * 1.25 + 3 && !(this._noJumpT > 0);
-        if (distM >= 8.0 && plausible) {
+        // Real jumps only: real speed at take-off (forwards), real height and real airtime.
+        const plausible = (this._jumpLaunchSpd || 0) > 10 && (this._jumpLaunchFwd || 0) > 8
+          && this._jumpPeakRelH >= 1.2 && this._jumpAirtime >= 0.6
+          && distM <= (this._jumpMaxSpd || 0) * this._jumpAirtime * 1.25 + 3 && !(this._noJumpT > 0);
+        if (distM >= 12.0 && plausible) {
           this._jumpSeq += 1;
           this.lastJumpPopup = {
             id: this._jumpSeq,
@@ -884,9 +915,13 @@ export class VehiclePhysics {
     let impactNormal = null;
     let impactPlane = null;
 
+    // With wheels knocked off the floorpan itself sits on the ground: use the body's real underside.
+    const wheelsOff = this.wheels.some((w) => w.detached);
     for (let idx = 0; idx < this.bodyCorners.length; idx++) {
       const localCorner = this.bodyCorners[idx];
-      const rWorld = localCorner.clone().applyQuaternion(this.quaternion);
+      const rWorld = localCorner.clone();
+      if (wheelsOff && idx >= 4) rWorld.y -= 0.09;
+      rWorld.applyQuaternion(this.quaternion);
       const worldPt = this.position.clone().add(rWorld);
       const surf = this.facility.sampleSupportSurface(worldPt.x, worldPt.y + 0.6, worldPt.z);
 

@@ -25,7 +25,9 @@ export async function runThreePassVerification(app) {
   report.pass1.traversalAudit = audit.allPassed && audit.totalBlocked === 0;
   report.pass1.traversalSamples = audit.totalSamples;
 
-  const dhSurf = facility.sampleSurface(0, -1450);
+  // The Dark Hill road here is an elevated deck (the ground under it is grass), so check the deck itself.
+  const dhDeck = facility._evalElevatedTougeDeck(facility._tougeCenterX(-1450), -1450);
+  const dhSurf = dhDeck ? { mu: dhDeck.mu ?? 1.0, height: dhDeck.height } : facility.sampleSurface(0, -1450);
   driving.warpToDistrict('darkhill');
   report.pass1.darkHillValid = dhSurf.mu === 1.0 && Number.isFinite(dhSurf.height);
 

@@ -288,8 +288,8 @@ export class DetachablePartsSystem {
     // Once any part has settled, recall ALL detached parts together.
     if (settled) this.triggerReassemblyNow();
 
-    // 2. All returning parts fly simultaneously at a constant 60 mph (26.82 m/s).
-    const stepDist = this.returnSpeedMps * dt;
+    // 2. All returning parts fly together at 60 mph, plus however fast the vehicle itself is moving
+    // (a jet at 400 kt would otherwise outrun its own panels forever) and a little more each second.
     for (const p of this.parts) {
       if (p.state !== 'reassembling') continue;
       p.socketParent.updateWorldMatrix(true, false);
@@ -297,15 +297,23 @@ export class DetachablePartsSystem {
       p.socketParent.getWorldQuaternion(_tmpQuat);
       _tmpQuat.multiply(p.socketQuat);
 
+      p.returnT = (p.returnT || 0) + dt;
+      const targetSpeed = p._lastTarget && dt > 0 ? p._lastTarget.distanceTo(_tmpTarget) / dt : 0;
+      (p._lastTarget ||= new THREE.Vector3()).copy(_tmpTarget);
+      const speed = this.returnSpeedMps + targetSpeed * 1.2 + 25 * p.returnT * p.returnT;
+      let stepDist = speed * dt;
+      if (p.returnT > 5) stepDist = Infinity; // never stall: after 5 s it simply snaps home
+
       _tmpDir.copy(_tmpTarget).sub(p.worldPos);
       const dist = _tmpDir.length();
-      p.lastStepSpeedMps = this.returnSpeedMps;
+      p.lastStepSpeedMps = speed;
 
       if (dist <= stepDist || dist < 0.05) {
         p.socketParent.add(p.mesh);
         p.mesh.position.copy(p.socketPos);
         p.mesh.quaternion.copy(p.socketQuat);
         p.state = 'attached';
+        p.returnT = 0; p._lastTarget = null;
         this._notifyDetach(p, false);
       } else {
         p.worldPos.addScaledVector(_tmpDir.divideScalar(dist), stepDist);

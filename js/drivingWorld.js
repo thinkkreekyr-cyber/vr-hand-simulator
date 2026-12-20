@@ -345,6 +345,7 @@ export class DrivingWorld {
       this.boatKit = buildBoatKit(THREE, sculptBox, { paint: this.bodyPaintMat, trim: this.trimMat, chrome: this.chromeMat });
       this.carRig.add(this.boatKit.group);
       this.scene.add(this.boatKit.spray);
+      if (this.boatKit.jets) this.scene.add(this.boatKit.jets);
       this.boatBlend = 0;
       this.boatMode = false;
     }
@@ -353,9 +354,11 @@ export class DrivingWorld {
     if (t && this.form === 'car' && !this.coaster?.riding) {
       const bed = t.lakeBed(p.x, p.z);
       if (!this.boatMode && bed < -0.5 && p.y < 0.6) this.toggleBoatMode(true);
-      // Leaving the water no longer forces the car back: the boat can stay a boat on land (G = wheels).
-      if (this.boatMode && !t.inLake(p.x, p.z) && !this.boatWheels && !this._boatHinted) { this._boatHinted = true; this.onBoatHint?.('ON LAND · press G for wheels, N for car'); }
-      if (t.inLake(p.x, p.z)) this._boatHinted = false;
+      // Beached hull (no wheels down) turns back into the car by itself after a moment on land.
+      // With G wheels down the boat stays a boat on land, by choice.
+      const onLand = !t.inLake(p.x, p.z);
+      this._landT = this.boatMode && onLand && !this.boatWheels ? (this._landT || 0) + (dt || 0) : 0;
+      if (this._landT > 1.2) { this._landT = 0; this.toggleBoatMode(false); this.onBoatHint?.('BACK ON LAND · car mode'); }
     }
     if (this.form !== 'car' && this.boatMode) { this.boatMode = false; this.boatWheels = false; }
     // Nothing goes underwater: the car becomes a boat, the jet taxis like a seaplane, the mecha skims the surface.
@@ -414,6 +417,34 @@ export class DrivingWorld {
       const cap = wb > 0.9 ? 18 : 2.5;
       if (spd > cap) { const k3 = Math.exp(-3.0 * dt); ph.velocity.x *= k3; ph.velocity.z *= k3; }
     }
+    // Fire boat: flashing light bar, and the water cannons spray while Fire is held.
+    if (bk.lightRed) {
+      const ph2 = (performance.now() / 160) | 0;
+      bk.lightRed.emissiveIntensity = this.boatMode && ph2 % 2 === 0 ? 3 : 0.2;
+      bk.lightBlue.emissiveIntensity = this.boatMode && ph2 % 2 === 1 ? 3 : 0.2;
+    }
+    if (bk.jets) {
+      const jp = bk.jets.geometry.attributes.position;
+      const firing = this.boatMode && this._fireHeld && eM > 0.9;
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.carRig.quaternion);
+      for (let i = 0; i < bk.jetAge.length; i++) {
+        bk.jetAge[i] += dt;
+        if (firing && bk.jetAge[i] > 1.4 && Math.random() < 0.5) {
+          const c = bk.cannons[i % bk.cannons.length];
+          const o = c.mount.getWorldPosition(new THREE.Vector3());
+          bk.jetAge[i] = 0; jp.setXYZ(i, o.x, o.y + 0.3, o.z);
+          const v = 22 + Math.random() * 3;
+          bk.jetVel[i * 3] = fwd.x * v * Math.cos(c.pitch) + ph.velocity.x + (Math.random() - 0.5);
+          bk.jetVel[i * 3 + 1] = v * Math.sin(c.pitch) + Math.random();
+          bk.jetVel[i * 3 + 2] = fwd.z * v * Math.cos(c.pitch) + ph.velocity.z + (Math.random() - 0.5);
+        }
+        if (bk.jetAge[i] < 1.4) {
+          bk.jetVel[i * 3 + 1] -= 9.8 * dt;
+          jp.setXYZ(i, jp.getX(i) + bk.jetVel[i * 3] * dt, Math.max(0.05, jp.getY(i) + bk.jetVel[i * 3 + 1] * dt), jp.getZ(i) + bk.jetVel[i * 3 + 2] * dt);
+        } else jp.setXYZ(i, 0, -999, 0);
+      }
+      jp.needsUpdate = true;
+    }
     // Spray from the stern while moving on water.
     const pos = bk.spray.geometry.attributes.position;
     const back = new THREE.Vector3(0, 0, 2.3).applyQuaternion(this.physics.quaternion).add(p);
@@ -434,8 +465,8 @@ export class DrivingWorld {
   _ensureKits() {
     if (this.kits) return;
     this.kits = buildModelKits(THREE, sculptBox, { paint: this.bodyPaintMat, trim: this.trimMat, chrome: this.chromeMat, glass: this.glassMat });
-    this.carBodyPivot.add(this.kits.truck, this.kits.hyper);
-    this.kits.truck.visible = this.kits.hyper.visible = false;
+    this.carBodyPivot.add(this.kits.truck, this.kits.hyper, this.kits.semi);
+    this.kits.truck.visible = this.kits.hyper.visible = this.kits.semi.visible = false;
     for (const side of ['left', 'right']) {
       this.jetWingPivots[side].add(this.kits.delta[side], this.kits.airliner[side]);
       this.kits.delta[side].visible = this.kits.airliner[side].visible = false;
@@ -475,6 +506,7 @@ export class DrivingWorld {
     for (const p of this.partsSystem.parts) if (p.id.startsWith('wheel_')) p.mesh.scale.set(...L.wheel);
     this.kits.truck.visible = id === 'truck';
     this.kits.hyper.visible = id === 'supercar';
+    this.kits.semi.visible = id === 'semi';
     this._applyLoftBody(loft);
     if (this.spoilerGroup) {
       this.spoilerGroup.visible = m.spoiler !== false;
@@ -598,7 +630,20 @@ export class DrivingWorld {
     return this.form;
   }
 
+  /** V cycles car -> boat -> jet -> mecha -> car. The fire boat is part of the cycle (no separate key). */
   cycleForm() {
+    if (this.form === 'car' && !this.boatMode && !this.coaster?.riding) {
+      this.toggleBoatMode(true);
+      if (this.boatMode) {
+        const p = this.physics.position, t = this.facility.terrain;
+        if (!t?.inLake(p.x, p.z)) this.toggleBoatWheels(true); // on land: wheels down so it can drive
+        return 'boat';
+      }
+    }
+    if (this.form === 'car' && this.boatMode) {
+      this._boatProbe = false;
+      this.boatMode = false; this.boatWheels = false; // leave boat straight into the jet transformation
+    }
     const idx = VEHICLE_FORMS.indexOf(this.form);
     return this.setForm(VEHICLE_FORMS[(idx + 1) % VEHICLE_FORMS.length]);
   }
@@ -1362,6 +1407,23 @@ export class DrivingWorld {
    *   - Armored Chest Core, Glowing Head Sensor Visor (Top Plane), Dorsal Jump-Jets
    *   - Articulated Shoulder Pauldrons, Upper Arms, Forearm Plates (Left/Right Planes) & 5-Finger Articulated Mecha Hands!
    */
+  /** A small tyre + rim used on the mecha's shoulders and ankles. Axis along Y (rotate to place). */
+  _mechaWheel(r, w) {
+    const g = new THREE.Group();
+    this._mechaTyreMat ||= new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.9 });
+    this._mechaRimMat ||= new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.3, metalness: 0.85 });
+    const tyre = new THREE.Mesh(new THREE.TorusGeometry(r * 0.78, r * 0.24, 10, 24), this._mechaTyreMat);
+    tyre.rotation.x = Math.PI / 2;
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.6, r * 0.6, w * 0.7, 16), this._mechaRimMat);
+    g.add(tyre, rim);
+    for (let k = 0; k < 5; k++) {
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(r * 1.0, w * 0.8, r * 0.12), this._mechaRimMat);
+      spoke.rotation.y = (k / 5) * Math.PI;
+      g.add(spoke);
+    }
+    return g;
+  }
+
   _buildMechaSubAssemblies() {
     this.mechaGroup = new THREE.Group();
     this.mechaGroup.visible = false;
@@ -1411,9 +1473,36 @@ export class DrivingWorld {
     const crest = new THREE.Mesh(sculptBox(0.10, 0.24, 0.54, { key: 'crest', radius: 0.8, airfoil: 0.3, airfoilAxis: 'x', sweep: 0.12 }), chrome);
     crest.position.set(0, 0.34, 0.02);
     headUnit.add(helmet, visor, crest);
+    // Swept, pointed fins at the sides of the helmet ("ears").
+    for (const ex of [-1, 1]) {
+      const finGeo = new THREE.ConeGeometry(0.09, 0.46, 4);
+      finGeo.rotateZ(ex * 0.5).rotateX(0.35);
+      const fin = new THREE.Mesh(finGeo, chrome);
+      fin.position.set(ex * 0.36, 0.2, 0.06);
+      const finBase = new THREE.Mesh(sculptBox(0.1, 0.22, 0.22, { radius: 0.7 }), paint);
+      finBase.position.set(ex * 0.33, 0.02, 0.04);
+      headUnit.add(fin, finBase);
+    }
     this.mechaHeadPivot.add(headUnit);
     this.mechaTorso.add(this.mechaHeadPivot);
     this.partsSystem.registerPart('mechaVisor', headUnit, this.mechaHeadPivot, { plane: 'top', form: 'mecha' });
+
+    // The car's two doors fold onto the back like wings, windows and handles still on them.
+    this.mechaDoorWings = [];
+    for (const dx of [-1, 1]) {
+      const pivot = new THREE.Group();
+      pivot.position.set(dx * 0.42, 1.38, 0.56);
+      pivot.rotation.set(0.18, dx * 0.35, dx * -0.42);
+      const door = new THREE.Mesh(sculptBox(0.1, 0.82, 1.22, { key: 'door', radius: 0.5, crown: 0.1 }), paint);
+      door.position.set(dx * 0.05, 0.25, 0.42);
+      const glass = new THREE.Mesh(sculptBox(0.04, 0.34, 0.86, { radius: 0.6 }), visorMat);
+      glass.position.set(dx * 0.11, 0.48, 0.4);
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, 0.2), chrome);
+      handle.position.set(dx * 0.11, 0.12, 0.72);
+      pivot.add(door, glass, handle);
+      this.mechaTorso.add(pivot);
+      this.mechaDoorWings.push(pivot);
+    }
 
     // Dorsal Jump-Jet Pack + Emissive Plasma Thruster Cones (Zero Smoke!)
     this.mechaThrusterCones = [];
@@ -1449,6 +1538,11 @@ export class DrivingWorld {
       pauldron.position.set(sx * 0.14, 0.16, 0);
       shoulderPivot.add(pauldron);
       this.partsSystem.registerPart(`mechaShoulder${tag}`, pauldron, shoulderPivot, { plane: side, form: 'mecha' });
+      // Car wheel built into the shoulder, tyre facing outward.
+      const sWheel = this._mechaWheel(0.4, 0.26);
+      sWheel.rotation.z = Math.PI / 2;
+      sWheel.position.set(sx * 0.5, 0.18, 0.02);
+      shoulderPivot.add(sWheel);
 
       const upperArm = new THREE.Mesh(sculptBox(0.36, 0.95, 0.38, { key: 'upperArm', radius: 0.8, bottomTaper: 0.15 }), trim);
       upperArm.position.set(sx * 0.12, -0.48, 0);
@@ -1534,6 +1628,11 @@ export class DrivingWorld {
       const footSole = new THREE.Mesh(sculptBox(0.58, 0.22, 1.05, { key: 'footSole', radius: 0.75, noseDrop: 0.45, taperFront: 0.25, crown: 0.15 }), trim);
       footSole.position.set(0, 0.11, -0.16);
       anklePivot.add(footSole);
+      // Smaller wheel on the outside of each ankle.
+      const aWheel = this._mechaWheel(0.26, 0.16);
+      aWheel.rotation.z = Math.PI / 2;
+      aWheel.position.set(sx * 0.34, 0.24, 0.05);
+      anklePivot.add(aWheel);
 
       this.mechaLegs[side] = { hipPivot, kneePivot, anklePivot };
     }
@@ -1920,6 +2019,39 @@ export class DrivingWorld {
     this.carRig.updateMatrixWorld(true);
   }
 
+  /**
+   * Distance culling for scenery (draw calls are expensive on Windows/Direct3D): every few frames,
+   * small props far from the camera are hidden and come back when you get close. Only objects that
+   * were part of the world at build time are touched, and only ones this hid are ever shown again.
+   */
+  _distanceCull() {
+    if ((this._cullTick = (this._cullTick || 0) + 1) % 10 !== 1) return;
+    if (!this._cullList) {
+      const skip = new Set([this.carRig, this.camera, this.facility.terrain?.skyMesh].filter(Boolean));
+      this._cullList = [];
+      const box = new THREE.Box3(), sph = new THREE.Sphere();
+      for (const o of this.scene.children) {
+        if (skip.has(o) || o.isLight || !o.visible || o.frustumCulled === false) continue;
+        box.setFromObject(o);
+        if (box.isEmpty()) continue;
+        box.getBoundingSphere(sph);
+        const r = sph.radius;
+        if (r > 400) continue; // ground, mountains, big landmarks stay on
+        const local = o.worldToLocal(sph.center.clone());
+        this._cullList.push({ o, local, r, far: r < 6 ? 700 : r < 40 ? 1200 : 2200, hidden: false });
+      }
+    }
+    const cam = this.camera.getWorldPosition(this._cullCam || (this._cullCam = new THREE.Vector3()));
+    const c = this._cullTmp || (this._cullTmp = new THREE.Vector3());
+    for (const e of this._cullList) {
+      const o = e.o;
+      c.copy(e.local).applyMatrix4(o.matrixWorld);
+      const out = c.distanceTo(cam) - e.r > e.far;
+      if (out && o.visible) { o.visible = false; e.hidden = true; }
+      else if (!out && e.hidden) { o.visible = true; e.hidden = false; }
+    }
+  }
+
   stepDriving(dt, leftHand, rightHand, driveInputs) {
     const clampedDt = Math.min(dt, 0.05);
     const {
@@ -1945,6 +2077,7 @@ export class DrivingWorld {
       dashKey = false,
       fireWeapon = false,
     } = driveInputs;
+    this._fireHeld = Boolean(fireWeapon) || this._mouseFiring;
 
     // Advance 1.2-second smooth multi-stage mechanical skeletal transformation animation + Camera FOV pulse!
     if (this.transformT < 1.0) {
@@ -1997,7 +2130,8 @@ export class DrivingWorld {
     const mechaTurn = mode === 'switch' ? (Math.abs(rawStick) > 0.08 ? rawStick : gyroRollNorm) : keyboardSteer;
     const mechaStrafe = yawKey;
 
-    this._physAccumulator = Math.min(this._physAccumulator + clampedDt, 0.06);
+    // At most 4 physics steps per frame: a slow frame must not schedule even more work for the next one.
+    this._physAccumulator = Math.min(this._physAccumulator + clampedDt, 4 * PHYS_DT);
     let steerOut = {
       wheelAngleDeg: this.steering.wheelAngleDeg,
       wheelAngleRad: THREE.MathUtils.degToRad(this.steering.wheelAngleDeg),
@@ -2237,6 +2371,7 @@ export class DrivingWorld {
       ? this.mecha.gait.slice(0, 3)
       : this.physics.getGearLabel();
     this._renderDashboard(steerOut, mph, gear, throttle, brake);
+    this._distanceCull();
     this.renderer.render(this.scene, this.camera);
 
     return {
@@ -2296,6 +2431,13 @@ export class DrivingWorld {
   }
 
   _renderDashboard(steerOut, mph = 0, gear = 'D1', throttle = 0, brake = 0) {
+    // The in-car screen is only seen from the cockpit; redrawing + re-uploading it every frame
+    // (a GPU sync on Windows) was wasted work in the outside views. 20 Hz is plenty for a gauge.
+    const vm = this.getViewMode();
+    if (vm === 'chase') return;
+    const now = performance.now();
+    if (now - (this._dashLastT || 0) < 50) return;
+    this._dashLastT = now;
     const ctx = this.dashCtx;
     const w = this.dashCanvas.width;
     const h = this.dashCanvas.height;
@@ -2319,22 +2461,23 @@ export class DrivingWorld {
 
     // Center Digital Speedometer + Flip Alert
     ctx.fillStyle = this.physics.isFlipped ? '#fca5a5' : '#f8fafc';
-    ctx.font = '800 64px "SF Mono", Menlo, monospace';
+    // Digits sit in the lower half of the screen, below the steering wheel rim seen from the seat.
+    ctx.font = '800 52px "SF Mono", Menlo, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(this.physics.isFlipped ? 'FLIP' : String(mph).padStart(2, '0'), w / 2, 86);
+    ctx.fillText(this.physics.isFlipped ? 'FLIP' : String(mph).padStart(2, '0'), w / 2, 118);
 
     ctx.fillStyle = '#38bdf8';
     ctx.font = '700 15px "SF Mono", Menlo, monospace';
     ctx.fillText(
       this.physics.isFlipped ? 'PRESS FLIP UP BUTTON' : `MPH · ${gear} · SW ${Math.round(steerOut.wheelAngleDeg)}°`,
       w / 2,
-      134
+      158
     );
 
     ctx.fillStyle = '#94a3b8';
     ctx.font = '600 12px "SF Mono", Menlo, monospace';
-    ctx.fillText(`FL ${steerOut.flDeg.toFixed(1)}° / FR ${steerOut.frDeg.toFixed(1)}° · μ ${this.physics.currentMu.toFixed(2)}`, w / 2, 160);
+    ctx.fillText(`FL ${steerOut.flDeg.toFixed(1)}° / FR ${steerOut.frDeg.toFixed(1)}° · μ ${this.physics.currentMu.toFixed(2)}`, w / 2, 178);
 
     // Live GAS (green) & BRAKE (red) bars
     const pedH = 66;

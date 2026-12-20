@@ -145,7 +145,7 @@ function applyVehicleModel(kind, id, announce = true) {
 function cycleVehicleModel() {
   const d = envManager.driving;
   const kind = d.getForm() === 'jet' ? 'jet' : 'car';
-  const ids = kind === 'jet' ? ['fighter', 'delta', 'airliner'] : ['gt', 'truck', 'supercar'];
+  const ids = kind === 'jet' ? ['fighter', 'delta', 'airliner'] : ['gt', 'truck', 'supercar', 'semi'];
   const cur = kind === 'jet' ? (d.jetModel || 'fighter') : (d.carModel || 'gt');
   applyVehicleModel(kind, ids[(ids.indexOf(cur) + 1) % ids.length]);
 }
@@ -164,6 +164,8 @@ const btnDriveCam = document.getElementById('btn-drive-cam');
 
 // Live Vehicle Customs Drawer & Chase Speedometer HUD
 const customsDrawer = document.getElementById('customs-drawer');
+// Customs "open" state is the sheet's customs tab when the bottom sheet is in use.
+const customsIsOpen = () => (window.__sheet ? window.__sheet.isOpen('customs') : !customsDrawer.classList.contains('hidden'));
 const btnCustomsClose = document.getElementById('btn-customs-close');
 const btnCustomsReset = document.getElementById('btn-customs-reset');
 const presetButtons = Array.from(document.querySelectorAll('[data-preset]'));
@@ -447,6 +449,7 @@ function setMenuVisible(visible) {
 }
 
 function setCustomsVisible(visible) {
+  if (window.__sheet) { visible ? window.__sheet.open('customs') : window.__sheet.close(); btnCustoms.classList.toggle('active-chip', visible); return; }
   customsDrawer.classList.toggle('hidden', !visible);
   btnCustoms.classList.toggle('active-chip', visible);
   chaseSpeedoHud.classList.toggle('shifted-left', visible);
@@ -577,6 +580,7 @@ function updateChaseSpeedoHud(d) {
 
   renderSpeedoDial(d.mph, d.rpm);
   hudMphVal.textContent = String(d.mph);
+  hudMphVal.classList.toggle('long', String(d.mph).length >= 4);
   hudKmhVal.textContent = `${d.kmh} KM/H`;
 
   hudSelectorSpans.forEach((sp) => {
@@ -714,12 +718,14 @@ function setVehicleForm(nextForm) {
   if (envManager.activeEnvId !== 'driving') return;
   const f = nextForm ? envManager.driving.setForm(nextForm) : envManager.driving.cycleForm();
   syncFormUi();
-  const banner = f === 'jet'
+  const banner = f === 'boat'
+    ? 'TRANSFORMING -> EMERGENCY FIRE BOAT (FIRE: WATER CANNONS · G: WHEELS)'
+    : f === 'jet'
     ? 'TRANSFORMING -> 6-DOF AERODYNAMIC JET MODE (G: GEAR · SHIFT: AFTERBURNER)'
     : f === 'mecha'
     ? 'TRANSFORMING -> BIPEDAL TRANSFORMER MECHA (SHIFT: SPRINT · SPACE: JUMP/HOVER · C: DASH)'
     : 'TRANSFORMING -> 4WD PROVING GROUNDS CAR MODE';
-  showWorldToast(banner, f === 'jet' ? '#38bdf8' : f === 'mecha' ? '#a855f7' : '#34d399');
+  showWorldToast(banner, f === 'boat' ? '#ef4444' : f === 'jet' ? '#38bdf8' : f === 'mecha' ? '#a855f7' : '#34d399');
 }
 
 function handleGlobalAction(action, payload) {
@@ -732,6 +738,8 @@ function handleGlobalAction(action, payload) {
       const on = envManager.driving.toggleBoatMode();
       showWorldToast(on ? 'BOAT MODE · G for land wheels' : 'CAR MODE', '#38bdf8');
     }
+  } else if (action === 'cycleCamera') {
+    if (envManager.activeEnvId === 'driving') btnDriveCam.click();
   } else if (action === 'cycleVehicleModel') {
     if (envManager.activeEnvId === 'driving') cycleVehicleModel();
   } else if (action === 'cycleForm') {
@@ -851,7 +859,7 @@ function handleGlobalAction(action, payload) {
     }
   } else if (action === 'toggleCustoms') {
     if (envManager.activeEnvId === 'driving') {
-      setCustomsVisible(customsDrawer.classList.contains('hidden'));
+      setCustomsVisible(!customsIsOpen());
     }
   } else if (action === 'reassembleCar') {
     if (envManager.activeEnvId === 'driving') {
@@ -1063,10 +1071,10 @@ function updateContextControlPill() {
       ctxPillKeys.textContent = 'WASD move · Shift sprint · Space jump · Q/E blasters · ⇧Q/⇧E blades · click fire · right-click slash';
     } else if (envManager.driving.boatMode) {
       ctxPillMode.textContent = 'BOAT';
-      ctxPillKeys.textContent = 'W/S throttle · A/D steer · G land wheels · N back to car · V transform';
+      ctxPillKeys.textContent = 'W/S throttle · A/D steer · G land wheels · Fire water cannons · V next form';
     } else {
       ctxPillMode.textContent = 'CAR';
-      ctxPillKeys.textContent = 'WASD drive · Space drift · [ ] gears · Q/E blasters · H repair · M model · N boat · V transform';
+      ctxPillKeys.textContent = 'WASD drive · Space drift · [ ] gears · Q/E blasters · H repair · M model · V transform (boat in cycle)';
     }
   } else if (envId === 'workbench') {
     ctxPillMode.textContent = 'SANDBOX';
@@ -1425,7 +1433,7 @@ formPickButtons.forEach((btn) => {
   });
 });
 btnCustoms.addEventListener('click', () => {
-  setCustomsVisible(customsDrawer.classList.contains('hidden'));
+  setCustomsVisible(!customsIsOpen());
   btnCustoms.blur();
 });
 btnCustomsClose.addEventListener('click', () => setCustomsVisible(false));
@@ -1854,5 +1862,45 @@ function tick(now) {
 
 // Expose clean runtime API for automated telemetry & 3-pass physics/geometry verification
 window.__simApp = { applyVehicleModel, envManager, keyCtrl, switchCtrl, phoneBridge, applyCustomsUpdate, setEnvironment, setControlMode, setVehicleForm, toggleFullscreen, runThreePassVerification };
+
+// === Bottom sheet (game-style): one dock at the bottom; Settings and Customs slide up as tabs ===
+(function buildBottomSheet() {
+  const panel = document.querySelector('.control-panel');
+  if (!panel || !customsDrawer) return;
+  const dock = document.createElement('nav');
+  dock.id = 'bottom-dock';
+  dock.innerHTML = '<button data-tab="settings"><span class="ico">⚙</span>Settings</button><button data-tab="customs"><span class="ico">🎨</span>Customs</button>';
+  const sheet = document.createElement('section');
+  sheet.id = 'bottom-sheet';
+  sheet.innerHTML = '<div class="sheet-grip"></div><header class="sheet-tabs"><button data-tab="settings">Settings</button><button data-tab="customs">Customs</button><button class="sheet-close" title="Close">×</button></header><div class="sheet-body"><div class="sheet-pane" data-pane="settings"></div><div class="sheet-pane" data-pane="customs"></div></div>';
+  document.body.append(sheet, dock);
+  sheet.querySelector('[data-pane="settings"]').appendChild(panel);
+  sheet.querySelector('[data-pane="customs"]').appendChild(customsDrawer);
+  customsDrawer.classList.remove('hidden');
+  let current = null;
+  const show = (tab) => {
+    current = tab;
+    sheet.classList.toggle('open', !!tab);
+    document.body.classList.toggle('sheet-open', !!tab);
+    for (const b of sheet.querySelectorAll('[data-tab]')) b.classList.toggle('active', b.dataset.tab === tab);
+    for (const b of dock.querySelectorAll('[data-tab]')) b.classList.toggle('active', b.dataset.tab === tab);
+    for (const p of sheet.querySelectorAll('.sheet-pane')) p.classList.toggle('active', p.dataset.pane === tab);
+    btnCustoms.classList.toggle('active-chip', tab === 'customs');
+    if (!tab && document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  };
+  window.__sheet = { open: (t) => show(t), close: () => show(null), isOpen: (t) => current === t };
+  const toggle = (t) => show(current === t ? null : t);
+  dock.addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) { toggle(b.dataset.tab); b.blur(); } });
+  sheet.addEventListener('click', (e) => {
+    if (e.target.closest('.sheet-close')) { show(null); return; }
+    const b = e.target.closest('.sheet-tabs [data-tab]'); if (b) show(b.dataset.tab);
+  });
+  // Drag the grip down to close.
+  let y0 = null;
+  sheet.querySelector('.sheet-grip').addEventListener('pointerdown', (e) => { y0 = e.clientY; });
+  window.addEventListener('pointerup', (e) => { if (y0 !== null && e.clientY - y0 > 40) show(null); y0 = null; });
+  // The old in-panel collapse button now closes the sheet.
+  document.querySelector('.control-panel .panel-collapse, #btn-panel-collapse')?.addEventListener('click', () => show(null));
+})();
 
 requestAnimationFrame(tick);

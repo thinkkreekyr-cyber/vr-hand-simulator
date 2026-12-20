@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TerrainWorld, ringPlaneGeometry } from './terrainWorld.js';
+import { Circuits } from './circuits.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
@@ -334,6 +335,12 @@ export class TestFacility {
       pitXMin: 880,
       pitXMax: 1680,
     };
+    // Ramps up onto the banking where roads meet the outer wall (wall is open there).
+    // Each entry runs radially out from the west turn centre (xMin, cz) along (ux, uz).
+    this.speedway.entries = [
+      { ux: -1, uz: 0, label: 'WEST ENTRY' },
+      (() => { const ex = 760 - this.speedway.xMin, ez = 311 - this.speedway.cz, L = Math.hypot(ex, ez); return { ux: ex / L, uz: ez / L, label: 'NORTH BOULEVARD ENTRY' }; })(),
+    ];
     this.lapState = {
       lapCount: 0,
       currentLapStart: null,
@@ -353,12 +360,9 @@ export class TestFacility {
       zSummit: -1940,
       summitY: 56.0,
       summitR: 54.0,
-      escapeRamps: [
-        // Branch #1: connects flush at z = -740 (where Touge centerX = 0 on mid-valley straightaway, heading South downhill)
-        { name: 'RUNAWAY ESCAPE RAMP #1', cx: 20.0,  zStart: -740, zEnd: -660, halfW: 9, height: 6.5, mu: 0.45, crr: 0.5, side: 1 },
-        // Branch #2: connects flush at z = -1413 (where upper Touge sweeps through x = 0 heading South downhill)
-        { name: 'RUNAWAY ESCAPE RAMP #2', cx: -20.0, zStart: -1413, zEnd: -1333, halfW: 9, height: 7.5, mu: 0.45, crr: 0.5, side: -1 },
-      ],
+      // The two straight runaway ramps crossed the curving road diagonally (rails and deck across the lane);
+      // removed until they can follow the road properly.
+      escapeRamps: [],
     };
 
     // === D. WEST 8 PARALLEL MULTI-FRICTION TEST LANES (μ = 0.01 to 10.00, 640m LONG, ZERO OVERLAP!) ===
@@ -459,6 +463,11 @@ export class TestFacility {
     if (this.terrain.ranchSpawn) DISTRICT_SPAWNS.ranch = { label: 'Ranch Paddock', ...this.terrain.ranchSpawn };
     if (this.terrain.lakeSpawn) DISTRICT_SPAWNS.lake = { label: 'Crystal Lake (Boat Mode)', ...this.terrain.lakeSpawn };
     if (this.terrain.coasterSpawn) DISTRICT_SPAWNS.coaster = { label: 'Skyloop Coaster', ...this.terrain.coasterSpawn };
+    try {
+      this.circuits = new Circuits(this, this.terrain, this.scene);
+      Object.assign(DISTRICT_SPAWNS, this.circuits.spawns);
+    } catch (e) { console.warn('circuits', e); }
+    try { this._flushSupportColumns(); } catch (e) { console.warn('pillars', e); }
     try { this._batchStaticMeshes(); } catch (e) { console.warn('static batching skipped', e); }
   }
 
@@ -491,6 +500,18 @@ export class TestFacility {
   }
 
   /** Smooth Speedway Progressive Banking Height: 0° inner apron -> 12° -> 22° -> 30° upper wall */
+  /** The speedway entry ramp a point lies on (within 16 m of its centre line), or null. */
+  _speedwayEntryAt(x, z, halfW = 16) {
+    const sw = this.speedway;
+    if (x >= sw.xMin || !sw.entries) return null;
+    const rx = x - sw.xMin, rz = z - sw.cz;
+    for (const e of sw.entries) {
+      const along = rx * e.ux + rz * e.uz;
+      if (along > 0 && Math.abs(rx * e.uz - rz * e.ux) < halfW) return e;
+    }
+    return null;
+  }
+
   _evalSpeedwayHeight(x, z) {
     const sw = this.speedway;
     const xClamp = THREE.MathUtils.clamp(x, sw.xMin, sw.xMax);
@@ -511,7 +532,7 @@ export class TestFacility {
     }
     // Outside the wall is open ground. The only exception is the west entry ramp (|z| < 16),
     // a 70 m drawn ramp that climbs to the top of the banking where the wall is open.
-    if (dx < 0 && Math.abs(dz) < 16 && r <= sw.rOuter + 70) {
+    if (r <= sw.rOuter + 70 && this._speedwayEntryAt(x, z)) {
       const yPeak = sw.trackW * 0.313 * bankScale;
       const t = 1 - (r - sw.rOuter) / 70; // 0 at the bottom, 1 at the top
       const f = 0.25, k = 1 / (1 - f);
@@ -758,6 +779,23 @@ export class TestFacility {
   /**
    * 100% Deterministic Ground Surface Friction & Normal Sampler (Default μ = 1.00 everywhere!).
    */
+  /** True on any paved ground: road strips, raised ramps/decks, or a district's asphalt pads. */
+  _isPaved(x, z, h) {
+    if (h > 0.05 + (this.terrain?.heightAt?.(x, z) ?? 0)) return true; // built structure above the ground
+    if (Math.hypot(x, z - 135) < 22) return true;
+    for (const r of this.roadRects || []) {
+      const lx = x - r.x, lz = z - r.z;
+      if (Math.abs(lx * r.c - lz * r.s) <= r.hw && Math.abs(lx * r.s + lz * r.c) <= r.hl) return true;
+    }
+    const g = this.gymkhana;
+    if (Math.hypot(x - g.cx, z - g.cz) < g.rLarge + 12) return true;
+    if (Math.abs(x - g.slalomX) < 16 && z > g.slalomZStart - 15 && z < g.slalomZEnd + 15) return true;
+    if (Math.hypot(x - g.fig8X, z - g.fig8Z) < g.fig8R * 2 + 12) return true;
+    if (this._evalTougeHeight(x, z) > 0.01) return true;
+    if (this.circuits?.isPaved(x, z)) return true;
+    return false;
+  }
+
   sampleSurface(x, z) {
     const h = this._heightOnly(x, z);
     const eps = 0.10;
@@ -808,7 +846,8 @@ export class TestFacility {
     const rSw = Math.hypot(x - xClamp, z - sw.cz);
     if (rSw >= sw.rApronInner && rSw <= sw.rOuter + 6) {
       const inPit = z >= sw.pitZMin && z <= sw.pitZMax && x >= sw.pitXMin && x <= sw.pitXMax;
-      return { height: h, normal, mu: 1.00, crr: 0.012, zone: inPit ? 'SPEEDWAY PIT LANE' : '4KM SUPERSPEEDWAY' };
+      const pv = rSw <= sw.rOuter + 0.5 || this._isPaved(x, z, h);
+      return { height: h, normal, mu: pv ? 1.00 : 0.65, crr: pv ? 0.012 : 0.03, zone: inPit ? 'SPEEDWAY PIT LANE' : '4KM SUPERSPEEDWAY' };
     }
 
     // 7. Check North Mountain Touge & Canyon Bridge (μ = 1.00)
@@ -819,15 +858,18 @@ export class TestFacility {
       if (Math.hypot(x, z - this.touge.zSummit) <= this.touge.summitR + 10) {
         return { height: h, normal, mu: 1.00, crr: 0.013, zone: 'MOUNTAIN SUMMIT PLAZA' };
       }
-      return { height: h, normal, mu: 1.00, crr: 0.014, zone: 'MOUNTAIN TOUGE PASS' };
+      const pv = this._isPaved(x, z, h);
+      return { height: h, normal, mu: pv ? 1.00 : 0.65, crr: pv ? 0.014 : 0.03, zone: 'MOUNTAIN TOUGE PASS' };
     }
 
     // 8. Check South Gymkhana & Cloverleaf (μ = 1.00)
     if (z > 320 && z < 840 && Math.abs(x) < 240) {
-      return { height: h, normal, mu: 1.00, crr: 0.014, zone: 'GYMKHANA SKIDPAD ARENA' };
+      const pv = this._isPaved(x, z, h);
+      return { height: h, normal, mu: pv ? 1.00 : 0.65, crr: pv ? 0.014 : 0.03, zone: 'GYMKHANA SKIDPAD ARENA' };
     }
     if (z >= 840 && z <= 1320 && Math.abs(x) < 280) {
-      return { height: h, normal, mu: 1.00, crr: 0.014, zone: 'CLOVERLEAF INTERCHANGE' };
+      const pv = this._isPaved(x, z, h);
+      return { height: h, normal, mu: pv ? 1.00 : 0.65, crr: pv ? 0.014 : 0.03, zone: 'CLOVERLEAF INTERCHANGE' };
     }
 
     // 8B. Check Boss Battle Arena (250m Colosseum, μ = 1.00)
@@ -843,7 +885,16 @@ export class TestFacility {
     });
     const T = this.terrain;
     if (T) {
-      if (T.city && Math.abs(x - T.city.x) < T.city.half + 50 && Math.abs(z - T.city.z) < T.city.half + 50) return { height: h, normal, mu: 1.00, crr: 0.014, zone: 'NEON HEIGHTS CITY' };
+      if (T.city && Math.abs(x - T.city.x) < T.city.half + 50 && Math.abs(z - T.city.z) < T.city.half + 50) {
+        const pv = (Math.abs(x - T.city.x) < T.city.half && Math.abs(z - T.city.z) < T.city.half) || onRoad || !!this.circuits?.isPaved(x, z);
+        if (this.circuits?.gp && this.circuits.isPaved(x, z) && !(Math.abs(x - T.city.x) < T.city.half && Math.abs(z - T.city.z) < T.city.half)) return { height: h, normal, mu: 1.0, crr: 0.013, zone: 'NEON HEIGHTS GRAND PRIX' };
+        return { height: h, normal, mu: pv ? 1.00 : 0.65, crr: pv ? 0.014 : 0.03, zone: 'NEON HEIGHTS CITY' };
+      }
+      if (T.stadium) {
+        const st = T.stadium, rr = Math.hypot(Math.max(0, Math.abs(x - st.cx) - st.Ls), z - st.cz);
+        if (rr < st.outer + 45) { const pv = this._isPaved(x, z, h); return { height: h, normal, mu: pv ? 1.0 : 0.65, crr: pv ? 0.013 : 0.03, zone: rr > st.inner - 5 && pv ? 'CYCLONE BOWL' : 'CYCLONE BOWL INFIELD' }; }
+      }
+      if (T.spiralSite && Math.hypot(x - T.spiralSite.x, z - T.spiralSite.z) < 70) { const pv = this._isPaved(x, z, h); return { height: h, normal, mu: pv ? 1.0 : 0.65, crr: pv ? 0.014 : 0.03, zone: 'SKY SPIRAL' }; }
       if (T.bowl && Math.hypot(x - T.bowl.x, z - T.bowl.z) < T.bowl.outer) return { height: h, normal, mu: 1.00, crr: 0.013, zone: 'STUNT BOWL' };
       if (T.megaRamp && T._megaRampHeight(x, z) > 0.01) return { height: h, normal, mu: 1.00, crr: 0.013, zone: 'MEGA RAMP' };
       if (T.ranch && Math.abs(x - T.ranch.x) < T.ranch.half && Math.abs(z - T.ranch.z) < T.ranch.half) return { height: h, normal, mu: 0.65, crr: 0.03, zone: 'RANCH PADDOCK' };
@@ -893,6 +944,8 @@ export class TestFacility {
    * Escape Ramps, Cloverleaf Overpass +8.5m, AND ground terrain cleanly for chassis, Jet gear, Mecha IK & detached parts!).
    */
   sampleSupportSurface(x, y, z) {
+    const hs = this.circuits?.helixSurface(x, y, z);
+    if (hs) return hs;
     // 1. Elevated Cloverleaf Overpass Deck (y = 8.5m)
     const ov = this.overpass;
     if (
@@ -1074,6 +1127,19 @@ export class TestFacility {
       }
     }
 
+    // 2C. Sky Spiral helix decks (multi-level)
+    if (this.circuits?.spiral && chassisUp.y > 0.22) {
+      const probe = worldMount.clone().addScaledVector(chassisDown, restLen);
+      const hs = this.circuits.helixSurface(probe.x, worldMount.y, probe.z);
+      if (hs) {
+        const align = chassisUp.dot(hs.normal);
+        const dist = (worldMount.y - hs.height) / Math.max(align, 0.22);
+        if (dist >= -0.3 && dist <= maxRay && (!best || dist < best.dist)) {
+          best = { hit: true, dist: Math.max(0.02, dist), contactPoint: new THREE.Vector3(probe.x, hs.height, probe.z), normal: hs.normal, mu: hs.mu, crr: hs.crr, zone: hs.zone, isLoop: false };
+        }
+      }
+    }
+
     // 3. Ground / Speedway / Touge / Ramps / 8-Friction Lanes
     if (chassisUp.y > 0.22) {
       const probe = worldMount.clone().addScaledVector(chassisDown, restLen);
@@ -1243,6 +1309,7 @@ export class TestFacility {
       if (position.y < localRampY - 0.3 || position.y > localRampY + 1.95) continue;
       const halfSpan = gr.halfW - 1.15;
       const dx = position.x - gr.cx;
+      if (gr.skipFn && gr.skipFn(gr.cx + Math.sign(dx) * gr.halfW, position.z)) continue;
       if (Math.abs(dx) > halfSpan && Math.abs(dx) < gr.halfW + 1.4) {
         const sign = Math.sign(dx);
         position.x = gr.cx + sign * halfSpan;
@@ -1320,10 +1387,10 @@ export class TestFacility {
     const dx = position.x - xClamp;
     const dz = position.z - sw.cz;
     const rSw = Math.hypot(dx, dz);
-    const inWestAccessTunnel = position.x < sw.xMin && Math.abs(dz) < 16.0;
+    const inWestAccessTunnel = !!this._speedwayEntryAt(position.x, position.z);
     const rW = Math.min(rSw, sw.rOuter - 0.01) / Math.max(rSw, 0.01);
     const bankWallTop = this._evalSpeedwayHeight(xClamp + dx * rW, sw.cz + dz * rW) + 3.4;
-    if (!inWestAccessTunnel && rSw > sw.rOuter - 1.8 && rSw < sw.rOuter + 2.6 && position.y < bankWallTop) {
+    if (!inWestAccessTunnel && rSw > sw.rOuter - 1.8 && rSw < sw.rOuter + 2.6 && position.y < bankWallTop + 4.5) { // wall + catch fence
       // Two-sided: a car hitting the wall from OUTSIDE used to get pulled through it into the track.
       const inv = 1 / Math.max(rSw, 0.01);
       const insideWall = rSw < sw.rOuter + 0.4;
@@ -1343,6 +1410,31 @@ export class TestFacility {
         hitWall = true;
       }
     }
+
+    // 2B. Cyclone Bowl outer wall (open at the south gate) and Sky Spiral rails
+    const C = this.circuits;
+    if (C?.stadium) {
+      const st = C.stadium;
+      const qx = Math.max(0, Math.abs(position.x - st.cx) - st.Ls), qz = position.z - st.cz;
+      const r = Math.hypot(qx, qz), wallR = st.outer + 0.6;
+      const top = C.stadiumHeight(position.x, position.z) + 7.5;
+      if (r > wallR - 1.6 && r < wallR + 2.2 && position.y < top && !C._stadiumGate(position.x, position.z)) {
+        const inside = r < wallR + 0.3;
+        const sx = Math.sign(position.x - st.cx) || 1;
+        const nx = (qx / Math.max(r, 0.01)) * sx * (inside ? -1 : 1), nz = (qz / Math.max(r, 0.01)) * (inside ? -1 : 1);
+        const pen = inside ? r - (wallR - 1.6) : (wallR + 2.2) - r;
+        position.x += nx * pen; position.z += nz * pen;
+        const vn = velocity.x * nx + velocity.z * nz;
+        if (vn < 0) {
+          if (-vn > maxImpactDv) { maxImpactDv = -vn; impactNormal = new THREE.Vector3(nx, 0, nz); }
+          velocity.x -= nx * vn * 1.18; velocity.z -= nz * vn * 1.18; hitWall = true;
+        }
+      }
+    }
+    const gpw = C?.resolveGpBarrier(position, velocity);
+    if (gpw && gpw.dv > 0) { if (gpw.dv > maxImpactDv) { maxImpactDv = gpw.dv; impactNormal = gpw.normal; } hitWall = true; }
+    const spw = C?.resolveSpiralWalls(position, velocity);
+    if (spw && spw.dv > 0) { if (spw.dv > maxImpactDv) { maxImpactDv = spw.dv; impactNormal = spw.normal; } hitWall = true; }
 
     // 3. Boss Battle Arena Hollow Colosseum Perimeter Wall (open at all 4 36m Gates & open sky dome above y = 15m!)
     const ba = this.bossArena;
@@ -1625,7 +1717,7 @@ export class TestFacility {
    * Builds crisp dual-beam steel side guardrails (visual + solid physical rails) along any Z-aligned ramp!
    * Stores heightFn so the physical collider exists strictly at the actual rendered steel rail height (ZERO sky curtains!).
    */
-  _addRampGuardrails(cx, halfW, zMin, zMax, accentHex = '#f59e0b', evalHeightFn = null, registerPhysics = true) {
+  _addRampGuardrails(cx, halfW, zMin, zMax, accentHex = '#f59e0b', evalHeightFn = null, registerPhysics = true, skipFn = null) {
     const hFn = evalHeightFn || ((x, z) => this._heightOnly(x, z));
     const postMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.45, metalness: 0.75 });
     const railMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.32, metalness: 0.80 });
@@ -1635,10 +1727,18 @@ export class TestFacility {
     const segs = Math.max(8, Math.round((zMax - zMin) / 4));
     for (const side of [-1, 1]) {
       const gx = cx + side * (halfW - 0.15);
-      const ptsLow = [];
-      const ptsHigh = [];
+      let ptsLow = [];
+      let ptsHigh = [];
+      const flush = () => {
+        if (ptsLow.length >= 2) {
+          this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ptsLow), ptsLow.length * 2, 0.085, 6, false), railMat));
+          this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ptsHigh), ptsHigh.length * 2, 0.07, 6, false), accentMat));
+        }
+        ptsLow = []; ptsHigh = [];
+      };
       for (let i = 0; i <= segs; i++) {
         const z = THREE.MathUtils.lerp(zMin, zMax, i / segs);
+        if (skipFn && skipFn(gx, z)) { flush(); continue; } // open where a road crosses the rail line
         const y = hFn(gx, z);
         if (y > maxH) maxH = y;
         ptsLow.push(new THREE.Vector3(gx, y + 0.48, z));
@@ -1649,12 +1749,11 @@ export class TestFacility {
           this.scene.add(post);
         }
       }
-      this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ptsLow), segs * 2, 0.085, 6, false), railMat));
-      this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ptsHigh), segs * 2, 0.07, 6, false), accentMat));
+      flush();
     }
 
     if (registerPhysics) {
-      this.rampGuardrails.push({ cx, halfW, zMin, zMax, heightFn: hFn, maxH });
+      this.rampGuardrails.push({ cx, halfW, zMin, zMax, heightFn: hFn, maxH, skipFn });
     }
   }
 
@@ -1807,20 +1906,40 @@ export class TestFacility {
 
   _addSupportColumn(x, z, topY, radius = 0.85, addCollider = false) {
     if (topY < 0.7) return;
+    if (addCollider) this.staticBlocks.push({ cx: x, cz: z, hx: radius, hz: radius, h: topY });
+    // Visuals are placed once the whole world exists, so each pillar can be checked against every road.
+    (this._colQueue ||= []).push([x, z, topY, radius, addCollider]);
+  }
+
+  /** Places queued pillars: never through a lower deck/road, never buried, never standing on a road. */
+  _flushSupportColumns() {
+    for (const [x, z, topY, radius, solid] of this._colQueue || []) {
+      const ground = this.terrain?.heightAt?.(x, z) ?? 0;
+      let top = topY;
+      // A drivable surface between the ground and the pillar top: tuck the pillar under it instead.
+      const mid = this.sampleSupportSurface(x, top - 0.6, z).height;
+      if (mid > ground + 0.4 && mid < top - 0.6) top = mid;
+      if (top - ground < 1.0) continue;
+      if (!solid && ground < 0.5 && this._isPaved(x, z, ground) && radius < 2) continue; // would stand in a road
+      this._placeColumn(x, z, top, radius, ground);
+    }
+    this.columnStats = { queued: (this._colQueue || []).length, placed: this._colPlaced || 0 };
+    this._colQueue = [];
+  }
+
+  _placeColumn(x, z, topY, radius, ground = 0) {
     if (!this._colMat) {
       this._colMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.72, metalness: 0.22 });
       this._capMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.65, metalness: 0.35 });
     }
     // Cap tucks under the deck (top 0.35 m below it) so nothing pokes through the road surface.
-    const top = topY - 0.35;
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.88, radius, top, 10), this._colMat);
-    shaft.position.set(x, top * 0.5, z);
+    const top = topY - 0.35, base = ground - 0.6;
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.88, radius, top - base, 10), this._colMat);
+    shaft.position.set(x, (top + base) * 0.5, z);
     const cap = new THREE.Mesh(new THREE.BoxGeometry(radius * 2.5, 0.5, radius * 2.5), this._capMat);
     cap.position.set(x, top - 0.25, z);
     this.scene.add(shaft, cap);
-    if (addCollider) {
-      this.staticBlocks.push({ cx: x, cz: z, hx: radius, hz: radius, h: topY });
-    }
+    this._colPlaced = (this._colPlaced || 0) + 1;
   }
 
   _addFlatRoad(x, z, w, l, rotY = 0, y = 0.03, offset = -2, tex = null) {
@@ -1985,8 +2104,8 @@ export class TestFacility {
     }
 
     // Bidirectional Entry Gantries on BOTH South & North mouths!
-    this._buildSignGantry(lp.entryX, cz + lp.clothoidLen + 4, lp.name, 'SOUTH ENTRY · BIDIRECTIONAL (μ=1.00)', lp.accent, 0, lp.halfW * 2 + 2);
-    this._buildSignGantry(lp.entryX + lp.shiftX, cz - lp.clothoidLen - 4, lp.name, 'NORTH ENTRY · BIDIRECTIONAL (μ=1.00)', lp.accent, Math.PI, lp.halfW * 2 + 2);
+    this._buildSignGantry(lp.entryX, cz + lp.clothoidLen + 16, lp.name, 'SOUTH ENTRY · BIDIRECTIONAL (μ=1.00)', lp.accent, 0, lp.halfW * 2 + 2);
+    this._buildSignGantry(lp.entryX + lp.shiftX, cz - lp.clothoidLen - 16, lp.name, 'NORTH ENTRY · BIDIRECTIONAL (μ=1.00)', lp.accent, Math.PI, lp.halfW * 2 + 2);
   }
 
   _buildEllipticalSpeedwayVisual() {
@@ -2071,7 +2190,7 @@ export class TestFacility {
     // Outside SAFER Barrier Wall + Catch-Fence Ring
     const saferMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.55, metalness: 0.15 });
     // The wall is open at the west entry ramp, so draw it in runs that skip the gap.
-    const inGap = (v) => v.x < sw.xMin && Math.abs(v.z - sw.cz) < 17;
+    const inGap = (v) => !!this._speedwayEntryAt(v.x, v.z, 17);
     let run = [];
     const flush = () => { if (run.length > 3) this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(run), run.length * 2, 0.9, 6, false), saferMat)); run = []; };
     const startIdx = outerWallPts.findIndex(inGap);
@@ -2082,9 +2201,16 @@ export class TestFacility {
     }
     flush();
     // West entry ramp up onto the banking (ground level -> top of the wall gap), drawn from the same height function.
-    const rx1 = sw.xMin - sw.rOuter, rx0 = rx1 - 70;
-    this._buildHeightPatch(rx0, rx1 + 2, sw.cz - 16, sw.cz + 16, 36, 10, '#2b3442', '#fbbf24');
-    this._buildSignGantry(rx0 - 8, sw.cz, 'SUPERSPEEDWAY ENTRY', 'RAMP UP ONTO THE BANKING', '#fbbf24', Math.PI / 2, 34);
+    for (const e of sw.entries) {
+      const px = -e.uz, pz = e.ux; // across the ramp
+      const pts = [];
+      for (const a of [sw.rOuter + 1, sw.rOuter + 70]) for (const l of [-16, 16]) pts.push([sw.xMin + e.ux * a + px * l, sw.cz + e.uz * a + pz * l]);
+      const xs = pts.map((q) => q[0]), zs = pts.map((q) => q[1]);
+      const along = Math.abs(e.ux) > Math.abs(e.uz);
+      this._buildHeightPatch(Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs), along ? 36 : 10, along ? 10 : 36, '#2b3442', '#fbbf24');
+      const gx = sw.xMin + e.ux * (sw.rOuter + 78), gz = sw.cz + e.uz * (sw.rOuter + 78);
+      this._buildSignGantry(gx, gz, 'SUPERSPEEDWAY ENTRY', 'RAMP UP ONTO THE BANKING', '#fbbf24', Math.atan2(-e.ux, -e.uz), 34);
+    }
 
     // Parallel Pit Lane & Pit Wall along Frontstretch
     const pitMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.8 });
@@ -2302,7 +2428,9 @@ export class TestFacility {
         return d ? d.height : this._tougeBaseY(er.zStart);
       };
       this._buildHeightPatch(er.cx - er.halfW, er.cx + er.halfW, er.zStart, er.zEnd, 8, 24, '#7c5d3f', '#f59e0b', gravTex, erH);
-      this._addRampGuardrails(er.cx, er.halfW, er.zStart, er.zEnd, '#f59e0b', erH, true);
+      // No rail where the touge road itself sweeps across the ramp's side line (that was a rail across the road).
+      const onTouge = (x, z) => Math.abs(x - this._tougeCenterX(z)) < 11.8 * Math.hypot(1, this._tougeSlopeX(z)) + 1.5;
+      this._addRampGuardrails(er.cx, er.halfW, er.zStart, er.zEnd, '#f59e0b', erH, true, onTouge);
       for (let z = er.zStart + 8; z <= er.zEnd - 4; z += 18) {
         const hy = erH(er.cx, z);
         if (hy > 1.2) {

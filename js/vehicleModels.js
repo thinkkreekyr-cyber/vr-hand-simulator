@@ -38,6 +38,20 @@ export const CAR_MODELS = {
     },
   },
 
+  semi: {
+    label: 'Longhaul Semi Cab',
+    scale: [1.18, 1.5, 1.3],
+    spoiler: false,
+    shape: (key, o) => {
+      if (!CAR_BODY_KEYS.has(key)) return o;
+      return { ...o, radius: Math.min(o.radius ?? 0.35, 0.28), crown: 0, noseDrop: 0, taperFront: 0, taperRear: 0, tumble: 0, wrap: 0 };
+    },
+    customs: {
+      weightLbs: 9800, tireGripMult: 1.15, turboMaxPsi: 22, finalDrive: 4.6, frontDriveSplit: 0.0,
+      rideHeightOffset: 0.28, comHeightOffset: 0.2, springStiffnessMult: 1.1, paintColor: '#1e3a8a', paintFinish: 'gloss',
+    },
+  },
+
   supercar: {
     label: 'Vortex Hypercar',
     scale: [1.06, 0.78, 1.06],
@@ -161,7 +175,24 @@ export function buildModelKits(THREE, sculptBox, mats) {
     add(g, sculptBox(0.08, 0.36, 0.5, { radius: 0.6 }), trim, sx * 2.5, -0.12, 0.25);                              // pylon
     add(g, sculptBox(0.07, 0.75, 0.55, { radius: 0.6, airfoil: 0.3, airfoilAxis: 'x', sweep: 0.3 }), white, sx * 6.0, 0.4, 0.95, 0, 0, -sx * 0.25); // winglets
   }
-  return { truck, hyper, delta, airliner, deltaGeo };
+  // ---- Semi-truck tractor (cab only, no trailer): sleeper box, tall stacks, fifth wheel, fuel tanks ----
+  const semi = new THREE.Group();
+  add(semi, sculptBox(1.78, 1.05, 1.15, { radius: 0.35, crown: 0.1 }), paint, 0, 1.25, 0.95);      // sleeper box
+  add(semi, sculptBox(1.7, 0.32, 0.9, { radius: 0.5, taperFront: 0.3 }), paint, 0, 1.92, 0.2);      // roof fairing
+  add(semi, sculptBox(1.2, 0.95, 0.12, { radius: 0.3 }), chrome, 0, 0.42, -2.18);                   // tall grille
+  add(semi, sculptBox(1.95, 0.28, 0.3, { radius: 0.5 }), chrome, 0, -0.05, -2.32);                 // big bumper
+  for (const sx of [-1, 1]) {
+    add(semi, tube(0.075, 2.3), chrome, sx * 0.9, 1.45, 0.42);                                       // exhaust stacks
+    add(semi, tube(0.09, 0.08), dark, sx * 0.9, 2.62, 0.42);                                         // stack caps
+    add(semi, tube(0.26, 0.9, 18), chrome, sx * 0.95, 0.12, 0.25, 0, 0, Math.PI / 2 * 0);            // fuel tanks
+    add(semi, tube(0.04, 0.42), chrome, sx * 0.45, 2.12, -0.15, Math.PI / 2, 0, 0);                  // air horns
+    add(semi, sculptBox(0.06, 0.5, 0.3, { radius: 0.4 }), dark, sx * 1.0, 1.15, -0.9);               // mirrors
+  }
+  semi.children.filter((m) => m.geometry.type === 'CylinderGeometry' && Math.abs(m.position.y - 0.12) < 0.01).forEach((m) => { m.rotation.set(Math.PI / 2, 0, 0); });
+  add(semi, tube(0.62, 0.08, 24), dark, 0, 0.52, 1.95);                                              // fifth wheel plate
+  add(semi, sculptBox(1.6, 0.14, 1.6, { radius: 0.2 }), dark, 0, 0.36, 2.0);                        // rear deck
+  for (const sx of [-1, 1]) add(semi, sculptBox(0.12, 0.5, 0.04, { radius: 0.4 }), dark, sx * 0.82, 0.05, 2.75); // mud flaps
+  return { truck, hyper, semi, delta, airliner, deltaGeo };
 }
 
 // How each model arranges the shared car parts (cab length, canopy height, wheel size).
@@ -169,13 +200,15 @@ export const CAR_LAYOUT = {
   gt:       { roof: [1, 1, 1], roofZ: 0, trunk: 1, wheel: [1, 1, 1] },
   truck:    { roof: [1, 1.05, 0.62], roofZ: -0.25, trunk: 0.0001, wheel: [1.22, 1.3, 1.3] },
   supercar: { roof: [0.94, 0.7, 0.78], roofZ: 0.12, trunk: 1, wheel: [1.4, 0.98, 0.98] },
+  semi:     { roof: [1.05, 1.25, 0.55], roofZ: -0.55, trunk: 0.0001, wheel: [1.35, 1.38, 1.38] },
 };
 
 // ---- Boat kit: V-hull, side pontoons, outboard motor with spinning prop, windscreen ----
 export function buildBoatKit(THREE, sculptBox, mats) {
   const { paint, trim, chrome } = mats;
-  const hullMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.35, metalness: 0.1 });
-  const stripe = new THREE.MeshStandardMaterial({ color: '#0ea5e9', roughness: 0.4 });
+  // Emergency fire boat: red hull, white stripe, wheelhouse, light bar and two water cannons.
+  const hullMat = new THREE.MeshStandardMaterial({ color: '#b91c1c', roughness: 0.35, metalness: 0.15 });
+  const stripe = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.4 });
   const g = new THREE.Group();
   // Deep-V hull, wider than the car so it reads clearly as a boat, with a raised pointed bow.
   const shape = new THREE.Shape();
@@ -206,6 +239,45 @@ export function buildBoatKit(THREE, sculptBox, mats) {
   // Waterline stripe
   const wl = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((v) => new THREE.Vector3(v.x * 0.93, v.y - 0.33, v.z)), true), 120, 0.03, 6, true), trim);
   g.add(wl);
+  // Wheelhouse with wrap-around windows.
+  const white = new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.45 });
+  const glassM = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.1, metalness: 0.6 });
+  const house = new THREE.Mesh(sculptBox(1.5, 0.75, 1.5, { radius: 0.35, crown: 0.1 }), white);
+  house.position.set(0, 0.42, 0.55); g.add(house);
+  const win = new THREE.Mesh(sculptBox(1.52, 0.28, 1.2, { radius: 0.4 }), glassM);
+  win.position.set(0, 0.55, 0.45); g.add(win);
+  const roof = new THREE.Mesh(sculptBox(1.6, 0.1, 1.62, { radius: 0.5 }), trim);
+  roof.position.set(0, 0.84, 0.55); g.add(roof);
+  // Light bar: red and blue halves flash (driven by the boat update).
+  const lightRed = new THREE.MeshStandardMaterial({ color: '#ef4444', emissive: '#ef4444', emissiveIntensity: 2 });
+  const lightBlue = new THREE.MeshStandardMaterial({ color: '#3b82f6', emissive: '#3b82f6', emissiveIntensity: 2 });
+  const lr = new THREE.Mesh(sculptBox(0.5, 0.12, 0.18, { radius: 0.6 }), lightRed); lr.position.set(-0.3, 0.95, 0.4);
+  const lb = new THREE.Mesh(sculptBox(0.5, 0.12, 0.18, { radius: 0.6 }), lightBlue); lb.position.set(0.3, 0.95, 0.4);
+  g.add(lr, lb);
+  // Two water cannons (monitors): one on the bow, one on the wheelhouse roof.
+  const cannons = [];
+  const brass = new THREE.MeshStandardMaterial({ color: '#d4a017', roughness: 0.3, metalness: 0.9 });
+  for (const [cy, cz, pitch] of [[0.2, -1.6, 0.45], [1.0, 0.9, 0.35]]) {
+    const mount = new THREE.Group(); mount.position.set(0, cy, cz);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.24, 12), brass); mount.add(base);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.7, 12), brass);
+    barrel.rotation.x = -Math.PI / 2 + pitch; barrel.position.set(0, 0.2, -0.3); mount.add(barrel);
+    g.add(mount); cannons.push({ mount, pitch });
+  }
+  // Rescue ladder along the wheelhouse side + bow rails.
+  for (const lx of [-0.78, 0.78]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 2.2), chrome); rail.position.set(lx * 1.25, 0.35, -1.3); g.add(rail);
+  }
+  const ladder = new THREE.Group(); ladder.position.set(0.77, 0.4, 1.0);
+  for (const ly of [-0.12, 0.12]) { const s2 = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 1.1), chrome); s2.position.y = ly; ladder.add(s2); }
+  for (let k = 0; k < 6; k++) { const rung = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.26, 0.03), chrome); rung.position.z = -0.5 + k * 0.2; ladder.add(rung); }
+  g.add(ladder);
+  // Water-cannon jet particles.
+  const JN = 140, jpos = new Float32Array(JN * 3);
+  const jg = new THREE.BufferGeometry(); jg.setAttribute('position', new THREE.BufferAttribute(jpos, 3));
+  const jets = new THREE.Points(jg, new THREE.PointsMaterial({ color: '#bae6fd', size: 0.26, transparent: true, opacity: 0.85, depthWrite: false }));
+  jets.frustumCulled = false;
+
   // outboard motor
   const motor = new THREE.Group(); motor.position.set(0, 0.1, 2.62);
   const cowl = new THREE.Mesh(sculptBox(0.42, 0.55, 0.5, { radius: 0.7, crown: 0.2 }), trim); cowl.position.y = 0.2; motor.add(cowl);
@@ -218,5 +290,6 @@ export function buildBoatKit(THREE, sculptBox, mats) {
   const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   const spray = new THREE.Points(sg, new THREE.PointsMaterial({ color: '#e0f2fe', size: 0.18, transparent: true, opacity: 0.8, depthWrite: false }));
   spray.frustumCulled = false;
-  return { group: g, hull, motor, prop, spray, sprayVel: new Float32Array(N * 3), sprayAge: new Float32Array(N).fill(9) };
+  return { group: g, hull, motor, prop, spray, sprayVel: new Float32Array(N * 3), sprayAge: new Float32Array(N).fill(9),
+    lightRed, lightBlue, cannons, jets, jetVel: new Float32Array(JN * 3), jetAge: new Float32Array(JN).fill(9) };
 }

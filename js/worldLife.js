@@ -134,13 +134,17 @@ export class WorldLife {
       // Drive the route; brake for anything just ahead in the same lane (including the player).
       let speed = n.speed;
       if (n.role === 'target') speed = n.fleeSpeed || 30;
-      const ahead = new THREE.Vector3();
+      const ahead = (this._tmpA ||= new THREE.Vector3());
       const dir = this._routePoint(n.r, n.s + 9, ahead);
       if (Math.hypot(P.x - ahead.x, P.z - ahead.z) < 7 && n.role !== 'target') speed *= 0.2;
       n.s += speed * dt;
-      const p = new THREE.Vector3();
+      const p = (this._tmpP ||= new THREE.Vector3());
       this._routePoint(n.r, n.s, p);
-      p.y = this._groundY(p.x, p.z);
+      // Ground height: every frame only when close to the player; far cars refresh it every 8th frame.
+      n._gTick = ((n._gTick ?? (this.npcs.indexOf(n) & 7)) + 1) & 7;
+      const close = Math.abs(p.x - P.x) < 250 && Math.abs(p.z - P.z) < 250;
+      if (close || n._gTick === 0 || n._gy === undefined) n._gy = this._groundY(p.x, p.z);
+      p.y = n._gy;
       n.vel.subVectors(p, n.pos).divideScalar(Math.max(dt, 1e-3));
       if (n.vel.length() > 120) n.vel.set(dir.x * speed, 0, dir.z * speed); // first frame / route wrap
       n.pos.copy(p);
@@ -417,5 +421,33 @@ export class WorldLife {
     this._updateTraffic(dt, P, V);
     this._updateMissions(dt, P);
     this._updateSpace(dt, P);
+    this._updateLaps(dt, P);
+  }
+
+  /** Lap timer for the circuits: pass the corner gates in order, then cross the start gate again. */
+  _updateLaps(dt, P) {
+    const list = this.d.facility.circuits?.lapCircuits;
+    if (!list?.length) return;
+    this._laps ||= list.map(() => ({ next: 0, t: 0, running: false }));
+    list.forEach((c, i) => {
+      const L = this._laps[i];
+      if (L.running) L.t += dt;
+      const g = c.gates[L.next];
+      if (Math.hypot(P.x - g.x, P.z - g.z) > g.r) return;
+      if (L.next === 0) {
+        if (L.running && L.t > 8) {
+          const key = 'vrhs_best_' + c.name.replace(/\W+/g, '_');
+          let best = Infinity; try { best = Number(localStorage.getItem(key)) || Infinity; } catch { /* ignore */ }
+          const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+          const isBest = L.t < best;
+          if (isBest) { best = L.t; try { localStorage.setItem(key, String(best)); } catch { /* ignore */ } }
+          this.d.onToast?.(`${c.name} · LAP ${fmt(L.t)}${isBest ? ' · NEW BEST!' : ` · best ${fmt(best)}`}`, '#facc15');
+        } else if (!L.running) {
+          this.d.onToast?.(`${c.name} · LAP STARTED`, '#22d3ee');
+        }
+        L.running = true; L.t = 0;
+      }
+      L.next = (L.next + 1) % c.gates.length;
+    });
   }
 }
