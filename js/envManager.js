@@ -15,16 +15,22 @@ import { HandRig } from './handRig.js';
 export class EnvironmentManager {
   constructor(canvas) {
     this.canvas = canvas;
+    const dpr = window.devicePixelRatio || 1;
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: true,
+      antialias: dpr < 1.5, // Retina screens are already sharp; MSAA there costs a lot for little
       powerPreference: 'high-performance',
       logarithmicDepthBuffer: true, // crisp roads on grass at long view distances
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // Adaptive resolution: starts modest and is tuned every ~1.5 s from the real frame rate.
+    this.maxPixelRatio = Math.min(dpr, 1.5);
+    this.minPixelRatio = 0.5;
+    this.pixelScale = Math.min(dpr, 1);
+    this._fpsT = 0; this._fpsN = 0; this._lowStreak = 0;
+    this.renderer.setPixelRatio(this.pixelScale);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
 
@@ -98,4 +104,22 @@ export class EnvironmentManager {
     this.sandwich.resize(w, h);
     this.hero.resize(w, h);
   }
+
+  /** Call once per frame with the frame time; nudges render resolution to hold ~55-60 FPS. */
+  tuneResolution(dt) {
+    if (!(dt > 0) || dt > 0.5) return;
+    this._fpsT += dt; this._fpsN++;
+    if (this._fpsT < 1.5) return;
+    const fps = this._fpsN / this._fpsT;
+    this._fpsT = 0; this._fpsN = 0;
+    let next = this.pixelScale;
+    if (fps < 50) next = Math.max(this.minPixelRatio, this.pixelScale * (fps < 35 ? 0.8 : 0.9));
+    else if (fps > 58) next = Math.min(this.maxPixelRatio, this.pixelScale + 0.05);
+    if (Math.abs(next - this.pixelScale) > 0.01) {
+      this.pixelScale = next;
+      this.renderer.setPixelRatio(next);
+      this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    }
+  }
 }
+

@@ -46,6 +46,26 @@ function fbm(x, y) {
   return 0.55 * noise2(x, y) + 0.3 * noise2(x * 2.03, y * 2.03) + 0.15 * noise2(x * 4.1, y * 4.1);
 }
 
+/**
+ * A huge flat square with a square hole in the middle (as 4 strips), so far-away ground planes are
+ * not shaded underneath the terrain mesh as well (that hidden overdraw was a big per-pixel cost).
+ */
+export function ringPlaneGeometry(size, hole) {
+  const H = size / 2, h = hole / 2;
+  const rects = [[-H, -H, H, -h], [-H, h, H, H], [-H, -h, -h, h], [h, -h, H, h]];
+  const pos = [], uv = [], nrm = [];
+  for (const [x0, z0, x1, z1] of rects) {
+    const quad = [[x0, z0], [x0, z1], [x1, z1], [x0, z0], [x1, z1], [x1, z0]];
+    for (const [x, z] of quad) { pos.push(x, 0, z); nrm.push(0, 1, 0); uv.push((x + H) / size, 1 - (z + H) / size); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeBoundingSphere();
+  return g;
+}
+
 export class TerrainWorld {
   constructor(facility, scene, spawns = {}) {
     this.spawns = spawns;
@@ -401,8 +421,8 @@ export class TerrainWorld {
 
     // Endless grass beyond the mountains.
     const far = new THREE.Mesh(
-      new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: '#2b4420', roughness: 1 })
+      ringPlaneGeometry(40000, 6900),
+      new THREE.MeshLambertMaterial({ color: '#2b4420' })
     );
     far.position.y = -0.6;
     far.userData.isFloor = true;

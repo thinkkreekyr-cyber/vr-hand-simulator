@@ -857,13 +857,7 @@ export class DrivingWorld {
     this.carRig = new THREE.Group();
     this.scene.add(this.carRig);
 
-    const cockpitFill = new THREE.PointLight('#e2e8f0', 1.35, 3.2);
-    cockpitFill.position.set(0, 0.88, 0.05);
-    this.carRig.add(cockpitFill);
 
-    const dashGlow = new THREE.PointLight('#38bdf8', 0.55, 1.4);
-    dashGlow.position.set(0, 0.50, -0.48);
-    this.carRig.add(dashGlow);
 
     // === INTACT RIGID EXTERIOR CHASSIS (LIVE CUSTOMS MATERIALS, ZERO DESTRUCTION / ZERO SMOKE) ===
     const bodyPaintMat = new THREE.MeshStandardMaterial({ color: '#1d4ed8', roughness: 0.22, metalness: 0.72 });

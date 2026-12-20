@@ -1327,7 +1327,6 @@ function setMobileHudEnabled(on) {
   mobileTouchHud?.classList.toggle('hidden', !mobileTouchState.enabled);
   btnMobileHudToggle?.classList.toggle('active-chip', mobileTouchState.enabled);
   if (mobileTouchState.enabled) {
-    envManager.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   }
 }
 setMobileHudEnabled(mobileTouchState.enabled);
@@ -1640,6 +1639,7 @@ function tick(now) {
   lastTime = now;
 
   fpsAccum += dt;
+  envManager.tuneResolution?.(dt);
   fpsFrames += 1;
   if (fpsAccum >= 0.4) {
     hudFps.textContent = `${Math.round(fpsFrames / fpsAccum)} FPS`;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TerrainWorld } from './terrainWorld.js';
+import { TerrainWorld, ringPlaneGeometry } from './terrainWorld.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
@@ -1603,10 +1603,10 @@ export class TestFacility {
   _buildVisuals() {
     // 1. Unrestricted Open-World Ground Apron (36 km × 36 km Standard Public Asphalt μ = 1.00 — ZERO artificial boundary walls!)
     const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(36000, 36000),
+      ringPlaneGeometry(36000, 6900),
       new THREE.MeshStandardMaterial({ map: createAsphaltPadTexture(), roughness: 0.88, metalness: 0.05 })
     );
-    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -0.12; // sits just under the terrain mesh so the two never fight for the same pixels
     this.scene.add(floor);
 
     this._buildCentralHubAndArteries();
@@ -1687,7 +1687,12 @@ export class TestFacility {
       // Identical-looking simple materials merge too (most props create their own material object).
       const sig = (mt.map || mt.emissiveMap || mt.alphaMap || mt.normalMap || mt.isShaderMaterial) ? mt.uuid
         : [mt.type, mt.color?.getHex(), mt.emissive?.getHex(), mt.emissiveIntensity, mt.roughness, mt.metalness, mt.transparent, mt.opacity, mt.side, mt.vertexColors, mt.wireframe, mt.depthWrite, mt.depthTest, mt.blending, mt.polygonOffset, mt.polygonOffsetFactor, mt.fog].join(',');
-      const key = sig + '|' + (g.attributes.uv ? 'uv' : '') + (g.attributes.color ? 'c' : '') + (g.attributes.normal ? 'n' : '');
+      // Bucket by 600 m map cell too, so off-screen chunks still get frustum-culled.
+      m.updateMatrixWorld(true);
+      if (!g.boundingSphere) g.computeBoundingSphere();
+      const wc = g.boundingSphere.center.clone().applyMatrix4(m.matrixWorld);
+      const cell = Math.floor(wc.x / 600) + ',' + Math.floor(wc.z / 600);
+      const key = cell + '|' + sig + '|' + (g.attributes.uv ? 'uv' : '') + (g.attributes.color ? 'c' : '') + (g.attributes.normal ? 'n' : '');
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(m);
     }
@@ -1709,7 +1714,13 @@ export class TestFacility {
       mesh.castShadow = list.some((m) => m.castShadow);
       mesh.receiveShadow = list.some((m) => m.receiveShadow);
       mesh.name = 'staticBatch';
-      for (const m of list) { this.scene.remove(m); removed++; }
+      const used = new Set();
+      this.scene.traverse((o) => { if (o.geometry && !list.includes(o)) used.add(o.geometry); });
+      for (const m of list) {
+        this.scene.remove(m); removed++;
+        if (!used.has(m.geometry)) m.geometry.dispose(); // free the originals' GPU/CPU memory
+      }
+      for (const g of geos) g.dispose();
       this.scene.add(mesh);
     }
     this.staticBatchInfo = { removed, batches: groups.size };
@@ -2188,11 +2199,6 @@ export class TestFacility {
           const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), beaconMat);
           beacon.position.set(bx, by, z);
           this.scene.add(beacon);
-        }
-        if (i % 20 === 0) {
-          const rimLight = new THREE.PointLight('#38bdf8', 6.5, 65);
-          rimLight.position.set(cx, dL.height + 5.5, z);
-          this.scene.add(rimLight);
         }
       }
 
