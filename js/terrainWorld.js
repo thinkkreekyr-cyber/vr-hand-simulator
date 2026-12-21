@@ -514,10 +514,10 @@ export class TerrainWorld {
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
-      uniforms: { sunDir: { value: sunDir }, space: { value: 0 } },
+      uniforms: { sunDir: { value: sunDir }, space: { value: 0 }, dayK: { value: 0 }, nightK: { value: 0 } },
       vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
       fragmentShader: `
-        uniform vec3 sunDir; uniform float space; varying vec3 vDir;
+        uniform vec3 sunDir; uniform float space; uniform float dayK; uniform float nightK; varying vec3 vDir;
         void main(){
           float h = clamp(vDir.y, -0.2, 1.0);
           vec3 zenith = vec3(0.05, 0.09, 0.22);
@@ -528,7 +528,13 @@ export class TerrainWorld {
           float sd = max(dot(normalize(vDir), sunDir), 0.0);
           c += vec3(1.0, 0.62, 0.32) * pow(sd, 18.0) * 0.55;   // warm glow
           c += vec3(1.0, 0.92, 0.75) * smoothstep(0.99975, 0.99988, sd); // sun disc
-          if (h < 0.0) c = mix(c, vec3(0.13, 0.14, 0.18), smoothstep(0.0, -0.15, h));
+          // Day: clear blue sky with a white sun; Night: deep navy with a cool moon.
+          vec3 dayC = mix(vec3(0.72, 0.84, 0.96), vec3(0.28, 0.52, 0.88), smoothstep(0.0, 0.6, h));
+          dayC += vec3(1.0, 0.97, 0.9) * (pow(sd, 40.0) * 0.35 + smoothstep(0.99975, 0.99988, sd));
+          vec3 nightC = mix(vec3(0.06, 0.08, 0.16), vec3(0.008, 0.012, 0.035), smoothstep(0.0, 0.5, h));
+          nightC += vec3(0.75, 0.82, 1.0) * (pow(sd, 60.0) * 0.12 + smoothstep(0.99965, 0.9998, sd) * 0.9);
+          c = mix(c, dayC, dayK); c = mix(c, nightC, nightK);
+          if (h < 0.0) c = mix(c, vec3(0.13, 0.14, 0.18) * (1.0 - 0.7 * nightK), smoothstep(0.0, -0.15, h));
           // High altitude: the atmosphere thins to black space with a thin blue limb at the horizon.
           vec3 spaceC = vec3(0.0, 0.0, 0.015) + vec3(0.15, 0.35, 0.9) * pow(1.0 - abs(h), 14.0) * 0.6 + vec3(1.0, 0.95, 0.85) * smoothstep(0.9996, 0.99985, sd);
           c = mix(c, spaceC, space);
@@ -560,6 +566,7 @@ export class TerrainWorld {
     const stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: '#e2e8f0', size: 2.2, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.8, depthWrite: false }));
     stars.renderOrder = -9;
     sky.add(stars);
+    this.skyStars = stars;
 
     // Matching horizon haze and warmer, lower sun light.
     this.scene.background = new THREE.Color('#3a3f63');

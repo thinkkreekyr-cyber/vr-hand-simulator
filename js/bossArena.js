@@ -207,6 +207,7 @@ export class OmegaTitanBoss {
   /** Respawns / Rematches OMEGA-TITAN MK-IV at next difficulty tier & regenerates Arena cover pillars! */
   respawnRematch(nextTier = null) {
     this.tier = nextTier !== null ? nextTier : (this.defeated ? this.tier + 1 : this.tier);
+    this.formsUsed = new Set(); this.tagTeam = null;
     this.maxHp = Math.round(2400 * (1 + (this.tier - 1) * 0.45));
     this.hp = this.maxHp;
     this.phase = 1;
@@ -246,6 +247,7 @@ export class OmegaTitanBoss {
    */
   applyDamageAtPoint(worldPt, hitRadius, baseDmg, source = 'laser') {
     if (this.defeated) return { hit: false };
+    (this.formsUsed ||= new Set()).add(this._curForm || 'car'); // for the tag-team bonus
 
     const stunBonus = this.stunTimer > 0 ? 2.0 : 1.0;
 
@@ -324,6 +326,9 @@ export class OmegaTitanBoss {
     const hpFrac = this.hp / this.maxHp;
     if (hpFrac <= 0 && !this.defeated) {
       this.defeated = true;
+      // Tag-team bonus: beat it using more than one form (car / jet / mecha) in the same fight.
+      const n = this.formsUsed?.size || 1;
+      this.tagTeam = n >= 2 ? { forms: [...this.formsUsed], bonus: (n === 3 ? 6000 : 2500) * this.tier } : null;
       this.victoryTimer = 2.4;
       this.beamMesh.visible = false;
       this.overloadSphere.visible = true;
@@ -338,6 +343,7 @@ export class OmegaTitanBoss {
   }
 
   update(dt, playerPos, playerVel, playerForm) {
+    this._curForm = playerForm;
     // Update tumbling broken Boss armor shards
     for (let i = this.fallingArmor.length - 1; i >= 0; i--) {
       const sh = this.fallingArmor[i];

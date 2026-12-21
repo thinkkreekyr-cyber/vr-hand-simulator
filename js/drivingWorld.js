@@ -2683,7 +2683,7 @@ export class DrivingWorld {
     });
     const bossTelemetry = this.boss.update(clampedDt, this.physics.position, this.physics.velocity, this.form);
     if (weaponRes.bossHit?.defeatedNow) {
-      this.stuntScore += 5000 * this.boss.tier;
+      this.stuntScore += 5000 * this.boss.tier + (this.boss.tagTeam?.bonus || 0);
     }
     if (this.facility.checkArenaRechargePads(0, this.physics.position)) {
       this.physics.nosFuel = 1.0;

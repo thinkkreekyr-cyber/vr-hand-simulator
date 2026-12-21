@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Toybox } from './toybox.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
@@ -455,6 +456,7 @@ export class WorldLife {
     this._updateSpace(dt, P);
     this._updateMoon(dt);
     this.d.facility.circuits?.update?.(dt, P, (t, c) => this._toast(t, c));
+    try { (this.toybox ||= new Toybox(this.d)).update(dt, P, V, (t, c) => this._toast(t, c)); } catch (e) { if (!this._tbErr) { this._tbErr = true; console.warn('toybox', e); } }
     this._updateLaps(dt, P);
   }
 

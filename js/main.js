@@ -1,4 +1,5 @@
 import { EnvironmentManager } from './envManager.js';
+import { applyTimeOfDay } from './timeOfDay.js';
 import { CameraTracker } from './cameraTracker.js';
 import { SwitchController } from './switchController.js';
 import { KeyboardController } from './keyboardController.js';
@@ -1536,6 +1537,16 @@ btnReassemble.addEventListener('click', () => {
   if (n > 0) showWorldToast(`MYSTICAL REASSEMBLY · ${n} PARTS HOMING`, '#38bdf8');
   btnReassemble.blur();
 });
+// Time of day (Day / Golden Hour / Neon Night), remembered between visits.
+function setTimeOfDay(mode) {
+  applyTimeOfDay(envManager.driving, mode);
+  document.querySelectorAll('.tod-chip').forEach((b) => b.classList.toggle('active', b.dataset.tod === mode));
+  btnHeadlights.textContent = `Lights: ${envManager.driving.headlightMode.toUpperCase()}`;
+  try { localStorage.setItem('vrhs.tod', mode); } catch (e) { /* storage off */ }
+}
+document.querySelectorAll('.tod-chip').forEach((b) => b.addEventListener('click', () => { setTimeOfDay(b.dataset.tod); b.blur(); }));
+try { const saved = localStorage.getItem('vrhs.tod'); if (saved && saved !== 'golden') setTimeout(() => setTimeOfDay(saved), 0); } catch (e) { /* storage off */ }
+
 btnHeadlights.addEventListener('click', () => {
   const m = envManager.driving.toggleHeadlights();
   btnHeadlights.textContent = `Lights: ${m.toUpperCase()}`;
@@ -1833,7 +1844,8 @@ function tick(now) {
 
     // Instant World Event Popups (Boss Victory/Armor Break, Shockwave, Boost Pads, Stunt Rings, Bowling Pins, Mega-Jump, Speed-Trap, Speedway Lap)
     if (driveRes.bossHit?.defeatedNow) {
-      showWorldToast(`OMEGA-TITAN MK-IV CORE OVERLOAD! VICTORY · +${5000 * driveRes.boss.tier} PTS`, '#34d399');
+      const tt = envManager.driving.boss?.tagTeam;
+      showWorldToast(tt ? `VICTORY · TAG-TEAM ${tt.forms.map((f) => f.toUpperCase()).join(' + ')} · +${5000 * driveRes.boss.tier + tt.bonus} PTS` : `OMEGA-TITAN MK-IV CORE OVERLOAD! VICTORY · +${5000 * driveRes.boss.tier} PTS`, tt ? '#facc15' : '#34d399');
     } else if (driveRes.bossHit?.armorBroken) {
       showWorldToast(`BOSS ARMOR DESTROYED · ${String(driveRes.bossHit.partId).replace(/([a-z])([A-Z])/g, '$1 $2').toUpperCase()} · WEAK POINT EXPOSED`, '#f97316');
     } else if (driveRes.shockwaveEvent) {
