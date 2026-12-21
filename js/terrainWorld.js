@@ -121,6 +121,7 @@ export class TerrainWorld {
     if (this.bowl) y = Math.max(y, this._bowlHeight(x, z));
     if (this.megaRamp) y = Math.max(y, this._megaRampHeight(x, z));
     if (this.stadium) y = Math.max(y, stadiumHeightAt(this.stadium, x, z));
+    if (this.cityRamps && Math.abs(x - this.city.x) < 80 && Math.abs(z - this.city.z) < 80) y = Math.max(y, this._cityRampHeight(x, z));
     return y;
   }
 
@@ -279,11 +280,11 @@ export class TerrainWorld {
       blocked.push({ minX: ms.x - 200, maxX: ms.x + 200, minZ: ms.z - 200, maxZ: ms.z + 200 });
     }
 
-    const cs = findSpot(240, avoid);
+    const cs = findSpot(410, avoid); // 8 x 8 blocks
     if (cs) {
-      this.city = { x: cs.x, z: cs.z, half: 210 };
-      avoid.push({ x: cs.x, z: cs.z, r: 240 });
-      blocked.push({ minX: cs.x - 240, maxX: cs.x + 240, minZ: cs.z - 240, maxZ: cs.z + 240 });
+      this.city = { x: cs.x, z: cs.z, half: 376 };
+      avoid.push({ x: cs.x, z: cs.z, r: 410 });
+      blocked.push({ minX: cs.x - 410, maxX: cs.x + 410, minZ: cs.z - 410, maxZ: cs.z + 410 });
     }
     const ls = findSpot(360, avoid);
     if (ls) {
@@ -305,15 +306,15 @@ export class TerrainWorld {
     // Cyclone Bowl stadium oval and the Sky Spiral tower (see circuits.js).
     const st = findSpot(205, avoid);
     if (st) {
-      this.stadium = { cx: st.x, cz: st.z, Ls: 80, inner: 52, outer: 72, H: 5, wallLane: 5, wallH: 11 };
+      this.stadium = { cx: st.x, cz: st.z, Ls: 80, inner: 52, outer: 72, H: 5, wallLane: 5, wallH: 11, bigWall: true, backSlope: 1.3 };
       avoid.push({ x: st.x, z: st.z, r: 205 });
       blocked.push({ minX: st.x - 205, maxX: st.x + 205, minZ: st.z - 205, maxZ: st.z + 205 });
     }
-    const sp = findSpot(80, avoid);
+    const sp = findSpot(150, avoid); // tower + the roof-leap landing target to its west
     if (sp) {
       this.spiralSite = { x: sp.x, z: sp.z };
-      avoid.push({ x: sp.x, z: sp.z, r: 80 });
-      blocked.push({ minX: sp.x - 80, maxX: sp.x + 80, minZ: sp.z - 80, maxZ: sp.z + 80 });
+      avoid.push({ x: sp.x, z: sp.z, r: 150 });
+      blocked.push({ minX: sp.x - 150, maxX: sp.x + 150, minZ: sp.z - 150, maxZ: sp.z + 150 });
     }
 
     // 3. Scattered rolling hills across the rest of the open land.
@@ -767,7 +768,7 @@ export class TerrainWorld {
     const base = new THREE.Mesh(new THREE.PlaneGeometry(c.half * 2 + 30, c.half * 2 + 30).rotateX(-Math.PI / 2), asphalt);
     base.position.set(c.x, 0.03, c.z); this.scene.add(base);
     const lineMat = new THREE.MeshBasicMaterial({ color: '#e2e8f0' });
-    const blockSize = 70, street = 24, n = 5;
+    const blockSize = 70, street = 24, n = 8;
     const start = -((n * blockSize + (n - 1) * street) / 2);
     for (let i = 0; i < n - 1; i++) {
       const o = start + (i + 1) * blockSize + i * street + street / 2;
@@ -778,11 +779,11 @@ export class TerrainWorld {
     }
     // Buildings: each lot in the grid gets a tower (centre plaza left open for stunts).
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-      if (i === 2 && j === 2) continue; // central plaza
+      if ((i === 3 || i === 4) && (j === 3 || j === 4)) continue; // central stunt plaza (four lots)
       const cx = c.x + start + i * (blockSize + street) + blockSize / 2;
       const cz = c.z + start + j * (blockSize + street) + blockSize / 2;
       const w = 34 + rnd() * 26, d = 34 + rnd() * 26;
-      const centreBoost = 1.6 - Math.hypot(i - 2, j - 2) * 0.28;
+      const centreBoost = 1.7 - Math.hypot(i - 3.5, j - 3.5) * 0.2;
       const h = (18 + rnd() * 50) * centreBoost;
       const g = new THREE.BoxGeometry(w, h, d);
       const uv = g.attributes.uv; // tile windows by real size (one 4x4 window tile = 12 m)
@@ -832,6 +833,9 @@ export class TerrainWorld {
       }
       this._cityGeo = this._neonGeo = this._beaconGeo = null;
     }
+    c.streets = []; for (let i = 0; i < n - 1; i++) c.streets.push(start + (i + 1) * blockSize + i * street + street / 2);
+    this._buildCitySigns(c, c.streets, street);
+    this._buildCityPlaza(c);
     // Rooftop sky-rings hopping between the tallest towers for the jet.
     for (let k = 0; k < 4; k++) {
       const a = (k / 4) * Math.PI * 2 + 0.6;
@@ -842,6 +846,82 @@ export class TerrainWorld {
     }
     // Spawn on the first north-south avenue, just south of town, facing up the street.
     this.citySpawn = { x: c.x + start + blockSize + street / 2, z: c.z + c.half + 35, yaw: 0 };
+  }
+
+  /** A street-name sign at every intersection (avenues run north-south, streets east-west). */
+  _buildCitySigns(c, S, street) {
+    const AVES = ['MAPLE AVE', 'CEDAR AVE', 'PINE AVE', 'OAK AVE', 'ELM AVE', 'BIRCH AVE', 'WILLOW AVE'];
+    const STS = ['1ST ST', '2ND ST', '3RD ST', '4TH ST', '5TH ST', '6TH ST', '7TH ST'];
+    const tex = (name, col) => { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 48;
+      const g = cv.getContext('2d'); g.fillStyle = col; g.fillRect(0, 0, 256, 48); g.strokeStyle = '#f8fafc'; g.lineWidth = 3; g.strokeRect(3, 3, 250, 42);
+      g.fillStyle = '#f8fafc'; g.font = '900 28px Arial'; g.textAlign = 'center'; g.fillText(name, 128, 34);
+      const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t; };
+    const posts = [];
+    const blades = new Map();
+    const add = (name, geo) => { (blades.get(name) || blades.set(name, []).get(name)).push(geo); };
+    S.forEach((ax, i) => S.forEach((az, j) => {
+      const px = c.x + ax + street / 2 - 1.5, pz = c.z + az + street / 2 - 1.5; // south-east corner
+      const pg = new THREE.CylinderGeometry(0.12, 0.12, 5.4, 6); pg.translate(px, 2.7, pz); posts.push(pg);
+      const a = new THREE.PlaneGeometry(4.6, 0.86); a.rotateY(Math.PI / 2); a.translate(px, 5.0, pz - 2.1); add(AVES[i % AVES.length], a);
+      const b = new THREE.PlaneGeometry(4.6, 0.86); b.translate(px - 2.1, 5.8, pz); add(STS[j % STS.length], b);
+    }));
+    this.scene.add(new THREE.Mesh(mergeGeometries(posts, false), new THREE.MeshStandardMaterial({ color: '#64748b', metalness: 0.6, roughness: 0.4 })));
+    for (const [name, list] of blades) this.scene.add(new THREE.Mesh(mergeGeometries(list, false), new THREE.MeshBasicMaterial({ map: tex(name, name.endsWith('AVE') ? '#15803d' : '#1d4ed8'), side: THREE.DoubleSide })));
+    // Welcome arch over the south entrance avenue
+    const wc = document.createElement('canvas'); wc.width = 512; wc.height = 96;
+    const wg = wc.getContext('2d'); wg.fillStyle = '#0b1220'; wg.fillRect(0, 0, 512, 96); wg.fillStyle = '#f472b6'; wg.font = '900 44px Arial'; wg.textAlign = 'center';
+    wg.fillText('NEON HEIGHTS', 256, 50); wg.fillStyle = '#e2e8f0'; wg.font = '700 20px Arial'; wg.fillText('DOWNTOWN · STUNT PLAZA AHEAD', 256, 82);
+    const wt = new THREE.CanvasTexture(wc); wt.colorSpace = THREE.SRGBColorSpace;
+    for (const ax of [S[0], S[S.length - 1]]) {
+      const arch = new THREE.Mesh(new THREE.BoxGeometry(street, 3.4, 0.5), new THREE.MeshBasicMaterial({ map: wt }));
+      arch.position.set(c.x + ax, 11, c.z + c.half - 4); this.scene.add(arch);
+      for (const sx of [-1, 1]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.6, 11, 0.6), new THREE.MeshStandardMaterial({ color: '#94a3b8' })); leg.position.set(c.x + ax + sx * (street / 2 + 0.5), 5.5, c.z + c.half - 4); this.scene.add(leg); }
+    }
+  }
+
+  /** Central stunt plaza: four kicker ramps facing a centre table-top, plus a quarter-pipe on each side. */
+  _buildCityPlaza(c) {
+    const R = [];
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a);
+      R.push({ x: c.x - dx * 52, z: c.z - dz * 52, dx, dz, len: 16, w: 10, h: 3.2 });       // kicker pointing at the centre
+      R.push({ x: c.x + dx * 64, z: c.z + dz * 64, dx, dz, len: 12, w: 26, h: 6.5, qp: 1 }); // quarter-pipe at the plaza edge
+    }
+    this.cityRamps = R;
+    this.cityTable = { x: c.x, z: c.z, r: 14, h: 2.2 };
+    const mat = new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.55 });
+    const qmat = new THREE.MeshStandardMaterial({ color: '#22d3ee', roughness: 0.5 });
+    for (const r of R) {
+      const segs = 12, pos = [], idx = [];
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs, y = this._rampProfile(r, u) + 0.03;
+        for (const sd of [-1, 1]) {
+          const along = u * r.len, x = r.x + r.dx * along - r.dz * sd * r.w / 2, z = r.z + r.dz * along + r.dx * sd * r.w / 2;
+          pos.push(x, y, z, x, 0.02, z);
+        }
+        if (i < segs) { const k = i * 4; idx.push(k, k + 2, k + 4, k + 2, k + 6, k + 4, k, k + 4, k + 1, k + 1, k + 4, k + 5, k + 2, k + 3, k + 6, k + 3, k + 7, k + 6); }
+      }
+      const e = segs * 4; idx.push(e, e + 2, e + 1, e + 1, e + 2, e + 3); // back face
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+      const m = new THREE.Mesh(g, r.qp ? qmat : mat); m.material.side = THREE.DoubleSide; this.scene.add(m);
+    }
+    const t = this.cityTable;
+    const tb = new THREE.Mesh(new THREE.CylinderGeometry(t.r, t.r + t.h * 2.2, t.h, 40), new THREE.MeshStandardMaterial({ color: '#a855f7', roughness: 0.5 }));
+    tb.position.set(t.x, t.h / 2, t.z); this.scene.add(tb);
+  }
+
+  _rampProfile(r, u) { return r.qp ? r.h * Math.pow(u, 2.2) : r.h * u; }
+
+  _cityRampHeight(x, z) {
+    let y = 0;
+    for (const r of this.cityRamps || []) {
+      const px = x - r.x, pz = z - r.z, along = px * r.dx + pz * r.dz, side = -px * r.dz + pz * r.dx;
+      if (along < 0 || along > r.len || Math.abs(side) > r.w / 2) continue;
+      y = Math.max(y, this._rampProfile(r, along / r.len));
+    }
+    const t = this.cityTable;
+    if (t) { const d = Math.hypot(x - t.x, z - t.z); if (d < t.r + t.h * 2.2) y = Math.max(y, d <= t.r ? t.h : t.h * (1 - (d - t.r) / (t.h * 2.2))); }
+    return y;
   }
 
   _buildRanchFences() {

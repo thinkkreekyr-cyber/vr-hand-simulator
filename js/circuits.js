@@ -92,16 +92,24 @@ export function stadiumHeightAt(s, x, z) {
   if (!s) return 0;
   const qx = Math.max(0, Math.abs(x - s.cx) - s.Ls);
   const r = Math.hypot(qx, z - s.cz);
-  if (r < s.inner || r > s.outer + 3) return 0;
+  // East turn carries the BIG WALL: a much taller, steeper wall-ride lane you can drive up for a moment.
+  const big = s.bigWall ? smooth01((x - s.cx - s.Ls * 0.4) / 50) : 0;
+  // South gate: the wall and its back slope flatten out so you can drive straight in from the road.
+  const gate = z > s.cz ? smooth01(1 - (Math.abs(x - s.cx) - 10) / 14) : 0;
+  const wl = (s.wallLane || 0) + 7 * big, wh = ((s.wallH || 0) + 21 * big) * (1 - gate);
+  const top = s.H + wh;
+  const back = s.backSlope ? Math.max(3, top * s.backSlope) : 3;
+  if (r < s.inner || r > s.outer + back) return 0;
+  if (r > s.outer) return s.backSlope ? top * smooth01(1 - (r - s.outer) / back) : 0; // grassy back slope, no cliff
   const u = Math.min(1, (r - s.inner) / (s.outer - s.inner));
   const tf = Math.min(1, qx / 28); const bank = tf * tf * (3 - 2 * tf);
   let h = s.H * u * u * (0.08 + 0.92 * bank);
   // Wall-ride lane: the last few metres curve up steeply (to ~72 deg) all the way round, so with
   // enough speed the car is pressed onto the wall and can drive along it.
-  const wl = s.wallLane || 0;
-  if (wl > 0) { const w = Math.max(0, (r - (s.outer - wl)) / wl); h += s.wallH * Math.pow(Math.min(1, w), 2.2); }
+  if (wl > 0) { const w = Math.max(0, (r - (s.outer - wl)) / wl); h += wh * Math.pow(Math.min(1, w), 2.2); }
   return h;
 }
+const smooth01 = (t) => { const k = Math.min(1, Math.max(0, t)); return k * k * (3 - 2 * k); };
 
 export class Circuits {
   constructor(facility, terrain, scene) {
@@ -109,7 +117,7 @@ export class Circuits {
     this.spawns = {};
     this.lapCircuits = [];
     this.stadium = terrain.stadium || null;
-    this.gp = terrain.city ? { cx: terrain.city.x, cz: terrain.city.z, hx: 228, hz: 228, rc: 30, halfW: 9 } : null;
+    this.gp = terrain.city ? { cx: terrain.city.x, cz: terrain.city.z, hx: terrain.city.half + 18, hz: terrain.city.half + 18, rc: 30, halfW: 9 } : null;
     this.spiral = terrain.spiralSite ? { cx: terrain.spiralSite.x, cz: terrain.spiralSite.z, rIn: 10, rOut: 32, pitch: 9.5, turns: 6 } : null;
     if (this.spiral) this.spiral.top = this.spiral.pitch * this.spiral.turns;
     try { if (this.stadium) this._buildStadium(); } catch (e) { console.warn('stadium', e); }
@@ -182,30 +190,16 @@ export class Circuits {
     chk.material.map.repeat.set(1, 1);
     chk.position.set(s.cx, hy(s.cx, s.cz - (s.inner + s.outer) / 2) + 0.03, s.cz - (s.inner + s.outer) / 2);
     this.scene.add(chk);
-    // Outer wall (open at the south gate) + catch fence posts
-    const wallMat = new THREE.MeshStandardMaterial({ color: '#e5e7eb', roughness: 0.6 });
-    const pts = [];
-    const flush = () => { if (pts.length > 2) this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.splice(0)), 200, 0.7, 6, false), wallMat)); pts.length = 0; };
-    for (let i = 0; i <= 400; i++) {
-      const p = rrPoint(spec, i / 400, half + 1);
-      if (this._stadiumGate(p.x, p.z)) { flush(); continue; }
-      pts.push(new THREE.Vector3(p.x, this.stadiumHeight(p.x - p.nx * 1.2, p.z - p.nz * 1.2) + 0.8, p.z));
+    // Open venue: no outer wall, fence or grandstands. Behind the wall a grassy slope runs down to the ground.
+    this.stadiumOpen = true;
+    const grass = new THREE.MeshStandardMaterial({ color: '#3b6a2c', roughness: 1, side: THREE.DoubleSide });
+    for (const [a, b] of [[0, 0.2], [0.2, 0.45], [0.45, 0.7], [0.7, 1]]) {
+      const back = (s.H + s.wallH + 21) * s.backSlope; // ribbon reaches the widest slope; height fn returns 0 past the real one
+      this._ribbon(spec, half + a * back, half + b * back, (x, z, o) => this.stadiumHeight(x, z) + 0.03, grass, 320);
     }
-    flush();
-    const fenceMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.7, roughness: 0.4, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
-    const fence = this._ribbon(spec, half + 1.2, half + 1.25, (x, z, o) => (this._stadiumGate(x, z) ? null : this.stadiumHeight(x - 1, z) + (o > half + 1.22 ? 6 : 1.5)), fenceMat, 300);
-    fence.renderOrder = 1;
-    // Grandstands: sloped crowd ribbon, back wall, roof
-    const crowd = new THREE.MeshStandardMaterial({ map: crowdTexture(), roughness: 0.9 });
-    crowd.map.repeat.set(60, 1);
-    const gateDrop = (x, z, y) => (this._stadiumGate(x, z) ? null : y);
-    const ho = s.H + (s.wallH || 0); // stands start above the top of the wall-ride lane
-    this._ribbon(spec, half + 5, half + 40, (x, z, o) => gateDrop(x, z, ho + 1 + (o - half - 5) * 0.62), crowd, 400, 60);
-    const conc = new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.8, side: THREE.DoubleSide });
-    this._ribbon(spec, half + 5, half + 5.01, (x, z, o) => gateDrop(x, z, o > half + 5.005 ? ho + 1 : 0), conc, 300);
-    this._ribbon(spec, half + 40, half + 40.01, (x, z, o) => gateDrop(x, z, o > half + 40.005 ? ho + 26 : 0), conc, 300);
-    const roof = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.6, side: THREE.DoubleSide });
-    this._ribbon(spec, half + 22, half + 42, (x, z, o) => gateDrop(x, z, ho + 29 - (o - half - 22) * 0.1), roof, 300);
+    const bigPaint = new THREE.MeshStandardMaterial({ color: '#0ea5e9', roughness: 0.55, side: THREE.DoubleSide });
+    this._ribbon(spec, half - 1.6, half - 1.0, (x, z) => (x > s.cx + s.Ls * 0.4 ? hy(x, z) + 0.05 : null), bigPaint, 300);
+    this._sign(s.cx + s.Ls + s.outer + 70, 14, s.cz, -Math.PI / 2, 'THE BIG WALL', 'HIT IT FAST · DRIVE THE CURVE', '#0ea5e9', 26);
     // Light towers at the four corners
     const lightMat = new THREE.MeshStandardMaterial({ color: '#fef9c3', emissive: '#fef3c7', emissiveIntensity: 2.2 });
     for (const t of [0.125, 0.375, 0.625, 0.875]) {
@@ -436,7 +430,15 @@ export class Circuits {
     const dx = x - s.cx, dz = z - s.cz, r = Math.hypot(dx, dz);
     if (r > s.rOut + 3) return null;
     const up = new THREE.Vector3(0, 1, 0);
-    if (y >= s.top - 0.8) return { height: s.top, normal: up, mu: 1.0, crr: 0.014, zone: 'SKY SPIRAL ROOFTOP' };
+    if (y >= s.top - 0.8) {
+      // Launch kicker at the rooftop gap (angle pi): rises 2.4 m over the last 10 m before the edge.
+      const th0 = Math.atan2(dz, dx);
+      if (Math.abs(Math.abs(th0) - Math.PI) < 0.3 && r > s.rOut - 10 && r <= s.rOut + 0.5) {
+        const u = Math.min(1, (r - (s.rOut - 10)) / 10), hk = 2.4 * u * u, slope = 4.8 * u / 10;
+        return { height: s.top + hk, normal: new THREE.Vector3(slope * dx / r, 1, slope * dz / r).normalize(), mu: 1.0, crr: 0.012, zone: 'SKY SPIRAL LAUNCH' };
+      }
+      return { height: s.top, normal: up, mu: 1.0, crr: 0.014, zone: 'SKY SPIRAL ROOFTOP' };
+    }
     if (r < s.rIn - 3) return null; // deep inside the solid core (walls keep the car out; wheels at the edge still find the deck)
     let th = Math.atan2(dz, dx); if (th < 0) th += Math.PI * 2;
     const base = (th / (Math.PI * 2)) * s.pitch;
@@ -453,6 +455,14 @@ export class Circuits {
   resolveSpiralWalls(position, velocity) {
     const s = this.spiral; if (!s) return null;
     const dx = position.x - s.cx, dz = position.z - s.cz, r = Math.hypot(dx, dz);
+    // Building shell (radius shellR): solid all round except the ground-floor door and the rooftop leap gap.
+    const R = s.shellR;
+    if (R && r > R - 1.4 && r < R + 1.4 && position.y < s.top + 1.2) {
+      const th = Math.atan2(dz, dx);
+      const door = th > -1.25 && th < -0.55 && position.y < 8;
+      const leap = position.y > s.top - 1.5 && Math.abs(Math.abs(th) - Math.PI) < 0.32;
+      if (!door && !leap) return r < R ? this._pushRadial(position, velocity, dx, dz, r, R - 1.4, -1) : this._pushRadial(position, velocity, dx, dz, r, R + 1.4, +1);
+    }
     if (r > s.rOut + 2 || position.y > s.top + 4) return null;
     const surf = this.helixSurface(position.x, position.y, position.z);
     const onTop = position.y > s.top - 1.5;
@@ -553,5 +563,97 @@ export class Circuits {
     road.position.set(ex, 0.05, s.cz - 30); this.scene.add(road);
     this._sign(ex, 9, s.cz - 62, 0, 'SKY SPIRAL', `DRIVE UP ${Math.round(s.top)} M · ROOFTOP`, '#22d3ee', 20);
     this.spawns.spiral = { label: 'Sky Spiral Tower', x: ex, z: s.cz - 50, yaw: Math.PI };
+    this._buildSpiralBuilding(conc, glow);
+  }
+
+  // ---------- the tower building around the spiral, and things to do in it ----------
+  _buildSpiralBuilding(conc, glow) {
+    const s = this.spiral, R = s.rOut + 4; s.shellR = R;
+    const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+    const g = c.getContext('2d'); g.fillStyle = '#1e293b'; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { g.fillStyle = Math.random() < 0.55 ? '#7dd3fc' : '#0f172a'; g.fillRect(i * 32 + 4, j * 32 + 6, 24, 18); }
+    const tex = new THREE.CanvasTexture(c); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(14, Math.round(s.top / 8)); tex.colorSpace = THREE.SRGBColorSpace;
+    const facade = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: 0.35, roughness: 0.4, metalness: 0.3, side: THREE.DoubleSide });
+    // three.js cylinder angle a3 = pi/2 - th (our th = atan2(dz, dx))
+    const band = (y0, y1, gapA, gapB) => {
+      const len = gapA == null ? Math.PI * 2 : Math.PI * 2 - (gapB - gapA);
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(R, R, y1 - y0, 72, 1, true, gapA == null ? 0 : gapB, len), facade);
+      m.position.set(s.cx, (y0 + y1) / 2, s.cz); this.scene.add(m); return m;
+    };
+    band(0, 8, Math.PI / 2 + 0.55, Math.PI / 2 + 1.25);        // ground floor with the door
+    band(8, s.top, null);
+    const parapet = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.7, side: THREE.DoubleSide });
+    const pm = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 1.2, 72, 1, true, -Math.PI / 2 + 0.32, Math.PI * 2 - 0.64), parapet);
+    pm.position.set(s.cx, s.top + 0.6, s.cz); this.scene.add(pm);
+    const deck = new THREE.Mesh(new THREE.RingGeometry(s.rOut, R, 72).rotateX(-Math.PI / 2), parapet);
+    deck.position.set(s.cx, s.top - 0.02, s.cz); this.scene.add(deck);
+    // Door frame + sign over it
+    const dth = -0.9, dx = s.cx + Math.cos(dth) * (R + 0.4), dz = s.cz + Math.sin(dth) * (R + 0.4);
+    this._sign(dx, 10.5, dz, Math.PI / 2 - dth, 'SKY SPIRAL TOWER', 'COINS · CLIMB TIMER · ROOF LEAP', '#22d3ee', 18);
+    // Rooftop kicker (matches helixSurface) + leap target on the ground outside the gap
+    const kick = new THREE.Mesh(new THREE.BoxGeometry(10, 0.4, 10.5), new THREE.MeshStandardMaterial({ color: '#f97316', roughness: 0.6 }));
+    const kg = kick.geometry, pa = kg.attributes.position;
+    for (let i = 0; i < pa.count; i++) { const u = (5 - pa.getX(i)) / 10; pa.setY(i, pa.getY(i) > 0 ? 2.4 * u * u + 0.02 : 0); } // high end at -x (the edge)
+    kg.computeVertexNormals();
+    kick.position.set(s.cx - s.rOut + 5, s.top, s.cz); this.scene.add(kick);
+    this.leapTarget = { x: s.cx - R - 75, z: s.cz };
+    const tg = new THREE.Group();
+    [[26, '#f8fafc'], [20, '#ef4444'], [14, '#f8fafc'], [8, '#ef4444'], [3, '#facc15']].forEach(([rr, col], k) => {
+      const m = new THREE.Mesh(new THREE.CircleGeometry(rr, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: col }));
+      m.position.y = 0.06 + k * 0.01; tg.add(m);
+    });
+    tg.position.set(this.leapTarget.x, 0, this.leapTarget.z); this.scene.add(tg);
+    // Coins up the ramp: 6 per turn, on the driving line
+    const coinGeo = new THREE.CylinderGeometry(1.1, 1.1, 0.2, 20).rotateX(Math.PI / 2);
+    const coinMat = new THREE.MeshStandardMaterial({ color: '#facc15', emissive: '#f59e0b', emissiveIntensity: 0.9, metalness: 0.8, roughness: 0.25 });
+    this.coins = [];
+    const n = s.turns * 6;
+    this.coinMesh = new THREE.InstancedMesh(coinGeo, coinMat, n);
+    for (let i = 0; i < n; i++) {
+      const th = ((i + 0.5) / 6) * Math.PI * 2, rr = (s.rIn + s.rOut) / 2, y = ((i + 0.5) / 6) * s.pitch + 1.6;
+      this.coins.push({ x: s.cx + Math.cos(th) * rr, y, z: s.cz + Math.sin(th) * rr, got: false });
+    }
+    this.scene.add(this.coinMesh);
+    this._coinTmp = new THREE.Object3D(); this._coinSpin = 0;
+    this.spiralClimb = { t: null, best: null }; this._leap = null;
+  }
+
+  /** Per-frame: spin and collect coins, time the climb, score the roof leap. */
+  update(dt, P, toast) {
+    const s = this.spiral; if (!s || !this.coins) return;
+    const dx = P.x - s.cx, dz = P.z - s.cz, r = Math.hypot(dx, dz);
+    this._coinSpin += dt * 2.5;
+    const o = this._coinTmp;
+    if (r < s.shellR + 60 || this._coinDirty) {
+      this._coinDirty = false;
+      let got = 0;
+      this.coins.forEach((c, i) => {
+        if (!c.got && Math.abs(P.y - c.y) < 2.6 && (P.x - c.x) ** 2 + (P.z - c.z) ** 2 < 9) { c.got = true; toast?.(`SPIRAL COIN ${this.coins.filter((k) => k.got).length}/${this.coins.length}`, '#facc15'); }
+        if (c.got) got++;
+        o.position.set(c.x, c.got ? -50 : c.y, c.z); o.rotation.set(0, this._coinSpin + i, 0); o.updateMatrix();
+        this.coinMesh.setMatrixAt(i, o.matrix);
+      });
+      this.coinMesh.instanceMatrix.needsUpdate = true;
+      if (got === this.coins.length) { toast?.('ALL SPIRAL COINS! They reset in 10 s', '#4ade80'); for (const c of this.coins) c.got = 'done'; setTimeout(() => { for (const c of this.coins) c.got = false; this._coinDirty = true; }, 10000); }
+    }
+    // Climb timer: starts on the ramp foot, stops on the roof
+    const C = this.spiralClimb, now = performance.now() / 1000;
+    const th = Math.atan2(dz, dx);
+    if (r > s.rIn && r < s.rOut && P.y < 2.5 && th > 0 && th < 0.4) { if (C.t == null) { C.t = now; toast?.('CLIMB TIMER STARTED · reach the roof', '#22d3ee'); } }
+    if (C.t != null && P.y > s.top - 1 && r < s.rOut) {
+      const t = now - C.t; C.t = null;
+      const pb = C.best == null || t < C.best; if (pb) C.best = t;
+      toast?.(`ROOF IN ${t.toFixed(1)} s${pb ? ' · BEST!' : ` · best ${C.best.toFixed(1)} s`}`, '#4ade80');
+    }
+    if (C.t != null && now - C.t > 180) C.t = null;
+    // Roof leap: off the roof through the gap, then land near the target
+    if (P.y > s.top - 1 && r > s.rOut + 0.5 && Math.abs(Math.abs(th) - Math.PI) < 0.4) this._leap = { t: now };
+    if (this._leap && P.y < 1.5) {
+      const d = Math.hypot(P.x - this.leapTarget.x, P.z - this.leapTarget.z);
+      const pts = d < 3 ? 500 : d < 8 ? 300 : d < 14 ? 150 : d < 20 ? 75 : d < 26 ? 25 : 0;
+      toast?.(pts ? `ROOF LEAP · ${pts} POINTS (${d.toFixed(1)} m off)` : `ROOF LEAP · missed by ${(d - 26).toFixed(0)} m`, pts ? '#facc15' : '#94a3b8');
+      this._leap = null;
+    }
+    if (this._leap && now - this._leap.t > 15) this._leap = null;
   }
 }

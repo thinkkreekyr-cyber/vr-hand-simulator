@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TerrainWorld, ringPlaneGeometry } from './terrainWorld.js';
 import { Circuits } from './circuits.js';
+import { Raceway } from './raceway.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
@@ -29,7 +30,7 @@ export const FACILITY_HALF_SIZE = 2800;
 export const DISTRICT_SPAWNS = {
   hub:       { label: 'Central Hub & Loops',         x: 0,     z: 135,   yaw: 0 },
   arena:     { label: 'Boss Arena (OMEGA-TITAN)',    x: 760,   z: 942,   yaw: 0 },
-  speedway:  { label: '4km Superspeedway',           x: 1200,  z: 282,   yaw: -Math.PI / 2 },
+  raceway:   { label: 'Twister Raceway',             x: 870,   z: -60,   yaw: Math.PI },
   touge:     { label: 'North Mountain Touge',        x: 0,     z: -512,  yaw: 0 },
   darkhill:  { label: 'Dark Hill Winding Pass',      x: 0,     z: -1190, yaw: 0 },
   summit:    { label: 'Mountain Summit (+56m)',      x: 0,     z: -1940, yaw: Math.PI },
@@ -337,10 +338,11 @@ export class TestFacility {
     };
     // Ramps up onto the banking where roads meet the outer wall (wall is open there).
     // Each entry runs radially out from the west turn centre (xMin, cz) along (ux, uz).
-    this.speedway.entries = [
-      { ux: -1, uz: 0, label: 'WEST ENTRY' },
-      (() => { const ex = 760 - this.speedway.xMin, ez = 311 - this.speedway.cz, L = Math.hypot(ex, ez); return { ux: ex / L, uz: ez / L, label: 'NORTH BOULEVARD ENTRY' }; })(),
-    ];
+    // The superspeedway is gone: park its numbers far off the map so none of its checks ever match,
+    // and put the Twister Raceway road course on its land.
+    this.speedway.entries = [];
+    Object.assign(this.speedway, { xMin: 1e6, xMax: 1e6 + 1000, cz: 1e6, startFinishX: 1e6, startFinishZ: 1e6 });
+    this.raceway = new Raceway();
     this.lapState = {
       lapCount: 0,
       currentLapStart: null,
@@ -469,6 +471,7 @@ export class TestFacility {
     try {
       this.circuits = new Circuits(this, this.terrain, this.scene);
       Object.assign(DISTRICT_SPAWNS, this.circuits.spawns);
+      if (this.raceway.gates) this.circuits.lapCircuits.push({ name: 'TWISTER RACEWAY', gates: this.raceway.gates });
     } catch (e) { console.warn('circuits', e); }
     try { this._flushSupportColumns(); } catch (e) { console.warn('pillars', e); }
     try { this._batchStaticMeshes(); } catch (e) { console.warn('static batching skipped', e); }
@@ -729,7 +732,7 @@ export class TestFacility {
     }
 
     // 2. East 4.0 km Elliptical Superspeedway Progressive Banking
-    y = Math.max(y, this._evalSpeedwayHeight(x, z));
+    y = Math.max(y, this.raceway.height(x, z));
     y = Math.max(y, this._evalEastArteryHeight(x, z));
 
     // 3. North Mountain Touge, Canyon Suspension Bridge & Runaway Escape Ramps
@@ -844,7 +847,9 @@ export class TestFacility {
       return { height: h, normal, mu: sf.mu, crr: sf.crr, zone: 'TOP-SPEED SALT FLAT' };
     }
 
-    // 6. Check East 4.0 km Elliptical Superspeedway (μ = 1.00)
+    // 6. Twister Raceway road course
+    if (this.raceway.onRoad(x, z)) return { height: h, normal, mu: 1.0, crr: 0.012, zone: 'TWISTER RACEWAY' };
+    // (old superspeedway check, parked off-map)
     const sw = this.speedway;
     const xClamp = THREE.MathUtils.clamp(x, sw.xMin, sw.xMax);
     const rSw = Math.hypot(x - xClamp, z - sw.cz);
@@ -1425,7 +1430,7 @@ export class TestFacility {
 
     // 2B. Cyclone Bowl outer wall (open at the south gate) and Sky Spiral rails
     const C = this.circuits;
-    if (C?.stadium) {
+    if (C?.stadium && !C.stadiumOpen) {
       const st = C.stadium;
       const qx = Math.max(0, Math.abs(position.x - st.cx) - st.Ls), qz = position.z - st.cz;
       const r = Math.hypot(qx, qz), wallR = st.outer + 0.6;
@@ -1717,7 +1722,7 @@ export class TestFacility {
 
     this._buildCentralHubAndArteries();
     for (const lp of this.loops) this._buildBidirectionalLoopVisual(lp);
-    this._buildEllipticalSpeedwayVisual();
+    this.raceway.build(this.scene);
     this._buildNorthTougeVisual();
     this._buildWestFrictionAndStuntsVisual();
     this._buildSouthGymkhanaAndOverpassVisual();
@@ -2012,7 +2017,8 @@ export class TestFacility {
     this._addFlatRoad(0, 860, 20, 1020, 0, 0.032, -2);       // South Artery -> Gymkhana & Cloverleaf
 
     // East & West Highway Arteries (y = 0.024 so zero Z-fighting with N-S at y = 0.032!)
-    this._addFlatRoad(268, 0, 24, 276, Math.PI / 2, 0.024, -1); // East Artery -> ends at the Superspeedway entry ramp (x ~406)
+    this._addFlatRoad(268, 0, 24, 276, Math.PI / 2, 0.024, -1); // East Artery
+    this._addFlatRoad(633, 0, 24, 454, Math.PI / 2, 0.024, -1); // ...on to the Twister Raceway start straight (x ~860)
     this._addFlatRoad(-120, 135, 22, 240, Math.PI / 2, 0.024, -1); // West Artery -> Friction Lanes
     this._addFlatRoad(-960, 290, 22, 760, Math.PI / 2, 0.024, -1); // West Deep Artery -> Jumps & Salt Flat
 

@@ -2920,12 +2920,13 @@ export class DrivingWorld {
       ctx.globalAlpha = 1.0;
     }
 
-    // East 4.0 km Elliptical Superspeedway Oval
-    const [swL, swT] = toMap(this.facility.speedway.xMin - 280, -280);
-    const [swR, swB] = toMap(this.facility.speedway.xMax + 280, 280);
-    ctx.strokeStyle = '#fbbf24';
-    ctx.lineWidth = 2.5;
-    ctx.strokeRect(swL, swT, swR - swL, swB - swT);
+    // Twister Raceway road course
+    const rw = this.facility.raceway;
+    if (rw) {
+      ctx.strokeStyle = '#f97316'; ctx.lineWidth = 2.5; ctx.beginPath();
+      for (let i = 0; i <= rw.N; i += 12) { const [mx, mz] = toMap(rw.x[i % rw.N], rw.z[i % rw.N]); if (i) ctx.lineTo(mx, mz); else ctx.moveTo(mx, mz); }
+      ctx.stroke();
+    }
 
     for (const lp of this.facility.loops) {
       const [lx, lz] = toMap(lp.entryX + lp.shiftX * 0.5, lp.centerZ);

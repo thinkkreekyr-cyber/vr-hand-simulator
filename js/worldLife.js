@@ -39,20 +39,20 @@ export class WorldLife {
     this.routes = [];
     const c = this.t?.city;
     if (c) {
-      // Street centre-lines of the 5x5 grid (see terrainWorld): -141, -47, 47, 141 from the city centre.
-      const S = [-141, -47, 47, 141];
+      // Street centre-lines of the city grid (set by terrainWorld._buildCity); loops on the outer and inner rings.
+      const SS = c.streets || [-141, -47, 47, 141], S = [SS[0], SS[2], SS[SS.length - 3], SS[SS.length - 1]];
       const loop = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => new THREE.Vector3(c.x + x, 0, c.z + z));
       this.routes.push({ pts: loop(S[0], S[0], S[3], S[3]), lane: 4, speed: 15, n: 4 });
       this.routes.push({ pts: loop(S[1], S[1], S[2], S[2]), lane: 4, speed: 12, n: 3 });
       this.routes.push({ pts: loop(S[0], S[1], S[3], S[2]).reverse(), lane: 4, speed: 14, n: 3 });
     }
-    // Superspeedway oval: straights x 780..1780 at z = ±282, turn centres at x = 780 / 1780.
-    const oval = [];
-    for (let i = 0; i <= 20; i++) oval.push(new THREE.Vector3(780 + i * 50, 0, 282));
-    for (let i = 1; i < 24; i++) { const a = Math.PI / 2 - (i / 24) * Math.PI; oval.push(new THREE.Vector3(1780 + Math.cos(a) * 282, 0, Math.sin(a) * 282)); }
-    for (let i = 0; i <= 20; i++) oval.push(new THREE.Vector3(1780 - i * 50, 0, -282));
-    for (let i = 1; i < 24; i++) { const a = -Math.PI / 2 - (i / 24) * Math.PI; oval.push(new THREE.Vector3(780 + Math.cos(a) * 282, 0, Math.sin(a) * 282)); }
-    this.routes.push({ pts: oval, lane: 0, speed: 48, n: 6, banked: true });
+    // Twister Raceway: NPC racers lap the road course.
+    const rw = this.d.facility.raceway;
+    if (rw) {
+      const lap = [];
+      for (let i = 0; i < rw.N; i += 8) lap.push(new THREE.Vector3(rw.x[i], 0, rw.z[i]));
+      this.routes.push({ pts: lap, lane: 0, speed: 30, n: 5, banked: true });
+    }
   }
 
   _npcMesh(color) {
@@ -187,7 +187,7 @@ export class WorldLife {
 
   // ---------------------------------------------------------------- jobs
   _spot(name) {
-    const S = { hub: [0, 135], city: this.t?.citySpawn && [this.t.citySpawn.x, this.t.citySpawn.z], ranch: this.t?.ranchSpawn && [this.t.ranchSpawn.x, this.t.ranchSpawn.z], lake: this.t?.lakeSpawn && [this.t.lakeSpawn.x, this.t.lakeSpawn.z], speedway: [780, 282], highlands: [573, -717], arena: [760, 942], jumps: [-730, 260], gymkhana: [0, 360], coaster: [-670, -880], saltflat: [-1320, 1600] };
+    const S = { hub: [0, 135], city: this.t?.citySpawn && [this.t.citySpawn.x, this.t.citySpawn.z], ranch: this.t?.ranchSpawn && [this.t.ranchSpawn.x, this.t.ranchSpawn.z], lake: this.t?.lakeSpawn && [this.t.lakeSpawn.x, this.t.lakeSpawn.z], raceway: [870, -60], highlands: [573, -717], arena: [760, 942], jumps: [-730, 260], gymkhana: [0, 360], coaster: [-670, -880], saltflat: [-1320, 1600] };
     const v = S[name]; return v ? new THREE.Vector3(v[0], 0, v[1]) : null;
   }
 
@@ -232,7 +232,7 @@ export class WorldLife {
     const m = { type: job.type, title: job.title, time: 0, limit: 90, done: 0, need: 1 };
     const P = this.d.physics.position;
     if (job.type === 'courier') {
-      const choices = ['arena', 'ranch', 'lake', 'speedway', 'highlands', 'jumps', 'coaster', 'city'].map((k) => [k, this._spot(k)]).filter(([, v]) => v && v.distanceTo(P) > 500);
+      const choices = ['arena', 'ranch', 'lake', 'raceway', 'highlands', 'jumps', 'coaster', 'city'].map((k) => [k, this._spot(k)]).filter(([, v]) => v && v.distanceTo(P) > 500);
       const [name, dest] = choices[(Math.random() * choices.length) | 0];
       m.dest = dest; m.label = name.toUpperCase();
       m.limit = Math.round(dest.distanceTo(P) / 38 + 25);
@@ -454,6 +454,7 @@ export class WorldLife {
     this._updateMissions(dt, P);
     this._updateSpace(dt, P);
     this._updateMoon(dt);
+    this.d.facility.circuits?.update?.(dt, P, (t, c) => this._toast(t, c));
     this._updateLaps(dt, P);
   }
 
