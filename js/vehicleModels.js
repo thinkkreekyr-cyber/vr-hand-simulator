@@ -20,7 +20,7 @@ export const CAR_MODELS = {
   },
 
   truck: {
-    label: 'Trailhand Pickup',
+    label: 'Trailhand Monster 4x4',
     scale: [1.12, 1.32, 1.14],
     spoiler: false,
     // Boxy, upright panels: less rounding, flat hood, square bumpers.
@@ -203,12 +203,12 @@ export function buildModelKits(THREE, sculptBox, mats) {
 // How each model arranges the shared car parts (cab length, canopy height, wheel size).
 // Per-body layout. 'phys' is the real chassis (m): axle distances from the rig origin, track, tyre radius,
 // plus a scale for the collision corners; 'wheel' scales the wheel visuals to that tyre (built at 0.34 m).
-// Sizes follow real vehicles of each class: sports coupe (reference), compact crew-cab pickup (5.1 m,
-// 3.08 m wheelbase, 0.73 m tyres), open single-seat hypercar (3.0 m wheelbase), long-nose sleeper
+// Sizes follow real vehicles of each class: sports coupe (reference), monster crew-cab pickup (6.45 m,
+// 3.95 m wheelbase, 1.675 m tyres), open single-seat hypercar (3.0 m wheelbase), long-nose sleeper
 // tractor (6.4 m wheelbase to the tandem centre, 1.04 m tyres, 2.05 m front track).
 export const CAR_LAYOUT = {
   gt:       { roof: [1, 1, 1], roofZ: 0, trunk: 1, wheel: [1, 1, 1], phys: { Lf: 1.3056, Lr: 1.4144, track: 1.64, radius: 0.34 } },
-  truck:    { roof: [1, 1.05, 0.62], roofZ: -0.25, trunk: 0.0001, wheel: [1.08, 1.074, 1.074], phys: { Lf: 1.45, Lr: 1.63, track: 1.62, radius: 0.365, cornerScale: [1.05, 1.27, 1.2] } },
+  truck:    { roof: [1, 1.05, 0.62], roofZ: -0.25, trunk: 0.0001, wheel: [2.8, 2.47, 2.47], phys: { Lf: 1.95, Lr: 2.0, track: 3.0, radius: 0.84, cornerScale: [2.1, 3.0, 1.55] } },
   supercar: { roof: [0.94, 0.7, 0.78], roofZ: 0.12, trunk: 1, wheel: [1.0, 1.03, 1.03], phys: { Lf: 1.45, Lr: 1.55, track: 1.72, radius: 0.35, cornerScale: [1.2, 0.62, 1.2] } },
   semi:     { roof: [1.05, 1.25, 0.55], roofZ: -0.55, trunk: 0.0001, wheel: [1.05, 1.53, 1.53], phys: { Lf: 2.75, Lr: 3.0, track: 2.05, radius: 0.52, cornerScale: [1.35, 3.2, 1.95] } },
 };

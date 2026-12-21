@@ -33,6 +33,10 @@ export const DEFAULT_CUSTOMS = {
   jetThrustMult: 1.25,      // 0.50 .. 3.00x
   mechaServoSpeed: 1.15,    // 0.50 .. 2.50x
   mechaJumpPower: 1.20,     // 0.50 .. 2.50x
+  topSpeedCar: 220,         // mph cap per form (Customs)
+  topSpeedBoat: 60,
+  topSpeedJet: 900,
+  topSpeedMecha: 90,
   panelFragility: 1.15,     // 0.30 .. 3.00x
   reassemblyDelaySec: 1.8,  // 0.5 .. 10.0 s
 };

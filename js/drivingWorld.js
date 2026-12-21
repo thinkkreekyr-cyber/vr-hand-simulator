@@ -455,8 +455,7 @@ export class DrivingWorld {
       if (wb <= 0.001) { ph.restLen = this._boatRestBase; this._boatRestBase = null; }
     }
 
-    // Water drag: boats top out around 20 m/s (45 mph). On land: wheels down = slow buggy, wheels up = beached hull.
-    if (this.boatMode && onWater && spd > 20) { const k2 = Math.max(0.97, 1 - (spd - 20) * 0.004); ph.velocity.x *= k2; ph.velocity.z *= k2; }
+    // Boat top speed comes from _limitTopSpeed (Customs). On land: wheels down = slow buggy, wheels up = beached hull.
     if (this.boatMode && !onWater && k > 0.9 && (ph.wheels.some((w) => w.grounded) || ph.position.y < this.facility._heightOnly(ph.position.x, ph.position.z) + 1.5)) {
       const cap = wb > 0.9 ? 18 : 2.5;
       if (spd > cap) { const k3 = Math.exp(-3.0 * dt); ph.velocity.x *= k3; ph.velocity.z *= k3; }
@@ -544,7 +543,7 @@ export class DrivingWorld {
     };
     // GT coupe also gets a dedicated Blender body when the model loaded.
     const gtb = buildGtBody(bm);
-    if (gtb) { this.kits.gt = gtb.group; this.kitParts.gt = gtb.parts; }
+    if (gtb) { this.kits.gt = gtb.group; this.kitParts.gt = gtb.parts; if (gtb.nodes?.tpl_wheel) (this._wheelTpl ||= {}).gt = gtb.nodes; }
     this.sharedGate = { visible: true };
     for (const p of this.partsSystem.parts) {
       if (p.form === 'all' && !p.id.startsWith('wheel_')) p.gate = this.sharedGate;
@@ -572,6 +571,11 @@ export class DrivingWorld {
     this.air = { fighter: buildFighterKit(am), airliner: buildAirlinerBody(am), helicopter: buildHelicopterBody(am) };
     const dl = buildDeltaBody(am);
     if (dl) this.air.delta = dl;
+    // Airliner: its own little gear legs are too short at real size, so the game's gear hangs from its belly instead.
+    if (this.air.airliner?.glb) {
+      const al = this.air.airliner;
+      for (const n of al.group.children.filter((c) => /^brk_gear/.test(c.name))) { al.group.remove(n); al.parts = al.parts.filter((p) => p !== n); }
+    }
     for (const [k, b] of Object.entries(this.air)) {
       b.group.visible = false;
       this.jetGroup.add(b.group);
@@ -619,7 +623,7 @@ export class DrivingWorld {
     this.kits.hyper.visible = id === 'supercar';
     this.kits.semi.visible = id === 'semi';
     if (this.kits.gt) this.kits.gt.visible = id === 'gt';
-    this._setDetailWheels({ truck: 'truck', semi: 'semi', supercar: 'hyper' }[id] || null);
+    this._setDetailWheels({ gt: 'gt', truck: 'truck', semi: 'semi', supercar: 'hyper' }[id] || null);
     if (this.getViewMode?.() !== 'chase') this._applyCameraMode?.(); // seat height follows the body
     const kitKey = { gt: 'gt', truck: 'truck', semi: 'semi', supercar: 'hyper' }[id];
     if (kitKey && this.kits[kitKey]?.children.length && (kitKey !== 'gt' || this.kits.gt)) this._kitSignalsFor?.(kitKey);
@@ -634,6 +638,10 @@ export class DrivingWorld {
       if (c.geometry?.userData?.sculpt?.opts?.key === 'lowerTub' || c === this.exteriorRoofGroup || c === this.spoilerGroup) c.visible = !dedicated;
     }
     if (dedicated) { this.carModelScale.set(1, 1, 1); this.exteriorRoofGroup.visible = false; }
+    if (kitKey === 'hyper') this.weapons?.fitTurretsToHood?.(this.carBodyPivot, this.kits.hyper, [0.1, -0.2, 0.4], 0.78); // on top of the side pods
+    else if (kitKey === 'truck') this.weapons?.fitTurretsToHood?.(this.carBodyPivot, this.kits.truck, [-2.0, -1.7, -2.3], 0.6);
+    else if (kitKey === 'semi') this.weapons?.fitTurretsToHood?.(this.carBodyPivot, this.kits.semi, [-3.0, -2.7, -3.3, -2.4], 0.5);
+    else this.weapons?.fitTurretsToHood?.(this.carBodyPivot, dedicated ? this.kits[kitKey] : null);
     if (this.spoilerGroup) {
       this.spoilerGroup.visible = m.spoiler !== false;
       this.spoilerGroup.scale.setScalar(m.spoilerScale ?? 1);
@@ -652,6 +660,14 @@ export class DrivingWorld {
     this.jetGate.visible = !full;
     if (full) for (const side of ['left', 'right']) this.kits.delta[side].visible = false;
     for (const [k, b] of Object.entries(this.air)) b.group.visible = k === id;
+    // Gear stance per airframe: the real-size airliner gets a wide main gear and a nose leg far forward.
+    const big = id === 'airliner' && !!this.air.airliner?.glb;
+    const stance = big ? { nose: [0, -0.18, -12.5], left: [-3.3, -0.18, 1.7], right: [3.3, -0.18, 1.7] } : null;
+    for (const gv of this.jetGearVisuals || []) {
+      gv.home ??= gv.pivot.position.clone();
+      if (stance) gv.pivot.position.set(...stance[gv.id]); else gv.pivot.position.copy(gv.home);
+      gv.strutGroup.scale.set(big ? 1.7 : 1, 1, big ? 1.7 : 1);
+    }
   }
 
   /** Switch airframe for the jet form: 'fighter' | 'delta' | 'airliner'. */
@@ -898,7 +914,7 @@ export class DrivingWorld {
       this.cockpitOnlyGroup.visible = true;
       this.camera.up.set(0, 1, 0);
       // Taller bodies seat the driver higher: camera and the cockpit dash move up together.
-      const SEAT = { truck: [0, -0.02, -0.32], semi: [0, 1.12, -0.88] };
+      const SEAT = { truck: [0, 1.42, -0.66], semi: [0, 1.12, -0.88] };
       const [sx, sy, sz] = (this.form === 'car' && SEAT[this.carModel]) || [0, 0, 0];
       this.cockpitOnlyGroup.position.set(sx, sy, sz);
       if (mode === 'wide') {
@@ -1595,12 +1611,26 @@ export class DrivingWorld {
       const gPivot = new THREE.Group();
       gPivot.position.set(gs.pos[0], gs.pos[1], gs.pos[2]);
       const strutGroup = new THREE.Group();
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.66, 28), chrome);
-      leg.position.set(0, -0.33, 0);
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.14, 28), gearTireMat);
+      // Oleo strut: painted outer cylinder over a chrome sliding piston, torque (scissor) links,
+      // axle fork, a tyre with a hub, and a gear door that folds with the leg.
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.08, 0.38, 24), this.trimMat);
+      leg.position.set(0, -0.19, 0);
+      const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.32, 20), chrome);
+      piston.position.set(0, -0.48, 0);
+      const linkA = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.2, 0.04), this.trimMat);
+      linkA.position.set(0, -0.32, -0.1); linkA.rotation.x = 0.55;
+      const linkB = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.2, 0.04), this.trimMat);
+      linkB.position.set(0, -0.5, -0.1); linkB.rotation.x = -0.55;
+      const fork = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.06, 0.08), this.trimMat);
+      fork.position.set(0, -0.63, 0);
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.14, 32), gearTireMat);
       wheel.rotation.z = Math.PI / 2;
       wheel.position.set(0, -0.64, 0);
-      strutGroup.add(leg, wheel);
+      const hubCap = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.15, 20), chrome);
+      hubCap.rotation.z = Math.PI / 2; hubCap.position.copy(wheel.position);
+      const door = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.42, 0.34), this.trimMat);
+      door.position.set(gs.id === 'nose' ? 0.16 : Math.sign(gs.pos[0]) * 0.2, -0.2, 0);
+      strutGroup.add(leg, piston, linkA, linkB, fork, wheel, hubCap, door);
       gPivot.add(strutGroup);
       this.jetGroup.add(gPivot);
       this.jetGearVisuals.push({ id: gs.id, pivot: gPivot, strutGroup });
@@ -1742,6 +1772,22 @@ export class DrivingWorld {
     const crest = new THREE.Mesh(sculptBox(0.10, 0.24, 0.54, { key: 'crest', radius: 0.8, airfoil: 0.3, airfoilAxis: 'x', sweep: 0.12 }), chrome);
     crest.position.set(0, 0.34, 0.02);
     headUnit.add(helmet, visor, crest);
+    // Eyes: two bright lenses with dark rims, set into the visor so every look has a face.
+    const eyeMat = new THREE.MeshStandardMaterial({ color: '#e0f7ff', emissive: '#7dd3fc', emissiveIntensity: 3.2, roughness: 0.05 });
+    const eyeRimMat = new THREE.MeshStandardMaterial({ color: '#0b1220', roughness: 0.4, metalness: 0.6 });
+    this.mechaEyes = [];
+    for (const ex of [-1, 1]) {
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.03, 20), eyeRimMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.set(ex * 0.13, 0.045, -0.385);
+      const lens = new THREE.Mesh(new THREE.SphereGeometry(0.05, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), eyeMat);
+      lens.rotation.x = -Math.PI / 2;
+      lens.scale.set(1, 0.45, 1);
+      lens.position.set(ex * 0.13, 0.045, -0.398);
+      rim.name = 'mechaEyeRim'; lens.name = 'mechaEye';
+      headUnit.add(rim, lens);
+      this.mechaEyes.push(rim, lens);
+    }
     // Swept, pointed fins at the sides of the helmet ("ears").
     for (const ex of [-1, 1]) {
       const finGeo = new THREE.ConeGeometry(0.09, 0.46, 4);
@@ -2202,6 +2248,8 @@ export class DrivingWorld {
       const carish = Math.max(jb, mb) < 0.35;
       this.kits.truck.visible = carish && this.carModel === 'truck';
       this.kits.hyper.visible = carish && this.carModel === 'supercar';
+      this.kits.semi.visible = carish && this.carModel === 'semi';
+      if (this.kits.gt) this.kits.gt.visible = carish && this.carModel === 'gt';
     }
     if (this.carModelScale) {
       const k = 1 - Math.max(jb, mb);
@@ -2363,11 +2411,27 @@ export class DrivingWorld {
     }
   }
 
+  /** Per-form top speed (mph, set in Customs). Boats: speed boat a bit quicker, yacht a bit slower. */
+  _limitTopSpeed(dt) {
+    const ph = this.physics, c = ph.customs || {};
+    let mph;
+    if (this.form === 'jet') mph = c.topSpeedJet ?? 900;
+    else if (this.form === 'mecha') mph = c.topSpeedMecha ?? 90;
+    else if (this.boatMode) mph = (c.topSpeedBoat ?? 60) * ({ speed: 1.15, fire: 0.95, yacht: 0.85 }[this.boatVariant] || 1);
+    else mph = c.topSpeedCar ?? 220;
+    const cap = mph * 0.44704, v = ph.velocity;
+    const sp = this.form === 'jet' ? v.length() : Math.hypot(v.x, v.z);
+    if (sp <= cap || sp < 0.1) return;
+    const k = Math.max(cap / sp, Math.exp(-dt * 3)); // ease down to the cap, no hard snap
+    v.x *= k; v.z *= k; if (this.form === 'jet') v.y *= k;
+  }
+
   stepDriving(dt, leftHand, rightHand, driveInputs) {
     const clampedDt = Math.min(dt, 0.05);
     // Model swaps and reassembly can re-show seat-area pieces; recheck a few times a second.
     this._seatT = (this._seatT || 0) + clampedDt;
     if (this._seatT > 0.25) { this._seatT = 0; if (this.getViewMode() !== 'chase') this._syncSeatView(); }
+    this._limitTopSpeed(dt);
     const {
       mode = 'keyboard',
       rawStick = 0,
@@ -2647,9 +2711,9 @@ export class DrivingWorld {
       }
 
       const boatCam = this.form === 'car' && (this.boatBlend || 0) > 0.5 ? ({ fire: [-14, 5.2], speed: [-14, 5], yacht: [-26, 10] }[this.boatVariant] || [-9, 3.4]) : null;
-      const bigAir = this.form === 'jet' && this.jetModel === 'airliner' ? [-22, 6] : this.form === 'jet' && this.jetModel === 'helicopter' ? [-19, 6] : null;
-      const camBack = boatCam ? boatCam[0] : bigAir ? bigAir[0] : this.form === 'jet' ? -19 : this.form === 'mecha' ? -8.2 : this.carModel === 'semi' ? -15 : this.carModel === 'truck' ? -7.4 : -6.5;
-      const camUp = boatCam ? boatCam[1] : bigAir ? bigAir[1] : this.form === 'jet' ? 5.4 : this.form === 'mecha' ? 3.4 : this.carModel === 'semi' ? 5.6 : this.carModel === 'truck' ? 2.9 : 2.45;
+      const bigAir = this.form === 'jet' && this.jetModel === 'airliner' ? [-46, 13] : this.form === 'jet' && this.jetModel === 'helicopter' ? [-19, 6] : null;
+      const camBack = boatCam ? boatCam[0] : bigAir ? bigAir[0] : this.form === 'jet' ? -19 : this.form === 'mecha' ? -8.2 : this.carModel === 'semi' ? -15 : this.carModel === 'truck' ? -11.5 : -6.5;
+      const camUp = boatCam ? boatCam[1] : bigAir ? bigAir[1] : this.form === 'jet' ? 5.4 : this.form === 'mecha' ? 3.4 : this.carModel === 'semi' ? 5.6 : this.carModel === 'truck' ? 4.8 : 2.45;
       const lookAhead = this.form === 'jet' ? 6.5 : this.form === 'mecha' ? 2.5 : 3.4;
       const lookUp = this.form === 'mecha' ? 1.25 : 0.55;
 

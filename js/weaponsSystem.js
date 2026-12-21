@@ -129,6 +129,27 @@ export class WeaponsSystem {
     this.heat = 0;
   }
 
+  /** Seat each hood gun just under the body surface at its spot, so it pops up out of the hood on any car. */
+  fitTurretsToHood(pivot, kit, zs = [-1.18, -1.5, -0.9, -1.9, -2.3, -2.7, -3.0], xs = 0.62) {
+    const ray = this._hoodRay ??= new THREE.Raycaster();
+    pivot.updateMatrixWorld(true);
+    for (const ct of Object.values(this.carTurrets)) {
+      let y = 0.36, z = -1.18;
+      if (kit) {
+        let hitY = null;
+        for (const zz of zs) {
+          const o = pivot.localToWorld(new THREE.Vector3(ct.sx * xs, 6, zz));
+          const d = pivot.localToWorld(new THREE.Vector3(ct.sx * xs, 5, zz)).sub(o).normalize();
+          ray.set(o, d); ray.far = 12;
+          const hit = ray.intersectObject(kit, true).find((h) => h.object.visible && !/int_|tpl_|rotor/.test(h.object.name));
+          if (hit) { const hy = pivot.worldToLocal(hit.point.clone()).y; if (hy < 2.6) { hitY = hy; z = zz; break; } }
+        }
+        if (hitY != null) y = hitY - 0.02; else z = -1.18;
+      }
+      ct.bay.position.set(ct.sx * (kit ? xs : 0.62), y, z);
+    }
+  }
+
   attachToRig({ carBodyPivot, jetGroup, mechaArms, trimMat, chromeMat, bodyPaintMat }) {
     const gunMetal = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.32, metalness: 0.85 });
     const glowCyan = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
@@ -141,8 +162,8 @@ export class WeaponsSystem {
       bay.position.set(sx, 0.36, -1.18);
       carBodyPivot.add(bay);
 
-      const hatch = new THREE.Mesh(smoothBox(0.32, 0.05, 0.56), bodyPaintMat);
-      hatch.position.set(0, 0.05, 0);
+      // No separate cover: the gun rises straight out of a slot in the hood (fitTurretsToHood sets the height).
+      const hatch = new THREE.Object3D();
       bay.add(hatch);
 
       const elevator = new THREE.Group();
@@ -371,7 +392,6 @@ export class WeaponsSystem {
       const ct = this.carTurrets[side];
       if (ct) {
         ct.bay.visible = activeForm === 'car';
-        ct.hatch.position.x = ct.sx * 0.24 * bEase;
         ct.elevator.position.y = THREE.MathUtils.lerp(-0.20, 0.16, bEase);
         ct.elevator.visible = activeForm === 'car' && bEase > 0.01;
         if (bossArena && bossArena.active && !bossArena.defeated) {

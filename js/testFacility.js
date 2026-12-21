@@ -453,6 +453,9 @@ export class TestFacility {
 
     // Grass, solid rolling hills, mountains, dusk sky and the Highlands Hill Run district.
     this.terrain = new TerrainWorld(this, this.scene, DISTRICT_SPAWNS);
+    // No floating rings anywhere on the map: drop every stunt ring the districts built.
+    for (const r of this.stuntRings) { if (r.mesh) { this.scene.remove(r.mesh); r.mesh.geometry.dispose(); r.mesh.material.dispose(); } }
+    this.stuntRings.length = 0;
     if (this.terrain.highlandsSpawn) {
       const hs = this.terrain.highlandsSpawn;
       DISTRICT_SPAWNS.highlands = { label: 'Highlands Hill Run', x: hs.x, z: hs.z, yaw: hs.yaw };

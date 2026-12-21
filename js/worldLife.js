@@ -381,6 +381,38 @@ export class WorldLife {
     const planet = new THREE.Mesh(new THREE.SphereGeometry(600, 40, 24), new THREE.MeshStandardMaterial({ color: '#7c3aed', roughness: 0.9, emissive: '#1e1b4b', emissiveIntensity: 0.4, fog: false }));
     planet.position.set(-3500, 4200, -2500);
     this.planet = planet; this.scene.add(planet);
+    // Craters so the moon reads as rock you can land on.
+    const craterMat = new THREE.MeshStandardMaterial({ color: '#5b21b6', roughness: 1, fog: false });
+    for (let i = 0; i < 26; i++) {
+      const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, s2 = Math.sqrt(1 - u * u);
+      const n = new THREE.Vector3(Math.cos(a) * s2, u, Math.sin(a) * s2);
+      const cr = new THREE.Mesh(new THREE.CylinderGeometry(20 + Math.random() * 50, 10 + Math.random() * 30, 6, 24, 1, true), craterMat);
+      cr.position.copy(n).multiplyScalar(598); cr.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
+      planet.add(cr);
+    }
+    this._moonR = 600;
+  }
+
+  // Small purple moon: solid, with weak gravity inside ~3 radii (about a fifth of Earth's at the surface).
+  _updateMoon(dt) {
+    const pl = this.planet; if (!pl) return;
+    const P = this.d.physics.position, V = this.d.physics.velocity;
+    const dx = P.x - pl.position.x, dy = P.y - pl.position.y, dz = P.z - pl.position.z;
+    const dist = Math.hypot(dx, dy, dz) || 1, R = this._moonR;
+    if (dist > R * 3) { this.onMoon = false; return; }
+    const nx = dx / dist, ny = dy / dist, nz = dz / dist;
+    const g = 2.0 * (R / Math.max(dist, R)) ** 2; // m/s^2, falls off with distance squared
+    V.x -= nx * g * dt; V.y -= ny * g * dt; V.z -= nz * g * dt;
+    V.y += 9.81 * dt * THREE.MathUtils.clamp(1.5 - dist / R * 0.5, 0, 1); // the moon's pull mostly cancels Earth's near it
+    const clear = R + 1.2;
+    if (dist < clear) {
+      P.x = pl.position.x + nx * clear; P.y = pl.position.y + ny * clear; P.z = pl.position.z + nz * clear;
+      const vn = V.x * nx + V.y * ny + V.z * nz;
+      if (vn < 0) { V.x -= vn * nx; V.y -= vn * ny; V.z -= vn * nz; }
+      const f = Math.exp(-dt * 1.5); V.x *= f; V.y *= f; V.z *= f; // dusty surface friction
+      if (!this.onMoon) this._toast('Touchdown on the purple moon', '#a78bfa');
+      this.onMoon = true;
+    } else if (dist > clear + 30) this.onMoon = false;
   }
 
   _updateSpace(dt, P) {
@@ -421,6 +453,7 @@ export class WorldLife {
     this._updateTraffic(dt, P, V);
     this._updateMissions(dt, P);
     this._updateSpace(dt, P);
+    this._updateMoon(dt);
     this._updateLaps(dt, P);
   }
 

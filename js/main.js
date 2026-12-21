@@ -200,6 +200,7 @@ const custJetWing = document.getElementById('cust-jet-wing');
 const custJetThrust = document.getElementById('cust-jet-thrust');
 const custMechaSpeed = document.getElementById('cust-mecha-speed');
 const custMechaJump = document.getElementById('cust-mecha-jump');
+const TOP_SPEED_KEYS = [['topSpeedCar', 'car'], ['topSpeedBoat', 'boat'], ['topSpeedJet', 'jet'], ['topSpeedMecha', 'mecha']];
 const custFragility = document.getElementById('cust-fragility');
 const custReassemblyDelay = document.getElementById('cust-reassembly-delay');
 
@@ -679,6 +680,7 @@ function syncCustomsUiFromState(c) {
   custMechaSpeed.value = c.mechaServoSpeed.toFixed(2);
   document.getElementById('val-mecha-speed').textContent = `${c.mechaServoSpeed.toFixed(2)}×`;
   custMechaJump.value = c.mechaJumpPower.toFixed(2);
+  for (const [k, id] of TOP_SPEED_KEYS) { const el = document.getElementById('cust-ts-' + id); if (el && c[k] != null) { el.value = c[k]; document.getElementById('val-ts-' + id).textContent = `${Math.round(c[k])} mph`; } }
   document.getElementById('val-mecha-jump').textContent = `${c.mechaJumpPower.toFixed(2)}×`;
   custFragility.value = c.panelFragility.toFixed(2);
   document.getElementById('val-fragility').textContent = `${c.panelFragility.toFixed(2)}×`;
@@ -1518,6 +1520,7 @@ custJetWing.addEventListener('input', () => applyCustomsUpdate({ jetWingArea: pa
 custJetThrust.addEventListener('input', () => applyCustomsUpdate({ jetThrustMult: parseFloat(custJetThrust.value) }));
 custMechaSpeed.addEventListener('input', () => applyCustomsUpdate({ mechaServoSpeed: parseFloat(custMechaSpeed.value) }));
 custMechaJump.addEventListener('input', () => applyCustomsUpdate({ mechaJumpPower: parseFloat(custMechaJump.value) }));
+for (const [k, id] of TOP_SPEED_KEYS) document.getElementById('cust-ts-' + id)?.addEventListener('input', (e) => applyCustomsUpdate({ [k]: parseFloat(e.target.value) }));
 custFragility.addEventListener('input', () => applyCustomsUpdate({ panelFragility: parseFloat(custFragility.value) }));
 custReassemblyDelay.addEventListener('input', () => applyCustomsUpdate({ reassemblyDelaySec: parseFloat(custReassemblyDelay.value) }));
 syncCustomsUiFromState(envManager.driving.getCustoms());

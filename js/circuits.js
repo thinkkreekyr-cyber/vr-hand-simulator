@@ -257,13 +257,7 @@ export class Circuits {
     const kerb = new THREE.MeshStandardMaterial({ map: stripeTexture('#dc2626', '#f8fafc', 2, 32, 8), roughness: 0.7 });
     kerb.map.repeat.set(1, 1);
     for (const [a, b] of [[-hw - 1.4, -hw], [hw, hw + 1.4]]) this._ribbon(g, a, b, (x, z, o) => 0.1 + (Math.abs(o) > hw + 0.7 ? 0 : 0.05), kerb, 400, 520);
-    // Concrete barrier on the outside (open at the four side gates)
-    const barrier = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.7, side: THREE.DoubleSide });
-    this._ribbon(g, hw + 2.2, hw + 2.21, (x, z, o) => (this._gpGap(x, z) ? null : o > hw + 2.205 ? 1.1 : 0), barrier, 600);
-    // Advertising-style band (own designs) along the barrier top
-    const band = new THREE.MeshBasicMaterial({ map: stripeTexture('#0ea5e9', '#f97316', 4, 64, 8), side: THREE.DoubleSide });
-    band.map.repeat.set(120, 1);
-    this._ribbon(g, hw + 2.23, hw + 2.24, (x, z, o) => (this._gpGap(x, z) ? null : o > hw + 2.235 ? 1.12 : 0.6), band, 600, 120);
+    // No outer barrier: the street circuit is open to the city on every side.
     // Tyre stacks on the outside of every corner
     const tyreMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.95 });
     const tyreGeo = new THREE.CylinderGeometry(0.45, 0.45, 1.6, 10);
@@ -299,7 +293,6 @@ export class Circuits {
     const standBack = new THREE.Mesh(new THREE.BoxGeometry(220, 12.5, 1), new THREE.MeshStandardMaterial({ color: '#475569' }));
     standBack.position.set(g.cx, 6.2, sz + hw + 30);
     this.scene.add(stand, standBack);
-    this._buildGpTubes();
     this.spawns.grandprix = { label: 'Neon Heights Grand Prix', x: g.cx - 20, z: sz, yaw: -Math.PI / 2 };
     const gates = [0.0, 0.25, 0.5, 0.75].map((t) => { const p = rrPoint(g, t, 0); return { x: p.x, z: p.z, r: hw + 8 }; });
     this.lapCircuits.push({ name: 'NEON HEIGHTS GP', gates });
@@ -423,6 +416,7 @@ export class Circuits {
 
   /** Keeps the car's centre inside the tube (soft wall) - the wheels do the actual riding. */
   resolveTube(position, velocity) {
+    if (!this.tubeSegs?.length) return null;
     const nb = this._tubeNear(position);
     if (!nb) return null;
     const lim = nb.R - 0.55;
@@ -481,6 +475,7 @@ export class Circuits {
 
   /** Solid outer barrier of the street circuit (open at the four side gates). */
   resolveGpBarrier(position, velocity) {
+    return null; // barrier removed (open city)
     const g = this.gp; if (!g || position.y > 4) return null;
     const { off } = rrOffset(g, position.x, position.z);
     const wall = g.halfW + 2.2;

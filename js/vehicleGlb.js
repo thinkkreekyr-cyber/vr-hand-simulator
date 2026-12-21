@@ -154,7 +154,7 @@ function dress(root, mats) {
  * trimaran ~10 m, offshore catamaran ~11.5 m, flybridge yacht ~18 m.
  */
 export const REAL_SIZE = {
-  air_fighter: { s: 1.9, lift: 0.55 }, air_delta: { s: 1.9, lift: 0.3 }, air_helicopter: { s: 1.5, lift: 0.1 },
+  air_fighter: { s: 1.9, lift: 0.55 }, air_delta: { s: 1.9, lift: 0.3 }, air_helicopter: { s: 1.5, lift: 0.1 }, air_airliner: { s: 2.8, lift: 3.32 },
   boat_fire: { s: 1.5, lift: 0.1 }, boat_speed: { s: 1.55, lift: 0.11 }, boat_yacht: { s: 2.0, lift: 0.2 },
 };
 
