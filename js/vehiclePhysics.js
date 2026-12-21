@@ -245,6 +245,18 @@ export class VehiclePhysics {
    * corners. The mount height moves with the tyre radius so every body still rests on its suspension with
    * the rig origin at the same height above the road.
    */
+  /** Inertia from the real mass and size (a box roughly the size of the car), not a fixed GT number. */
+  _updateInertia() {
+    if (!this.mass) return;
+    const len = (this.wheelbase || 2.72) * 1.65, wid = (this.trackWidth || 1.64) * 1.18, hgt = 1.25 + Math.max(0, (this.wheelRadius || 0.34) - 0.34) * 2.2;
+    const m = this.mass, k = 1 / 12;
+    // x = pitch, y = yaw, z = roll; 1.15 accounts for mass sitting at the ends (engine, axles)
+    this.inertiaLocal.set(k * m * (len * len + hgt * hgt) * 1.15, k * m * (len * len + wid * wid) * 1.15, k * m * (wid * wid + hgt * hgt));
+    this.invInertiaLocal.set(1 / this.inertiaLocal.x, 1 / this.inertiaLocal.y, 1 / this.inertiaLocal.z);
+    // wheel + tyre spin inertia grows with wheel size and vehicle weight
+    this.wheelInertia = 1.18 * Math.sqrt(m / BASE_MASS_KG) * ((this.wheelRadius || 0.34) / 0.34) ** 2;
+  }
+
   setLayout({ Lf = 1.3056, Lr = 1.4144, track = 1.64, radius = 0.34, cornerScale = null } = {}) {
     this.Lf = Lf; this.Lr = Lr; this.wheelbase = Lf + Lr;
     this.trackWidth = track; this.halfW = track * 0.5;
@@ -255,6 +267,7 @@ export class VehiclePhysics {
       w.localMount.set(sx * this.halfW, this.mountY, w.isFront ? -Lf : Lr);
       w.hubLocalY = this.mountY - (this.restLen - w.compression);
     }
+    this._updateInertia();
     const [cx, cy, cz] = cornerScale || [1, 1, 1];
     this.bodyCorners = this._baseCorners.map((c) => new THREE.Vector3(c.x * cx, c.y > 0 ? c.y * cy : c.y, c.z * cz));
   }
@@ -267,7 +280,7 @@ export class VehiclePhysics {
     const c = this.customs;
 
     // 1. Variable Vehicle Weight (1,000 lbs .. 10,000 lbs) -> Exact mass m & 3D inertia tensor I
-    c.weightLbs = THREE.MathUtils.clamp(Number(c.weightLbs) || BASE_WEIGHT_LBS, 1000, 10000);
+    c.weightLbs = THREE.MathUtils.clamp(Number(c.weightLbs) || BASE_WEIGHT_LBS, 1000, 40000);
     this.weightLbs = c.weightLbs;
     this.mass = c.weightLbs * LBS_TO_KG;
     this.invMass = 1.0 / this.mass;
@@ -275,12 +288,9 @@ export class VehiclePhysics {
     const massScale = this.mass / BASE_MASS_KG;
     const sqrtMass = Math.sqrt(massScale);
 
-    this.inertiaLocal.set(2480.0 * massScale, 2720.0 * massScale, 580.0 * massScale);
-    this.invInertiaLocal.set(
-      1.0 / this.inertiaLocal.x,
-      1.0 / this.inertiaLocal.y,
-      1.0 / this.inertiaLocal.z
-    );
+    this._updateInertia();
+    // Heavier vehicles carry bigger engines: torque grows a little slower than weight.
+    this.engineScale = c.engineScale ?? Math.pow(massScale, 0.85);
     this.nominalLoad = (this.mass * 9.81) * 0.25;
 
     // 2. Proportional Suspension Scaling + Manual Customs Overrides
@@ -560,7 +570,7 @@ export class VehiclePhysics {
           : (brake > 0.1 && throttle < 0.05 && this.forwardSpeedMps <= 0.6 ? brake : 0);
       driveTorqueTotal = -revPedal * 480 * Math.abs(activeRatio) * (1.0 + (this.boostPsi / 45.0) * 1.2) * 0.68;
     } else {
-      driveTorqueTotal = throttle * this._engineTorqueCurve(this.engineRpm) * activeRatio * 0.86;
+      driveTorqueTotal = throttle * this._engineTorqueCurve(this.engineRpm) * activeRatio * 0.86 * (this.engineScale || 1);
     }
 
     const bumpDamp = this.onLoop ? 1.55 : 1.0;
@@ -722,6 +732,14 @@ export class VehiclePhysics {
       if (i === 2) tDrive += lsdRear * (1 - this.customs.frontDriveSplit);
       if (i === 3) tDrive -= lsdRear * (1 - this.customs.frontDriveSplit);
 
+      // Traction control (like a real TCS): trims drive torque on a wheel that is spinning past ~10% slip,
+      // so full throttle at speed can't light up the rears and spin the car. Off with customs.tractionControl = false.
+      // Trimmed per axle (both wheels alike) so it never pushes one side harder and yaws the car.
+      if (this.customs.tractionControl !== false && tDrive > 0 && Math.abs(this.forwardSpeedMps) > 3) {
+        const pair = this.wheels.filter((q) => q.isFront === w.isFront);
+        const over = Math.max(...pair.map((q) => (q.grounded ? q.slipRatio || 0 : 0))) - 0.06;
+        if (over > 0) tDrive *= Math.max(0.15, 1 - over * 6);
+      }
       const isParked = this.driveMode === 'P';
       // Simultaneous W+S applies TRUE opposing drive torque AND mechanical brake torque!
       const autoReversing = this.driveMode === 'D' && this.gearIndex === 0 && throttle < 0.05 && this.forwardSpeedMps <= 0.4;

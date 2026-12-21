@@ -122,6 +122,7 @@ export class TerrainWorld {
     if (this.megaRamp) y = Math.max(y, this._megaRampHeight(x, z));
     if (this.stadium) y = Math.max(y, stadiumHeightAt(this.stadium, x, z));
     if (this.cityRamps && Math.abs(x - this.city.x) < 80 && Math.abs(z - this.city.z) < 80) y = Math.max(y, this._cityRampHeight(x, z));
+    if (this.city?.grid && Math.abs(x - this.city.x) < this.city.half && Math.abs(z - this.city.z) < this.city.half) y = Math.max(y, this._citySidewalkHeight(x, z));
     return y;
   }
 
@@ -767,16 +768,10 @@ export class TerrainWorld {
     // Street grid base
     const base = new THREE.Mesh(new THREE.PlaneGeometry(c.half * 2 + 30, c.half * 2 + 30).rotateX(-Math.PI / 2), asphalt);
     base.position.set(c.x, 0.03, c.z); this.scene.add(base);
-    const lineMat = new THREE.MeshBasicMaterial({ color: '#e2e8f0' });
     const blockSize = 70, street = 24, n = 8;
     const start = -((n * blockSize + (n - 1) * street) / 2);
-    for (let i = 0; i < n - 1; i++) {
-      const o = start + (i + 1) * blockSize + i * street + street / 2;
-      for (const vert of [true, false]) {
-        const line = new THREE.Mesh(new THREE.PlaneGeometry(vert ? 0.35 : c.half * 2, vert ? c.half * 2 : 0.35).rotateX(-Math.PI / 2), lineMat);
-        line.position.set(c.x + (vert ? o : 0), 0.05, c.z + (vert ? 0 : o)); this.scene.add(line);
-      }
-    }
+    c.grid = { start, period: blockSize + street, block: blockSize, n, curb: 0.16 };
+    this._buildCityStreets(c, n, blockSize, street, start);
     // Buildings: each lot in the grid gets a tower (centre plaza left open for stunts).
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
       if ((i === 3 || i === 4) && (j === 3 || j === 4)) continue; // central stunt plaza (four lots)
@@ -848,6 +843,71 @@ export class TerrainWorld {
     this.citySpawn = { x: c.x + start + blockSize + street / 2, z: c.z + c.half + 35, yaw: 0 };
   }
 
+  /** Sidewalks on every lot (raised kerb), double yellow centre lines, white edge lines, zebra crossings, street lights. */
+  _buildCityStreets(c, n, block, street, start) {
+    const plaza = (i, j) => (i === 3 || i === 4) && (j === 3 || j === 4);
+    const G = c.grid, walk = [], kerb = [], yellow = [], white = [], zebra = [], poles = [], lamps = [];
+    const span = n * block + (n - 1) * street;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      if (plaza(i, j)) continue;
+      const cx = c.x + start + i * G.period + block / 2, cz = c.z + start + j * G.period + block / 2;
+      const sw = new THREE.BoxGeometry(block - 0.7, G.curb, block - 0.7); sw.translate(cx, G.curb / 2, cz); walk.push(sw);
+      const kb = new THREE.BoxGeometry(block, G.curb * 0.7, block); kb.translate(cx, G.curb * 0.35, cz); kerb.push(kb);
+      for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { // street lights on the lot corners
+        const px = cx + dx * (block / 2 - 1.6), pz = cz + dz * (block / 2 - 1.6);
+        const pg = new THREE.CylinderGeometry(0.11, 0.15, 7.5, 6); pg.translate(px, G.curb + 3.75, pz); poles.push(pg);
+        const lg = new THREE.BoxGeometry(0.5, 0.22, 0.9); lg.translate(px - dx * 0.6, G.curb + 7.5, pz - dz * 0.6); lamps.push(lg);
+      }
+    }
+    const half = span / 2;
+    for (let k = 0; k < n - 1; k++) {
+      const o = start + (k + 1) * block + k * street + street / 2;
+      for (const vert of [true, false]) {
+        // centre double yellow line and white edge lines, broken at every crossing
+        for (let s = 0; s < n; s++) {
+          if (k === 3 && (s === 3 || s === 4)) continue; // open stunt plaza: no lane lines
+          const a = start + s * G.period, len = block - 4, mid = a + block / 2;
+          const put = (arr, off, w) => { const g = new THREE.PlaneGeometry(vert ? w : len, vert ? len : w).rotateX(-Math.PI / 2);
+            g.translate(c.x + (vert ? o + off : mid), 0.05, c.z + (vert ? mid : o + off)); arr.push(g); };
+          put(yellow, -0.18, 0.15); put(yellow, 0.18, 0.15);
+          put(white, -street / 2 + 1.2, 0.15); put(white, street / 2 - 1.2, 0.15);
+        }
+      }
+      // zebra crossings on all four sides of each crossing
+      for (let m = 0; m < n - 1; m++) {
+        if (k === 3 && m === 3) continue; // plaza centre
+        const ox = start + (k + 1) * block + k * street + street / 2, oz = start + (m + 1) * block + m * street + street / 2;
+        for (const [ax, az, along] of [[0, -1, 'x'], [0, 1, 'x'], [-1, 0, 'z'], [1, 0, 'z']]) {
+          for (let t = -4; t <= 4; t++) {
+            const g = new THREE.PlaneGeometry(along === 'x' ? 0.9 : 3.2, along === 'x' ? 3.2 : 0.9).rotateX(-Math.PI / 2);
+            const bx = ox + ax * (street / 2 + 1.8) + (along === 'x' ? t * 2.1 : 0), bz = oz + az * (street / 2 + 1.8) + (along === 'z' ? t * 2.1 : 0);
+            g.translate(c.x + bx, 0.055, c.z + bz); zebra.push(g);
+          }
+        }
+      }
+    }
+    const add = (arr, mat) => { if (arr.length) this.scene.add(new THREE.Mesh(mergeGeometries(arr, false), mat)); };
+    add(walk, new THREE.MeshStandardMaterial({ color: '#9ca3af', roughness: 0.9 }));
+    add(kerb, new THREE.MeshStandardMaterial({ color: '#d1d5db', roughness: 0.8 }));
+    add(yellow, new THREE.MeshBasicMaterial({ color: '#facc15' }));
+    add(white, new THREE.MeshBasicMaterial({ color: '#f1f5f9' }));
+    add(zebra, new THREE.MeshBasicMaterial({ color: '#f8fafc' }));
+    add(poles, new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.6, roughness: 0.4 }));
+    add(lamps, new THREE.MeshStandardMaterial({ color: '#fef9c3', emissive: '#fde68a', emissiveIntensity: 2.4 }));
+  }
+
+  /** Raised sidewalk height (kerb ramps up over 0.35 m so wheels roll onto it instead of hitting a wall). */
+  _citySidewalkHeight(x, z) {
+    const c = this.city, G = c?.grid; if (!G) return 0;
+    const u = x - (c.x + G.start), v = z - (c.z + G.start);
+    const i = Math.floor(u / G.period), j = Math.floor(v / G.period);
+    if (i < 0 || j < 0 || i >= G.n || j >= G.n || ((i === 3 || i === 4) && (j === 3 || j === 4))) return 0;
+    const ru = u - i * G.period, rv = v - j * G.period;
+    if (ru > G.block || rv > G.block) return 0;
+    const d = Math.min(ru, G.block - ru, rv, G.block - rv);
+    return G.curb * Math.min(1, d / 0.35);
+  }
+
   /** A street-name sign at every intersection (avenues run north-south, streets east-west). */
   _buildCitySigns(c, S, street) {
     const AVES = ['MAPLE AVE', 'CEDAR AVE', 'PINE AVE', 'OAK AVE', 'ELM AVE', 'BIRCH AVE', 'WILLOW AVE'];
@@ -860,8 +920,9 @@ export class TerrainWorld {
     const blades = new Map();
     const add = (name, geo) => { (blades.get(name) || blades.set(name, []).get(name)).push(geo); };
     S.forEach((ax, i) => S.forEach((az, j) => {
-      const px = c.x + ax + street / 2 - 1.5, pz = c.z + az + street / 2 - 1.5; // south-east corner
-      const pg = new THREE.CylinderGeometry(0.12, 0.12, 5.4, 6); pg.translate(px, 2.7, pz); posts.push(pg);
+      if (i === 3 && j === 3) return; // plaza centre (the table top)
+      const px = c.x + ax + street / 2 + 2.2, pz = c.z + az + street / 2 + 2.2; // on the south-east corner sidewalk
+      const pg = new THREE.CylinderGeometry(0.12, 0.12, 5.4, 6); pg.translate(px, 2.86, pz); posts.push(pg);
       const a = new THREE.PlaneGeometry(4.6, 0.86); a.rotateY(Math.PI / 2); a.translate(px, 5.0, pz - 2.1); add(AVES[i % AVES.length], a);
       const b = new THREE.PlaneGeometry(4.6, 0.86); b.translate(px - 2.1, 5.8, pz); add(STS[j % STS.length], b);
     }));

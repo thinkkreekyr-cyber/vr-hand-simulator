@@ -697,6 +697,7 @@ export class DrivingWorld {
     this._showAirframe(id);
     if (this.jetNoseCone) this.jetNoseCone.scale.set(...m.noseScale);
     this.applyCustoms(m.customs);
+    if (this.form === 'jet') this._applyFormWeight('jet');
     return m.label;
   }
 
@@ -728,6 +729,18 @@ export class DrivingWorld {
    * Seamless Tri-Form Transformation ('car' <-> 'jet' <-> 'mecha') at ANY speed (ground, jump, or mid-air!)
    * Preserves exact world position and momentum cleanly while running the 1.2s mechanical articulation.
    */
+  /** Real-ish weights per form. Jets: a strike fighter is ~30,000 lb, the airliner is capped at the 40,000 lb limit. */
+  _applyFormWeight(form) {
+    if (form === 'jet') {
+      const w = { fighter: 30000, delta: 24000, helicopter: 7500, airliner: 40000 }[this.jetModel || 'fighter'] || 30000;
+      this.applyCustoms({ weightLbs: w });
+    } else if (form === 'mecha') {
+      // A walking robot carries its armour: 1.6x the vehicle it came from.
+      const base = this._groundWeight && this.form === 'jet' ? this._groundWeight : this.physics.customs.weightLbs;
+      this._mechaFrom = base; this.applyCustoms({ weightLbs: Math.min(40000, base * 1.6) });
+    }
+  }
+
   setForm(nextForm) {
     if (!VEHICLE_FORMS.includes(nextForm) || nextForm === this.form) return this.form;
     // Pieces of the current shape are sampled before anything changes...
@@ -737,6 +750,11 @@ export class DrivingWorld {
     try { this.swarm._restore(); srcPieces = this.swarm.sample(this.carRig, swarmKeep); } catch (e) { srcPieces = []; }
     if (nextForm === 'jet' && !this.jetModel) this._showAirframe('fighter'); // first flight: a complete airframe, not a car with wings
     this.prevForm = this.form;
+    // Each form has its own weight: the car's weight is kept aside while flying and restored on landing.
+    if (nextForm === 'jet') { if (this.form !== 'jet') this._groundWeight = this.physics.customs.weightLbs; this._applyFormWeight(nextForm); }
+    else if (this.form === 'jet' && this._groundWeight) this.applyCustoms({ weightLbs: this._groundWeight });
+    if (nextForm === 'mecha') this._applyFormWeight('mecha');
+    else if (this.form === 'mecha' && this._mechaFrom) { this.applyCustoms({ weightLbs: this._mechaFrom }); this._mechaFrom = null; }
     this.form = nextForm;
     this.transformT = 0.0;
     this._applyChassis(); // real chassis for the car body; other forms keep the base layout
@@ -2413,6 +2431,14 @@ export class DrivingWorld {
 
   /** Per-form top speed (mph, set in Customs). Boats: speed boat a bit quicker, yacht a bit slower. */
   _limitTopSpeed(dt) {
+    // Boats weigh what boats weigh; the car's weight comes back when it leaves the water.
+    const bw = this.boatMode && this.form === 'car' ? this.boatVariant : null;
+    if (bw !== (this._boatWeighted ?? null)) {
+      if (bw && this._boatWeighted == null) this._preBoatWeight = this.physics.customs.weightLbs;
+      if (bw) this.applyCustoms({ weightLbs: { speed: 7000, fire: 26000, yacht: 40000 }[bw] || 9000 });
+      else if (this._preBoatWeight) this.applyCustoms({ weightLbs: this._preBoatWeight });
+      this._boatWeighted = bw;
+    }
     const ph = this.physics, c = ph.customs || {};
     let mph;
     if (this.form === 'jet') mph = c.topSpeedJet ?? 900;

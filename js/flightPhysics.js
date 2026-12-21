@@ -200,7 +200,8 @@ export class FlightPhysics {
     const wingLossMult =
       (this.damage.leftWingLost ? 0.62 : 1.0) *
       (this.damage.rightWingLost ? 0.62 : 1.0);
-    const S = baseWingArea * wingLossMult;
+    const wScale = vp.mass / 1496.8548; // wing area and thrust grow with the aircraft's weight (same wing loading / thrust-to-weight)
+    const S = baseWingArea * wingLossMult * wScale;
     const aspectRatio = 5.4;
     const oswaldE = 0.82;
 
@@ -241,7 +242,7 @@ export class FlightPhysics {
 
     // Turbine Thrust & Afterburner (150% power, scaled by Customs jetThrustMult!)
     const thrustMult = THREE.MathUtils.clamp(c.jetThrustMult ?? 1.25, 0.5, 3.0);
-    const militaryThrustN = 26500.0 * thrustMult;
+    const militaryThrustN = 26500.0 * thrustMult * wScale;
     const effectivePower = this.afterburner ? 1.50 : this.throttle;
     const thrustN = militaryThrustN * effectivePower;
     this._force.addScaledVector(fwdWorld, thrustN);

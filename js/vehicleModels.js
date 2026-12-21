@@ -33,7 +33,7 @@ export const CAR_MODELS = {
       return r;
     },
     customs: {
-      weightLbs: 6200, tireGripMult: 1.1, turboMaxPsi: 8, finalDrive: 4.1, frontDriveSplit: 0.5,
+      weightLbs: 10500, tireGripMult: 1.1, turboMaxPsi: 8, finalDrive: 4.1, frontDriveSplit: 0.5,
       rideHeightOffset: 0.18, comHeightOffset: 0.12, springStiffnessMult: 0.8, paintColor: '#64748b', paintFinish: 'matte',
     },
   },
@@ -47,7 +47,7 @@ export const CAR_MODELS = {
       return { ...o, radius: Math.min(o.radius ?? 0.35, 0.28), crown: 0, noseDrop: 0, taperFront: 0, taperRear: 0, tumble: 0, wrap: 0 };
     },
     customs: {
-      weightLbs: 9800, tireGripMult: 1.15, turboMaxPsi: 22, finalDrive: 4.6, frontDriveSplit: 0.0,
+      weightLbs: 19000, tireGripMult: 1.15, turboMaxPsi: 22, finalDrive: 4.6, frontDriveSplit: 0.0,
       rideHeightOffset: 0.28, comHeightOffset: 0.2, springStiffnessMult: 1.1, paintColor: '#1e3a8a', paintFinish: 'gloss',
     },
   },

@@ -133,7 +133,7 @@ export class SteeringSystem {
         // Fast-turn keyboard steering scaled directly by Customs wheel turn speed!
         const rateDegPerSec = Math.min(this.maxSlewDegPerSec, this.maxSlewDegPerSec * 0.75);
         this.targetWheelDeg = THREE.MathUtils.clamp(
-          this.wheelAngleDeg + keyboardSteer * rateDegPerSec * dt,
+          Math.min(Math.abs(this.wheelAngleDeg), this.maxWheelDeg) * Math.sign(this.wheelAngleDeg) + keyboardSteer * rateDegPerSec * dt,
           -this.maxWheelDeg,
           this.maxWheelDeg
         );
@@ -152,8 +152,16 @@ export class SteeringSystem {
       this.activeSource = 'FREE CASTER';
     }
 
-    // Enforce high-speed steering wheel actuator rate (default 1,440°/s = 96.0°/s at front tires)
-    const maxStepDeg = this.maxSlewDegPerSec * dt;
+    // Speed-sensitive steering: at speed a real driver (and a variable-ratio rack) uses tiny angles.
+    // Lock shrinks with speed so one key tap at 200 mph is a lane change, not a spin.
+    const v = Math.abs(speedMps);
+    // Tyre angle that asks for ~1.6 g of cornering at this speed (plus a little slip room); never more than full lock.
+    const L = this.wheelbase || 2.72;
+    const tyreLim = THREE.MathUtils.radToDeg((L * 1.6 * 9.81) / Math.max(v * v, 1)) + 0.35;
+    const speedLock = Math.min(this.maxWheelDeg, tyreLim * this.steeringRatio);
+    if (mode !== 'camera') this.targetWheelDeg = THREE.MathUtils.clamp(this.targetWheelDeg, -speedLock, speedLock);
+    // Enforce high-speed steering wheel actuator rate (default 1,440°/s = 96.0°/s at front tires); slower at speed
+    const maxStepDeg = this.maxSlewDegPerSec * dt * THREE.MathUtils.clamp(1 / (1 + v / 40), 0.3, 1);
     const delta = THREE.MathUtils.clamp(
       this.targetWheelDeg - this.wheelAngleDeg,
       -maxStepDeg,
