@@ -228,7 +228,7 @@
         <div class="vehicle-model-row" style="display:flex;gap:6px;margin:6px 0 2px;">
           <select id="sel-car-model" title="Ground vehicle body (K cycles in car form)" style="flex:1;min-width:0;">
             <option value="gt" selected>GT Coupe</option>
-            <option value="truck">Trailhand Pickup</option>
+            <option value="truck">Trailhand Monster 4x4</option>
             <option value="supercar">Vortex Hypercar</option>
             <option value="semi">Longhaul Semi Cab</option>
           </select>
@@ -806,6 +806,18 @@
             <span>Jump-Jet Power <strong id="val-mecha-jump">1.20×</strong></span>
             <input id="cust-mecha-jump" type="range" min="0.50" max="2.50" step="0.05" value="1.20" />
           </label>
+        </div>
+      </div>
+
+      <!-- Top speed per form -->
+      <div class="customs-section">
+        <div class="customs-sec-title">Top Speed per Form</div>
+        <p class="cust-desc">Sets the speed limit for each form. Boats: the speed boat runs a bit above this, the yacht a bit below.</p>
+        <div class="slider-grid">
+          <label class="cust-field"><span>Car <strong id="val-ts-car">220 mph</strong></span><input id="cust-ts-car" type="range" min="40" max="400" step="5" value="220" /></label>
+          <label class="cust-field"><span>Boat <strong id="val-ts-boat">60 mph</strong></span><input id="cust-ts-boat" type="range" min="20" max="120" step="1" value="60" /></label>
+          <label class="cust-field"><span>Jet <strong id="val-ts-jet">900 mph</strong></span><input id="cust-ts-jet" type="range" min="150" max="1500" step="10" value="900" /></label>
+          <label class="cust-field"><span>Mecha <strong id="val-ts-mecha">90 mph</strong></span><input id="cust-ts-mecha" type="range" min="10" max="120" step="1" value="90" /></label>
         </div>
       </div>
 
