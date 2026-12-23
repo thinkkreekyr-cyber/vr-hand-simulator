@@ -2,9 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>VR Hand Simulator — 5-Finger Tracking, Driving Sim &amp; Switch Gyro</title>
   <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./overdrive.css" />
   <script type="importmap">
     {
       "imports": {
@@ -197,6 +198,8 @@
           <span class="sec-label">Teleport</span>
           <select id="select-district">
             <option value="hub" selected>Central Hub · Loops</option>
+            <option value="crushyard">Scrapstorm Crush Yard</option>
+            <option value="goalrush">Goal Rush Stadium</option>
             <option value="highlands">Highlands Hill Run</option>
             <option value="bowl">Stunt Bowl</option>
             <option value="megaramp">Mega Ramp</option>
@@ -1126,15 +1129,25 @@
     </div>
     <div class="mob-right-cluster">
       <div class="mob-act-row">
-        <button type="button" class="mob-btn" data-mob-act="cycleForm">FORM (V)</button>
-        <button type="button" class="mob-btn" data-mob-act="blasterL">L-ARM (Q)</button>
-        <button type="button" class="mob-btn" data-mob-act="blasterR">R-ARM (E)</button>
-        <button type="button" class="mob-btn" data-mob-act="slashOrSkill">SWORD/E</button>
-        <button type="button" class="mob-btn fire" id="mob-btn-fire">FIRE</button>
+        <button type="button" class="mob-btn" data-mob-act="cycleForm">Form</button>
+        <button type="button" class="mob-btn" data-mob-act="model">Model</button>
+        <button type="button" class="mob-btn" data-mob-act="view">View</button>
+        <button type="button" class="mob-btn" data-mob-act="map">Map</button>
+        <button type="button" class="mob-btn" data-mob-act="flip">Fix</button>
+        <button type="button" class="mob-btn" id="mob-btn-tilt">Tilt</button>
+        <button type="button" class="mob-btn" data-mob-act="blasterL">Gun L</button>
+        <button type="button" class="mob-btn" data-mob-act="blasterR">Gun R</button>
+        <button type="button" class="mob-btn" data-mob-act="slashOrSkill">Sword</button>
+      </div>
+      <div class="mob-hold-row">
+        <button type="button" class="mob-round" id="mob-btn-hook">Hook</button>
+        <button type="button" class="mob-round drift" id="mob-btn-drift">Drift</button>
+        <button type="button" class="mob-round nos" id="mob-btn-nos">Nitro</button>
+        <button type="button" class="mob-round fire" id="mob-btn-fire">Fire</button>
       </div>
       <div class="mob-pedal-row">
-        <button type="button" class="mob-pedal brake" id="mob-pedal-brake">BRAKE</button>
-        <button type="button" class="mob-pedal gas" id="mob-pedal-gas">GAS / FLY</button>
+        <button type="button" class="mob-pedal brake" id="mob-pedal-brake">Brake</button>
+        <button type="button" class="mob-pedal gas" id="mob-pedal-gas">Gas</button>
       </div>
     </div>
   </div>
