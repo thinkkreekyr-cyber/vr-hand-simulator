@@ -107,7 +107,7 @@ export class EnvironmentManager {
 
   /** Call once per frame with the frame time; nudges render resolution to hold ~55-60 FPS. */
   tuneResolution(dt) {
-    if (!(dt > 0) || dt > 0.5) return;
+    if (this.fixedQuality || !(dt > 0) || dt > 0.5) return;
     this._fpsT += dt; this._fpsN++;
     if (this._fpsT < 1.5) return;
     const fps = this._fpsN / this._fpsT;

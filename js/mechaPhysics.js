@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FACILITY_HALF_SIZE } from './testFacility.js';
 
-const GRAVITY = 9.81;
+import { WORLD } from './worldPhysics.js';
 const BASE_MASS_KG = 3300.0 * 0.45359237;
 
 /**
@@ -218,7 +218,7 @@ export class MechaPhysics {
     this.hoverActive = false;
     if (!this.grounded && jumpHeld && !jumpJustPressed && this.jumpJetFuel > 0.02 && vp.velocity.y < 12.0) {
       this.hoverActive = true;
-      const hoverAccel = GRAVITY * (1.38 * jumpPowerMult * Math.max(0.75, weightJumpScale));
+      const hoverAccel = WORLD.g * (1.38 * jumpPowerMult * Math.max(0.75, weightJumpScale));
       vp.velocity.y += hoverAccel * dt;
       vp.velocity.y = Math.min(vp.velocity.y, 14.5 * Math.sqrt(jumpPowerMult));
       const burnRate = 0.24 / Math.max(0.5, jumpPowerMult);
@@ -230,7 +230,7 @@ export class MechaPhysics {
     }
 
     // Gravity
-    vp.velocity.y -= GRAVITY * dt;
+    vp.velocity.y -= WORLD.g * dt;
     vp.position.addScaledVector(vp.velocity, dt);
 
     // 5. Multi-Level Terrain Support & Ground-Pound Shockwave Landing Detection!

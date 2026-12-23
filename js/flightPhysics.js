@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { FACILITY_HALF_SIZE } from './testFacility.js';
 
 const RHO_SEA_LEVEL = 1.225; // kg/m^3 at sea level
-const GRAVITY = 9.81;        // m/s^2
+import { WORLD, windAt, windy } from './worldPhysics.js';
 const STALL_AOA_DEG = 18.0;  // Critical angle of attack (~18 deg)
 const STALL_AOA_RAD = THREE.MathUtils.degToRad(STALL_AOA_DEG);
 
@@ -226,7 +226,11 @@ export class FlightPhysics {
     if (liftDir.lengthSq() < 1e-5) liftDir.copy(upWorld);
     else liftDir.normalize();
 
-    this._force.set(0, -GRAVITY * vp.mass, 0);
+    this._force.set(0, -WORLD.g * vp.mass, 0);
+    if (windy()) {
+      const wv = windAt(vp.position.x, vp.position.y, vp.position.z, this._wind || (this._wind = new THREE.Vector3())), k = 0.5 * 1.225 * 1.1 * 5 * Math.cbrt(vp.mass / 1497), m = wv.length(), cap = vp.mass * 25;
+      this._force.x += THREE.MathUtils.clamp(k * m * wv.x, -cap, cap); this._force.y += THREE.MathUtils.clamp(k * m * wv.y, -cap, cap); this._force.z += THREE.MathUtils.clamp(k * m * wv.z, -cap, cap);
+    }
     this._torqueLocal.set(0, 0, 0);
 
     // Apply Lift & Drag
@@ -430,8 +434,8 @@ export class FlightPhysics {
     // True aerodynamic G-force felt by pilot (normal acceleration + gravity projection)
     const dVel = vp.velocity.clone().sub(this._prevVel).divideScalar(Math.max(dt, 1e-4));
     this._prevVel.copy(vp.velocity);
-    const feltAccel = dVel.add(new THREE.Vector3(0, GRAVITY, 0));
-    const gForce = THREE.MathUtils.clamp(feltAccel.dot(upWorld) / GRAVITY, -4.0, 12.0);
+    const feltAccel = dVel.add(new THREE.Vector3(0, WORLD.g, 0));
+    const gForce = THREE.MathUtils.clamp(feltAccel.dot(upWorld) / 9.81, -4.0, 12.0);
 
     const eulerYXZ = new THREE.Euler().setFromQuaternion(vp.quaternion, 'YXZ');
     const headingDeg = (360 - THREE.MathUtils.radToDeg(eulerYXZ.y) + 360) % 360;

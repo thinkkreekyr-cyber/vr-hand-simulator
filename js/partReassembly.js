@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WORLD, windAt } from './worldPhysics.js';
 
 const ALL_PLANES = ['front', 'rear', 'left', 'right', 'top', 'bottom'];
 export const RETURN_SPEED_MPH = 60;
@@ -265,7 +266,8 @@ export class DetachablePartsSystem {
     for (const p of this.parts) {
       if (p.state === 'detached' || p.state === 'queued') {
         p.detachTimer += dt;
-        p.vel.y -= 9.81 * dt;
+        p.vel.y -= WORLD.g * dt;
+        if (WORLD.vortex) { const w = windAt(p.worldPos.x, p.worldPos.y, p.worldPos.z, _tmpDir), k = Math.min(1, dt * 1.4); p.vel.x += (w.x - p.vel.x) * k; p.vel.y += Math.max(0, w.y) * k * 0.9; p.vel.z += (w.z - p.vel.z) * k; }
         p.worldPos.addScaledVector(p.vel, dt);
 
         _tmpEuler.set(p.angVel.x * dt, p.angVel.y * dt, p.angVel.z * dt);
@@ -290,7 +292,7 @@ export class DetachablePartsSystem {
     }
 
     // Once any part has settled, recall ALL detached parts together.
-    if (settled) this.triggerReassemblyNow();
+    if (settled && !this.holdReturn) this.triggerReassemblyNow();
 
     // 2. All returning parts fly together at 60 mph, plus however fast the vehicle itself is moving
     // (a jet at 400 kt would otherwise outrun its own panels forever) and a little more each second.

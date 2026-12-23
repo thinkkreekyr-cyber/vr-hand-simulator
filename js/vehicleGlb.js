@@ -23,6 +23,23 @@ export const hasGlb = (n) => !!cache[n];
 const lustre = new Map();
 let carbon = null;
 
+/** Paint designs, drawn in the vehicle's own frame (x across, y up, -z forward) so they line up over every panel. */
+const LIVERY_GLSL = `varying vec3 vRig; uniform float livery; uniform vec3 livCol;
+float lh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float ln(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(lh(i), lh(i+vec2(1,0)), f.x), mix(lh(i+vec2(0,1)), lh(i+vec2(1,1)), f.x), f.y); }
+float liveryMask(vec3 p, float k){
+  if (k < .5) return 0.;
+  float ax = abs(p.x), w = fwidth(p.x) + fwidth(p.z) + fwidth(p.y) + .002;
+  if (k < 1.5) return smoothstep(w, -w, abs(ax - .27) - .14);                                              // twin racing stripes
+  if (k < 2.5) return smoothstep(-w, w, .3 + p.z * .07 - p.y);                                             // two-tone, rising line
+  if (k < 3.5) { vec2 q = vec2(p.z, ax < .75 ? p.x : p.y) * 5.2; vec2 r = vec2(1., 1.732), h = r * .5; vec2 a = mod(q, r) - h, b = mod(q - h, r) - h; vec2 g = dot(a, a) < dot(b, b) ? a : b; vec2 id = q - g; float e = max(abs(g.x), dot(abs(g), vec2(.5, .866))); return step(.45, lh(floor(id * 3.1))) * smoothstep(.47, .43, e) * smoothstep(-1.6, 1.2, p.z); } // hex fade
+  if (k < 4.5) { vec2 q = floor(vec2(p.z, p.y * 1.3 + p.x) * 5.); return step(.52, ln(q * .42) * .75 + lh(q) * .25); }                    // digital camo
+  if (k < 5.5) { vec2 q = floor(vec2(p.x, p.z) * 4.4); return mod(q.x + q.y, 2.) * smoothstep(.25, .3, p.z * .5 - .15); }                 // checkered tail
+  if (k < 6.5) { float n = ln(vec2(p.z * 1.1, (p.y + ax) * 4.)) * 1.5 + ln(vec2(p.z * 2.6, (p.y - ax) * 8.)) * .6; return smoothstep(-.06, .06, n - (p.z + 2.1) * .62); } // flames
+  if (k < 7.5) { vec2 q = vec2(p.z + p.x * .4, p.y + p.x * .6); float n = ln(q * 1.3) * .6 + ln(q * 3.1 + 7.) * .4; float s = step(.992, lh(floor(vec2(p.z * 34. + p.y * 9., p.x * 34. + p.y * 21.)))); return clamp(smoothstep(.42, .8, n) * .85 + s, 0., 1.); } // nebula
+  vec2 q = vec2(p.z, ax + p.y) * 3.; vec2 i = floor(q), f = fract(q) - .5; float t = lh(i) < .5 ? abs(f.x) : abs(f.y); if (lh(i + 9.) < .3) t = abs(length(f) - .22); return smoothstep(.055, .03, t); // glowing circuit
+}`;
+
 /**
  * Car paint: clear-coated metallic with tiny flakes. Each ~4 mm cell of the body tilts its normal a
  * little at random (hashed from object-space position, so flakes stay put on the car); the clear-coat
@@ -35,11 +52,17 @@ export function enhancePaint(base) {
     clearcoat: 1, clearcoatRoughness: 0.035, envMapIntensity: 1.9,
   });
   m.userData.flake = { value: 0.12 };
+  m.userData.livery = { value: 0 }; m.userData.color2 = { value: new THREE.Color('#ffffff') }; m.userData.rigInv = { value: new THREE.Matrix4() };
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.flakeStrength = m.userData.flake;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFlakePos;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlakePos = position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFlakePos;\nuniform float flakeStrength;')
+    sh.uniforms.flakeStrength = m.userData.flake; sh.uniforms.livery = m.userData.livery; sh.uniforms.livCol = m.userData.color2; sh.uniforms.rigInv = m.userData.rigInv;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFlakePos;\nvarying vec3 vRig;\nuniform mat4 rigInv;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlakePos = position;\nvRig = (rigInv * modelMatrix * vec4(position, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vFlakePos;
+uniform float flakeStrength;
+${LIVERY_GLSL}`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat livK = liveryMask(vRig, livery);\ndiffuseColor.rgb = mix(diffuseColor.rgb, livCol, livK);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (livery > 7.5) totalEmissiveRadiance += livCol * livK * 1.8;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       {
         vec3 fp = vFlakePos * 480.0;
@@ -50,7 +73,14 @@ export function enhancePaint(base) {
         normal = normalize(normal + r * flakeStrength * fade * step(0.42, h));
       }`);
   };
-  m.customProgramCacheKey = () => 'paint-flake';
+  m.customProgramCacheKey = () => 'paint-flake-livery';
+  return m;
+}
+
+/** Paint for another player's car: their colour, design and second colour, in their own frame. */
+export function makeLiveryPaint(color, livery = 0, color2 = '#ffffff') {
+  const m = enhancePaint({ name: 'Paint', color: new THREE.Color(color) });
+  m.userData.livery.value = livery; m.userData.color2.value.set(color2);
   return m;
 }
 
@@ -170,18 +200,30 @@ export function applyRealSize(group, key) {
 }
 
 /** A whole vehicle body: { group, parts, nodes } with every top-level object a direct child of group. */
-export function glbKit(name, mats) {
+export function glbKit(name, mats, { split = true } = {}) {
   const src = cache[name];
   if (!src) return null;
   const scene = src.clone(true);
   dress(scene, mats);
   const group = new THREE.Group();
   const parts = [], nodes = {};
+  const details = [];
   for (const c of [...scene.children]) {
     nodes[c.name] = c;
     if (c.name.startsWith('tpl_')) continue; // templates (e.g. detailed wheels) are cloned by the game
     group.add(c);
     if (c.name.startsWith('brk_')) parts.push(c);
+    else if (split && c.isMesh && c.name.startsWith('detail_')) details.push(c);
+  }
+  // Fine destruction: the merged detail meshes (bolts, vents, lights, trim...) are split back into their
+  // separate pieces, grouped into ~70 small chunks per vehicle, and every chunk can break off on its own.
+  const total = details.reduce((a, m) => a + m.geometry.attributes.position.count, 0) || 1;
+  for (const m of details) {
+    const share = Math.round(70 * m.geometry.attributes.position.count / total);
+    const chunks = splitIntoChunks(m, THREE.MathUtils.clamp(share, 3, 28));
+    if (chunks.length < 2) continue;
+    group.remove(m);
+    for (const ch of chunks) { group.add(ch); parts.push(ch); }
   }
   if (name.startsWith('air_')) applyRealSize(group, name);
   return { group, parts, nodes, glb: true };
@@ -218,4 +260,65 @@ export function setMechaLook(look) {
       mesh.add(d);
     }
   }
+}
+
+/** Split a mesh into its loose pieces (vertices welded by position), then cluster nearby pieces on a
+ *  grid until there are at most maxChunks. Each chunk is its own mesh, pivoted at its centre. */
+export function splitIntoChunks(mesh, maxChunks) {
+  const g = mesh.geometry, pos = g.attributes.position, n = pos.count;
+  const idx = g.index ? g.index.array : Uint32Array.from({ length: n }, (_, i) => i);
+  const parent = new Int32Array(n); for (let i = 0; i < n; i++) parent[i] = i;
+  const find = (a) => { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
+  const uni = (a, b) => { a = find(a); b = find(b); if (a !== b) parent[a] = b; };
+  const weld = new Map();
+  for (let i = 0; i < n; i++) {
+    const k = `${Math.round(pos.getX(i) * 1e4)},${Math.round(pos.getY(i) * 1e4)},${Math.round(pos.getZ(i) * 1e4)}`;
+    const j = weld.get(k); if (j === undefined) weld.set(k, i); else uni(i, j);
+  }
+  for (let t = 0; t < idx.length; t += 3) { uni(idx[t], idx[t + 1]); uni(idx[t + 1], idx[t + 2]); }
+  // islands -> centroid
+  const isl = new Map();
+  for (let t = 0; t < idx.length; t += 3) {
+    const r = find(idx[t]); let e = isl.get(r);
+    if (!e) isl.set(r, (e = { tris: [], x: 0, y: 0, z: 0, c: 0 }));
+    e.tris.push(t); const v = idx[t]; e.x += pos.getX(v); e.y += pos.getY(v); e.z += pos.getZ(v); e.c++;
+  }
+  const islands = [...isl.values()];
+  if (islands.length < 2) return [];
+  g.computeBoundingBox(); const bb = g.boundingBox, span = Math.max(bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z);
+  let cell = span / 12, groups;
+  for (let k = 0; k < 20; k++) {
+    groups = new Map();
+    for (const e of islands) {
+      const key = `${Math.floor(e.x / e.c / cell)},${Math.floor(e.y / e.c / cell)},${Math.floor(e.z / e.c / cell)}`;
+      (groups.get(key) || groups.set(key, []).get(key)).push(e);
+    }
+    if (groups.size <= maxChunks) break;
+    cell *= 1.35;
+  }
+  const attrs = Object.keys(g.attributes);
+  const out = [];
+  let k = 0;
+  for (const list of groups.values()) {
+    const map = new Map(), newIdx = [];
+    for (const e of list) for (const t of e.tris) for (let q = 0; q < 3; q++) {
+      const v = idx[t + q]; let m = map.get(v); if (m === undefined) { m = map.size; map.set(v, m); } newIdx.push(m);
+    }
+    const geo = new THREE.BufferGeometry(), verts = [...map.keys()];
+    for (const a of attrs) {
+      const src = g.attributes[a], arr = new src.array.constructor(verts.length * src.itemSize);
+      verts.forEach((v, i) => { for (let c = 0; c < src.itemSize; c++) arr[i * src.itemSize + c] = src.array[v * src.itemSize + c]; });
+      geo.setAttribute(a, new THREE.BufferAttribute(arr, src.itemSize, src.normalized));
+    }
+    geo.setIndex(newIdx);
+    geo.computeBoundingBox(); const ctr = geo.boundingBox.getCenter(new THREE.Vector3());
+    geo.translate(-ctr.x, -ctr.y, -ctr.z);
+    const ch = new THREE.Mesh(geo, mesh.material);
+    ch.name = `brk_chunk_${mesh.name}_${k++}`;
+    ch.quaternion.copy(mesh.quaternion); ch.scale.copy(mesh.scale);
+    ch.position.copy(ctr).multiply(mesh.scale).applyQuaternion(mesh.quaternion).add(mesh.position);
+    ch.castShadow = mesh.castShadow; ch.receiveShadow = mesh.receiveShadow;
+    out.push(ch);
+  }
+  return out;
 }

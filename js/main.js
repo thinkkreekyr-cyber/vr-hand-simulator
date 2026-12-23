@@ -323,6 +323,10 @@ const mobileTouchState = {
   gas: 0,
   brake: 0,
   fire: false,
+  nos: false,
+  drift: false,
+  reel: false,
+  tilt: false,
 };
 
 function toggleFullscreen() {
@@ -1090,7 +1094,7 @@ function updateContextControlPill() {
       ctxPillKeys.textContent = 'W/S throttle · A/D steer · G land wheels · Q/E water monitors · K boat type · V next form';
     } else {
       ctxPillMode.textContent = 'CAR';
-      ctxPillKeys.textContent = 'WASD drive · Space drift · [ ] gears · Q/E blasters · H repair · K model · M settings · V transform';
+      ctxPillKeys.textContent = 'WASD drive · Space drift · Shift nitro · V form · K model · H repair · Q/E guns · Y grapple · I play · N map';
     }
   } else if (envId === 'workbench') {
     ctxPillMode.textContent = 'SANDBOX';
@@ -1336,7 +1340,7 @@ function refreshPhoneModal() {
 }
 btnPhoneCtrl?.addEventListener('click', () => {
   phoneModal?.classList.toggle('hidden');
-  if (!phoneModal?.classList.contains('hidden')) refreshPhoneModal();
+  if (!phoneModal?.classList.contains('hidden')) { phoneBridge.ensureOnline(); refreshPhoneModal(); }
   btnPhoneCtrl.blur();
 });
 btnPhoneClose?.addEventListener('click', () => phoneModal?.classList.add('hidden'));
@@ -1398,6 +1402,25 @@ bindMobHold('mob-pedal-gas', (v) => {
   if (v && envManager.activeEnvId === 'hero') envManager.hero.handleJumpTap(performance.now());
 });
 bindMobHold('mob-pedal-brake', (v) => { mobileTouchState.brake = v ? 1 : 0; });
+for (const [id, k] of [['mob-btn-nos', 'nos'], ['mob-btn-drift', 'drift']]) bindMobHold(id, (v) => { mobileTouchState[k] = v; });
+bindMobHold('mob-btn-hook', (v) => { mobileTouchState.reel = v; if (v) envManager.driving.od?.grapple.press(); });
+// Tilt steering: hold the phone like a wheel. iPhones ask for permission the first time.
+let tiltZero = null;
+function onTilt(e) {
+  if (!mobileTouchState.tilt || e.beta === null) return;
+  const a = (screen.orientation?.angle ?? window.orientation ?? 0), raw = a === 90 ? e.beta : a === 270 || a === -90 ? -e.beta : e.gamma;
+  if (tiltZero === null) tiltZero = raw;
+  const t = Math.max(-1, Math.min(1, (raw - tiltZero) / 28));
+  mobileTouchState.stickX = Math.abs(t) < 0.06 ? 0 : t;
+}
+document.getElementById('mob-btn-tilt')?.addEventListener('click', async (e) => {
+  const b = e.currentTarget;
+  if (!mobileTouchState.tilt) {
+    try { if (window.DeviceOrientationEvent?.requestPermission && await DeviceOrientationEvent.requestPermission() !== 'granted') { showWorldToast('MOTION ACCESS WAS NOT ALLOWED', '#f87171'); return; } } catch (err) { return; }
+    window.addEventListener('deviceorientation', onTilt);
+  } else { window.removeEventListener('deviceorientation', onTilt); mobileTouchState.stickX = 0; }
+  mobileTouchState.tilt = !mobileTouchState.tilt; tiltZero = null; b.classList.toggle('on', mobileTouchState.tilt);
+});
 bindMobHold('mob-btn-fire', (v) => {
   mobileTouchState.fire = v;
   if (v && envManager.activeEnvId === 'hero') envManager.hero.triggerPrimaryAttack();
@@ -1407,6 +1430,10 @@ document.querySelectorAll('[data-mob-act]').forEach((b) => {
     e.preventDefault();
     const a = b.dataset.mobAct;
     if (a === 'cycleForm') handleGlobalAction('cycleForm');
+    if (a === 'view') handleGlobalAction('cycleCamera');
+    if (a === 'flip') handleGlobalAction(envManager.driving.physics.isFlipped ? 'flipCar' : 'reassembleCar');
+    if (a === 'model') handleGlobalAction('cycleVehicleModel');
+    if (a === 'map') envManager.driving.od?.map.toggle();
     if (a === 'blasterL') handleGlobalAction('toggleBlasterLeft');
     if (a === 'blasterR') handleGlobalAction('toggleBlasterRight');
     if (a === 'slashOrSkill') handleGlobalAction('swordOrSkillE');
@@ -1764,8 +1791,14 @@ function tick(now) {
     }
     driveInputs.throttle = Math.max(driveInputs.throttle || 0, ph ? ph.throttle : 0, mob ? mob.gas : 0);
     driveInputs.brake = Math.max(driveInputs.brake || 0, ph ? ph.brake : 0, mob ? mob.brake : 0);
-    driveInputs.boostShift = Boolean(driveInputs.boostShift || (ph && ph.boost));
-    driveInputs.handbrake = Boolean(driveInputs.handbrake || (ph && ph.jumpHeld));
+    driveInputs.boostShift = Boolean(driveInputs.boostShift || (ph && ph.boost) || (mob && mob.nos));
+    driveInputs.handbrake = Boolean(driveInputs.handbrake || (ph && ph.jumpHeld) || (mob && mob.drift));
+    if (mob && envId === 'driving') {
+      const f = envManager.driving.getForm();
+      // Jet: the stick flies it (pull down to climb), the pedals are throttle up / down. Mecha: push the stick to walk.
+      if (f === 'jet') { if (Math.abs(mob.stickX) > 0.08) driveInputs.rawStick = mob.stickX; driveInputs.rawStickY = -mob.stickY; driveInputs.jetThrottleDelta = (driveInputs.jetThrottleDelta || 0) + mob.gas - mob.brake; driveInputs.throttle = driveInputs.brake = 0; }
+      else if (f === 'mecha') { driveInputs.throttle = Math.max(driveInputs.throttle, mob.stickY); driveInputs.brake = Math.max(driveInputs.brake, -mob.stickY); }
+    }
     driveInputs.fireWeapon = Boolean(driveInputs.fireWeapon || (ph && ph.fireHeld) || (mob && mob.fire));
   }
 
@@ -1889,6 +1922,8 @@ function tick(now) {
 }
 
 // Expose clean runtime API for automated telemetry & 3-pass physics/geometry verification
+envManager.driving.keys = keyCtrl.activeKeys;
+envManager.driving.mob = mobileTouchState;
 window.__simApp = { applyVehicleModel, envManager, keyCtrl, switchCtrl, phoneBridge, applyCustomsUpdate, setEnvironment, setControlMode, setVehicleForm, toggleFullscreen, runThreePassVerification };
 
 // === Bottom sheet (game-style): one dock at the bottom; Settings and Customs slide up as tabs ===

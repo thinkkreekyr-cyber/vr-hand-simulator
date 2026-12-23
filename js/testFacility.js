@@ -813,6 +813,8 @@ export class TestFacility {
     // 0. Water: slippery, boat-like grip on the lake surface.
     if (this.waterSurfaceActive && this.terrain?.inLake(x, z)) return { height: h, normal, mu: 0.32, crr: 0.03, zone: 'LAKE WATER' };
 
+    for (const e of this.extraZones || []) if (Math.abs(x - e.x) < e.r && Math.abs(z - e.z) < e.r) return { height: h, normal, mu: e.mu, crr: e.crr, zone: e.zone };
+
     // 1. Check West 8 Parallel Multi-Friction Lanes (0.01 .. 10.00)
     for (const ln of this.frictionLanes) {
       if (Math.abs(x - ln.cx) <= ln.hx && Math.abs(z - ln.cz) <= ln.hz) {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WORLD, windAt } from './worldPhysics.js';
 import { Toybox } from './toybox.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -123,7 +124,8 @@ export class WorldLife {
       if (n.knocked > 0) {
         // Tumbling after a hit: plain ballistic flight + ground bounce, then it rejoins traffic.
         n.knocked -= dt;
-        n.vel.y -= 9.81 * dt;
+        n.vel.y -= WORLD.g * dt;
+        if (WORLD.vortex) { const w = windAt(n.pos.x, n.pos.y, n.pos.z, this._tw ||= new THREE.Vector3()), k = Math.min(1, dt * 0.7); n.vel.x += (w.x - n.vel.x) * k; n.vel.y += Math.max(0, w.y) * k * 1.2; n.vel.z += (w.z - n.vel.z) * k; }
         n.pos.addScaledVector(n.vel, dt);
         const gy = this._groundY(n.pos.x, n.pos.z);
         if (n.pos.y < gy) { n.pos.y = gy; n.vel.y = Math.abs(n.vel.y) * 0.3; n.vel.x *= 0.8; n.vel.z *= 0.8; n.spin.multiplyScalar(0.7); }
@@ -297,7 +299,7 @@ export class WorldLife {
 
   _pay(amount, msg) {
     if (!amount) return;
-    this.cash += amount;
+    this.cash = Math.max(0, this.cash + amount);
     try { localStorage.setItem('vrhs_cash', String(this.cash)); } catch (e) { /* ignore */ }
     if (msg) this._toast(msg, '#22c55e');
   }
@@ -404,7 +406,7 @@ export class WorldLife {
     const nx = dx / dist, ny = dy / dist, nz = dz / dist;
     const g = 2.0 * (R / Math.max(dist, R)) ** 2; // m/s^2, falls off with distance squared
     V.x -= nx * g * dt; V.y -= ny * g * dt; V.z -= nz * g * dt;
-    V.y += 9.81 * dt * THREE.MathUtils.clamp(1.5 - dist / R * 0.5, 0, 1); // the moon's pull mostly cancels Earth's near it
+    V.y += WORLD.g * dt * THREE.MathUtils.clamp(1.5 - dist / R * 0.5, 0, 1); // the moon's pull mostly cancels Earth's near it
     const clear = R + 1.2;
     if (dist < clear) {
       P.x = pl.position.x + nx * clear; P.y = pl.position.y + ny * clear; P.z = pl.position.z + nz * clear;

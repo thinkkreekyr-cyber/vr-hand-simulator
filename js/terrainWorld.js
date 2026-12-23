@@ -69,6 +69,7 @@ export function ringPlaneGeometry(size, hole) {
 
 export class TerrainWorld {
   constructor(facility, scene, spawns = {}) {
+    this.extraHeights = []; // sites added later: { x, z, r, fn(localX, localZ) }
     this.spawns = spawns;
     this.facility = facility;
     this.scene = scene;
@@ -123,6 +124,7 @@ export class TerrainWorld {
     if (this.stadium) y = Math.max(y, stadiumHeightAt(this.stadium, x, z));
     if (this.cityRamps && Math.abs(x - this.city.x) < 80 && Math.abs(z - this.city.z) < 80) y = Math.max(y, this._cityRampHeight(x, z));
     if (this.city?.grid && Math.abs(x - this.city.x) < this.city.half && Math.abs(z - this.city.z) < this.city.half) y = Math.max(y, this._citySidewalkHeight(x, z));
+    for (const e of this.extraHeights) if (Math.abs(x - e.x) < e.r && Math.abs(z - e.z) < e.r) y = Math.max(y, e.fn(x - e.x, z - e.z));
     return y;
   }
 
@@ -316,6 +318,20 @@ export class TerrainWorld {
       this.spiralSite = { x: sp.x, z: sp.z };
       avoid.push({ x: sp.x, z: sp.z, r: 150 });
       blocked.push({ minX: sp.x - 150, maxX: sp.x + 150, minZ: sp.z - 150, maxZ: sp.z + 150 });
+    }
+
+    // Crush yard and the car-football ground (crushYard.js, goalRush.js build on these).
+    const cy = findSpot(195, avoid);
+    if (cy) {
+      this.crushSite = { x: cy.x, z: cy.z };
+      avoid.push({ x: cy.x, z: cy.z, r: 195 });
+      blocked.push({ minX: cy.x - 195, maxX: cy.x + 195, minZ: cy.z - 195, maxZ: cy.z + 195 });
+    }
+    const gr = findSpot(105, avoid);
+    if (gr) {
+      this.goalSite = { x: gr.x, z: gr.z };
+      avoid.push({ x: gr.x, z: gr.z, r: 105 });
+      blocked.push({ minX: gr.x - 105, maxX: gr.x + 105, minZ: gr.z - 105, maxZ: gr.z + 105 });
     }
 
     // 3. Scattered rolling hills across the rest of the open land.
@@ -514,10 +530,12 @@ export class TerrainWorld {
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
-      uniforms: { sunDir: { value: sunDir }, space: { value: 0 }, dayK: { value: 0 }, nightK: { value: 0 } },
+      uniforms: { sunDir: { value: sunDir }, space: { value: 0 }, dayK: { value: 0 }, nightK: { value: 0 }, storm: { value: 0 }, flash: { value: 0 } },
       vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
       fragmentShader: `
-        uniform vec3 sunDir; uniform float space; uniform float dayK; uniform float nightK; varying vec3 vDir;
+        uniform vec3 sunDir; uniform float space; uniform float dayK; uniform float nightK; uniform float storm; uniform float flash; varying vec3 vDir;
+        float ch(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float cn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(ch(i), ch(i+vec2(1,0)), f.x), mix(ch(i+vec2(0,1)), ch(i+vec2(1,1)), f.x), f.y); }
         void main(){
           float h = clamp(vDir.y, -0.2, 1.0);
           vec3 zenith = vec3(0.05, 0.09, 0.22);
@@ -534,6 +552,11 @@ export class TerrainWorld {
           vec3 nightC = mix(vec3(0.06, 0.08, 0.16), vec3(0.008, 0.012, 0.035), smoothstep(0.0, 0.5, h));
           nightC += vec3(0.75, 0.82, 1.0) * (pow(sd, 60.0) * 0.12 + smoothstep(0.99965, 0.9998, sd) * 0.9);
           c = mix(c, dayC, dayK); c = mix(c, nightC, nightK);
+          if (storm > 0.0) { // overcast: a lumpy grey ceiling closes over the sky
+            vec2 q = vDir.xz / (abs(vDir.y) + 0.12) * 1.3; float n = cn(q) * 0.5 + cn(q * 2.3 + 7.0) * 0.3 + cn(q * 5.1) * 0.2;
+            vec3 grey = mix(vec3(0.42, 0.45, 0.50), vec3(0.17, 0.19, 0.23), smoothstep(0.25, 0.8, n * 0.7 + h * 0.5)) * mix(1.0, 0.16, nightK);
+            c = mix(c, grey + vec3(0.55, 0.6, 0.75) * flash * (0.4 + n), storm);
+          }
           if (h < 0.0) c = mix(c, vec3(0.13, 0.14, 0.18) * (1.0 - 0.7 * nightK), smoothstep(0.0, -0.15, h));
           // High altitude: the atmosphere thins to black space with a thin blue limb at the horizon.
           vec3 spaceC = vec3(0.0, 0.0, 0.015) + vec3(0.15, 0.35, 0.9) * pow(1.0 - abs(h), 14.0) * 0.6 + vec3(1.0, 0.95, 0.85) * smoothstep(0.9996, 0.99985, sd);

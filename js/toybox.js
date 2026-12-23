@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { WORLD, windAt } from './worldPhysics.js';
+
+const _w = new THREE.Vector3();
 
 /**
  * Physics toybox: traffic cones, oil barrels and wooden crates around the world (raceway, city streets,
@@ -146,7 +149,8 @@ export class Toybox {
   }
 
   _integrate(it, dt, K) {
-    it.vel.y -= 9.81 * dt;
+    it.vel.y -= WORLD.g * dt;
+    if (WORLD.vortex) { const w = windAt(it.pos.x, it.pos.y, it.pos.z, _w), k = Math.min(1, dt * 1.6 / (0.4 + KINDS[it.kind].mass / 40)); it.vel.x += (w.x - it.vel.x) * k; it.vel.y += w.y * k; it.vel.z += (w.z - it.vel.z) * k; }
     it.pos.addScaledVector(it.vel, dt);
     it.rot.x += it.ang.x * dt; it.rot.y += it.ang.y * dt; it.rot.z += it.ang.z * dt;
     const g = this.f._heightOnly(it.pos.x, it.pos.z);
@@ -177,7 +181,7 @@ export class Toybox {
     const n = Math.min(this.planks.length, this.plankMesh.instanceMatrix.count);
     for (let i = 0; i < n; i++) {
       const p = this.planks[i];
-      p.vel.y -= 9.81 * dt; p.pos.addScaledVector(p.vel, dt);
+      p.vel.y -= WORLD.g * dt; p.pos.addScaledVector(p.vel, dt);
       const g = this.f._heightOnly(p.pos.x, p.pos.z) + 0.06;
       if (p.pos.y < g) { p.pos.y = g; p.vel.y = Math.abs(p.vel.y) * 0.2; p.vel.x *= 0.9; p.vel.z *= 0.9; p.ang.multiplyScalar(0.8); if (p.vel.lengthSq() < 0.3) { p.rot.x = 0; p.rot.z = 0; p.ang.set(0, 0, 0); } }
       p.rot.x += p.ang.x * dt; p.rot.y += p.ang.y * dt; p.rot.z += p.ang.z * dt;

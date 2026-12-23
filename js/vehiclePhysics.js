@@ -1,5 +1,13 @@
 import * as THREE from 'three';
 import { FACILITY_HALF_SIZE } from './testFacility.js';
+import { WORLD, weatherGrip, windAt, windy } from './worldPhysics.js';
+
+/** Grip against tread temperature: a little down when cold, best at 65-110 C, greasy when overheated. */
+export function tyreTempGrip(t) {
+  if (t < 65) return 0.96 + 0.04 * Math.max(0, t) / 65;
+  if (t < 110) return 1;
+  return Math.max(0.74, 1 - (t - 110) * 0.0032);
+}
 
 const LBS_TO_KG = 0.45359237;
 const BASE_WEIGHT_LBS = 3300.0;
@@ -154,6 +162,9 @@ export class VehiclePhysics {
     this.engineRpm = 900;
     this.boostPsi = 0;
     this.nosFuel = 1.0; // Recharging Nitrous Oxide tank (0..1)
+    // Garage upgrades (multipliers) and slipstream (0..1 share of drag removed by the car ahead)
+    this.upg = { engine: 1, grip: 1, brake: 1, nos: 1, aero: 1, armor: 1 };
+    this.draft = 0;
     this.nosActive = false;
 
     // 8 rigid chassis body collision corners (4 roof + 4 bumper)
@@ -570,7 +581,7 @@ export class VehiclePhysics {
           : (brake > 0.1 && throttle < 0.05 && this.forwardSpeedMps <= 0.6 ? brake : 0);
       driveTorqueTotal = -revPedal * 480 * Math.abs(activeRatio) * (1.0 + (this.boostPsi / 45.0) * 1.2) * 0.68;
     } else {
-      driveTorqueTotal = throttle * this._engineTorqueCurve(this.engineRpm) * activeRatio * 0.86 * (this.engineScale || 1);
+      driveTorqueTotal = throttle * this._engineTorqueCurve(this.engineRpm) * activeRatio * 0.86 * (this.engineScale || 1) * this.upg.engine;
     }
 
     const bumpDamp = this.onLoop ? 1.55 : 1.0;
@@ -599,10 +610,10 @@ export class VehiclePhysics {
       }
       const worldMount = w.localMount.clone().applyQuaternion(this.quaternion).add(this.position);
       const hit = this.facility.sampleWheelContact(worldMount, chassisUp, chassisDown, maxRay, this.restLen);
-      w.muSurf = hit.mu;
+      w.muSurf = hit.mu * weatherGrip(this.speedMps);
       w.crr = hit.crr || 0.015;
       const axleMult = w.isFront ? frontMult : rearMult;
-      w.muTotal = w.muSurf * tireBaseMult * axleMult;
+      w.muTotal = w.muSurf * tireBaseMult * axleMult * this.upg.grip;
 
       if (hit.hit) {
         w.grounded = true;
@@ -695,14 +706,14 @@ export class VehiclePhysics {
     const arbForces = [arbF, -arbF, arbR, -arbR];
 
     // === FORCE & TORQUE ACCUMULATION ===
-    this._forceNet.set(0, -9.81 * this.mass, 0);
+    this._forceNet.set(0, -WORLD.g * this.mass, 0);
     this._torqueNet.set(0, 0, 0);
 
     // Nitrous Oxide Thrust Boost (Hold Shift!): clean longitudinal thrust + recharging tank!
     if (nos && this.nosFuel > 0.02 && !this.isFlipped && this.driveMode !== 'P') {
       this.nosActive = true;
-      this.nosFuel = Math.max(0, this.nosFuel - 0.26 * dt);
-      const nosThrust = 14.5 * this.mass;
+      this.nosFuel = Math.max(0, this.nosFuel - (0.26 / this.upg.nos) * dt);
+      const nosThrust = 14.5 * this.mass * this.upg.nos;
       this._forceNet.addScaledVector(chassisFwd, nosThrust);
     } else {
       this.nosActive = false;
@@ -711,17 +722,30 @@ export class VehiclePhysics {
 
     const speedSq = this.velocity.lengthSq();
     if (speedSq > 0.01) {
-      const dragMag = 0.5 * 1.225 * 0.62 * speedSq;
+      const dragMag = 0.5 * 1.225 * 0.62 * speedSq * (1 - 0.55 * this.draft);
       this._forceNet.addScaledVector(this.velocity, -dragMag / Math.sqrt(speedSq));
       // Progressive aerodynamic downforce smoothly capped to avoid bumpstop chatter at 250+ MPH!
-      const downMag = Math.min(2600 * (this.mass / BASE_MASS_KG), 0.5 * 1.225 * 0.36 * this.forwardSpeedMps * this.forwardSpeedMps);
+      const downMag = Math.min(2600 * (this.mass / BASE_MASS_KG), 0.5 * 1.225 * 0.36 * this.upg.aero * (1 - 0.35 * this.draft) * this.forwardSpeedMps * this.forwardSpeedMps);
       this._forceNet.addScaledVector(chassisUp, -downMag);
+    }
+
+    // Wind and tornado: F = 1/2 rho Cd A |v| v with the side / floor area of the body
+    if (windy()) {
+      const wv = windAt(this.position.x, this.position.y, this.position.z, this._wind || (this._wind = new THREE.Vector3()));
+      const area = 3.2 * Math.cbrt(this.mass / BASE_MASS_KG), m = wv.length();
+      // the push fades as the car itself reaches wind speed
+      const k = 0.5 * 1.225 * 1.1 * area * Math.max(0, 1 - this.velocity.dot(wv) / Math.max(1, m * m));
+      const cap = this.mass * 30; // N: keeps an extreme gust from exploding the integrator
+      this._forceNet.x += THREE.MathUtils.clamp(k * m * wv.x, -cap, cap);
+      this._forceNet.y += THREE.MathUtils.clamp(k * 2.4 * m * wv.y, -cap, cap);
+      this._forceNet.z += THREE.MathUtils.clamp(k * m * wv.z, -cap, cap);
+      if (WORLD.vortex && m > 30) this._torqueNet.y -= k * m * m * 0.12;
     }
 
     // Center & axle limited-slip differentials for balanced 4WD traction
     const lsdFront = THREE.MathUtils.clamp((this.wheels[1].omega - this.wheels[0].omega) * 18.0, -320, 320);
     const lsdRear = THREE.MathUtils.clamp((this.wheels[3].omega - this.wheels[2].omega) * 22.0, -380, 380);
-    const brakeScale = (THREE.MathUtils.clamp(this.customs.brakeForcePct, 50, 250) / 100.0) * (this.mass / BASE_MASS_KG);
+    const brakeScale = (THREE.MathUtils.clamp(this.customs.brakeForcePct, 50, 250) / 100.0) * (this.mass / BASE_MASS_KG) * this.upg.brake;
     const brakeBiasF = THREE.MathUtils.clamp(this.customs.brakeBiasFront, 0.30, 0.85);
 
     for (let i = 0; i < 4; i++) {
@@ -791,7 +815,7 @@ export class VehiclePhysics {
       // 100% Deterministic Zero-Slip Lateral Grip STRICTLY EQUAL to longitudinal wheel traction:
       // F_lateral_max = F_longitudinal_max = μ_total * F_z (no artificial lateral reduction!)
       const muEff = Math.max(0.005, w.muTotal);
-      const fMaxX = Math.max(1e-3, muEff * loadFactor * fNormal);
+      const fMaxX = Math.max(1e-3, muEff * loadFactor * fNormal * tyreTempGrip(w.temp ?? 60));
       const fMaxY = fMaxX;
 
       const fx0 = fMaxX * Math.sin(
@@ -817,6 +841,12 @@ export class VehiclePhysics {
         fx = THREE.MathUtils.clamp(-vx * stopGain, -fMaxX, fMaxX);
         fy = THREE.MathUtils.clamp(-vr * stopGain, -fMaxY, fMaxY);
       }
+
+      // Tyre temperature: slip work heats the tread, flexing adds a little, airflow and water cool it.
+      const slipW = Math.abs(fx * (w.omega * this.wheelRadius - vx)) + Math.abs(fy * vr) + fNormal * 0.008 * Math.abs(vx);
+      const heatCap = 2600 * (this.mass / BASE_MASS_KG);
+      w.temp = (w.temp ?? 60) + dt * (Math.min(slipW, 90000 * this.mass / BASE_MASS_KG) * 0.45 / heatCap - ((w.temp ?? 60) - 22) * (0.004 + 0.0005 * Math.abs(vx)) * (1 + 3 * WORLD.wet));
+      w.temp = THREE.MathUtils.clamp(w.temp, 0, 220);
 
       const fRoll = -(w.crr || 0.015) * fNormal * Math.tanh(vx / 0.55);
 

@@ -7,6 +7,8 @@ import { buildFighterKit, buildAirlinerBody, buildHelicopterBody, buildDeltaBody
 import { applyMechaGlb, setMechaLook, enhancePaint } from './vehicleGlb.js';
 import { buildPickupBody, buildSemiBody, buildHyperBody, buildGtBody } from './vehicleBodies.js';
 import { WorldLife } from './worldLife.js';
+import { Overdrive } from './overdrive.js';
+import { WORLD } from './worldPhysics.js';
 import { buildCarBody, LOFT_HIDDEN_PARTS } from './carBody.js';
 import { TestFacility, FACILITY_HALF_SIZE, DISTRICT_SPAWNS } from './testFacility.js';
 import { VehiclePhysics, DEFAULT_CUSTOMS, CUSTOMS_PRESETS } from './vehiclePhysics.js';
@@ -843,6 +845,7 @@ export class DrivingWorld {
   }
 
   setActive(active) {
+    if (!active) { this.od?.silence(); this.od?.replay.close(); this.od?.photo.close(); this.od?.map.toggle(false); }
     this.active = active;
   }
 
@@ -2423,7 +2426,7 @@ export class DrivingWorld {
     for (const e of this._cullList) {
       const o = e.o;
       c.copy(e.local).applyMatrix4(o.matrixWorld);
-      const out = c.distanceTo(cam) - e.r > e.far;
+      const out = c.distanceTo(cam) - e.r > e.far * (this.cullScale || 1);
       if (out && o.visible) { o.visible = false; e.hidden = true; }
       else if (!out && e.hidden) { o.visible = true; e.hidden = false; }
     }
@@ -2453,6 +2456,10 @@ export class DrivingWorld {
   }
 
   stepDriving(dt, leftHand, rightHand, driveInputs) {
+    // Replay and photo mode own the frame: the world stands still behind them.
+    if (this.od?.busy && this._lastRes) { this.od.takeover(Math.min(dt, 0.05)); return this._quietRes; }
+    const realDt = Math.min(dt, 0.05);
+    dt *= WORLD.time;
     const clampedDt = Math.min(dt, 0.05);
     // Model swaps and reassembly can re-show seat-area pieces; recheck a few times a second.
     this._seatT = (this._seatT || 0) + clampedDt;
@@ -2605,6 +2612,7 @@ export class DrivingWorld {
     // Consume high-impulse omni-planar crash events -> detach panels on struck plane cleanly!
     const crashEv = this.physics.consumeImpactEvent();
     if (crashEv) {
+      this.od?.onCrash(crashEv);
       this.partsSystem.triggerCrashDetachment(crashEv.dv, crashEv.carPos, crashEv.carVel, false, {
         impactNormal: crashEv.impactNormal,
         carQuat: crashEv.carQuat,
@@ -2670,6 +2678,7 @@ export class DrivingWorld {
     // Sync Tri-Form rig, detachable parts, Tri-Form Weapons, OMEGA-TITAN Boss, interactive landmarks & cones (ZERO smoke!)
     this._updateBoat(clampedDt);
     if (this.facility.terrain) { try { (this.life ||= new WorldLife(this)).update(clampedDt); } catch (e) { if (!this._lifeErr) { this._lifeErr = true; console.warn('world life', e); } } }
+    if (this.life) { try { (this.od ||= new Overdrive(this)).update(clampedDt, driveInputs); } catch (e) { if (!this._odErr) { this._odErr = true; console.warn('overdrive', e); } } }
     this.coaster?.afterPhysics(clampedDt, this, driveInputs);
     this._syncVisualsFromPhysics();
     const isFiring = Boolean(fireWeapon) || this._mouseFiring;
@@ -2794,9 +2803,10 @@ export class DrivingWorld {
       : this.physics.getGearLabel();
     this._renderDashboard(steerOut, mph, gear, throttle, brake);
     this._distanceCull();
-    this.renderer.render(this.scene, this.camera);
+    this.od?.cameraFx(realDt);
+    if (this.od?.quality) this.od.draw(); else this.renderer.render(this.scene, this.camera);
 
-    return {
+    this._lastRes = {
       form: this.form,
       transformProgress: Number(this.transformT.toFixed(2)),
       flight: { ...this.flight.telemetry },
@@ -2850,6 +2860,8 @@ export class DrivingWorld {
       stuntScore: this.stuntScore,
       newJump,
     };
+    this._quietRes = { ...this._lastRes, newJump: null, shockwaveEvent: null, boostTriggered: null, ringTriggered: null, pinsKnockedNow: 0, triggeredTrap: null, lapEvent: null, bossHit: null };
+    return this._lastRes;
   }
 
   _renderDashboard(steerOut, mph = 0, gear = 'D1', throttle = 0, brake = 0) {

@@ -52,8 +52,10 @@ export class PhoneControllerBridge {
     };
 
     this._initBroadcastFallback();
-    this._initPeerJS();
   }
+
+  /** Contacts the pairing service the first time the phone dialog is opened, not on every page load. */
+  ensureOnline() { if (this._online) return; this._online = true; this._initPeerJS(); }
 
   getControllerUrl() {
     const url = new URL('./controller.html', window.location.href);
@@ -70,6 +72,7 @@ export class PhoneControllerBridge {
     this.connected = false;
     this.transport = 'waiting';
     this._initBroadcastFallback();
+    this._online = true;
     this._initPeerJS();
     this._notifyStatus();
     return this.roomCode;

@@ -560,6 +560,8 @@ export class WeaponsSystem {
         const toBoss = bossAimPt.clone().sub(physics.position);
         if (toBoss.length() < 220 && toBoss.normalize().dot(fwd) > 0.86) aimDir.copy(toBoss);
       }
+      const lock = this.aimHelper?.(physics.position, fwd); // drones and, when allowed, other players
+      if (lock) aimDir.copy(lock);
 
       const activeSides = [];
       if (lBlastReady) activeSides.push('left');
